@@ -12,6 +12,7 @@ from models.edl_model import CutItem
 from models.transcript_model import TranscriptResult, TranscriptSegment
 from pipeline.acoustic_scorer import AcousticScorer
 from pipeline.audio_analysis import AudioAnalysis
+from pipeline.hybrid_word_aligner import HybridWordAligner
 from pipeline.transcript_verifier import TranscriptVerifier
 from pipeline.take_aligner import TakeAligner, RetakeCut
 from utils.logger import get_logger
@@ -122,6 +123,16 @@ class RetakeDetector:
                     cut_items.extend(ai_cuts)
             except Exception as e:
                 logger.warning(f"AI Transkript Denetiminde hata (ihmal edildi): {e}")
+
+        # Retake sınırlarını çok-bantlı zarfla (RMS + 3*HF_RMS + ZCR + Silero VAD) sessizlik çukuruna genişlet:
+        # 'felsefi...' gibi elenen kelimelerin Whisper damgasından önce başlayan '/f, s, ş, k, t/' ön-ünsüzlerinin
+        # korunan klibe sızmasını %100 engeller!
+        if analysis is not None and cut_items:
+            cut_items = HybridWordAligner.refine_retake_cuts(
+                retake_cuts=cut_items,
+                all_words=words,
+                analysis=analysis,
+            )
 
         # Sırala ve yalnızca aynı reason olan çakışanları birleştir
         cut_items.sort(key=lambda c: c.start)

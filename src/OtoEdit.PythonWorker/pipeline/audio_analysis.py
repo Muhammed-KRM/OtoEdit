@@ -36,6 +36,45 @@ class AudioAnalysis:
     rms_hop_ms: float = 10.0
     sample_rate: int = 16000
     pcm_samples: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32), repr=False)
+    vad_probs: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32), repr=False)  # 32ms Silero VAD olasılığı [0..1]
+    vad_hop_ms: float = 32.0
+    hf_rms_envelope: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32), repr=False)  # 10ms yüksek frekans (2.5-7.5 kHz) ünsüz zarfı
+    zcr_envelope: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32), repr=False)     # 10ms Sıfır Geçiş Oranı (ZCR)
+
+    def get_vad_prob_at(self, time_sec: float) -> float:
+        """Belirtilen saniyedeki sinirsel Silero VAD konuşma olasılığını [0.0, 1.0] döner."""
+        if self.vad_probs is None or len(self.vad_probs) == 0:
+            return 0.0
+        idx = int(time_sec / (self.vad_hop_ms / 1000.0))
+        idx = max(0, min(idx, len(self.vad_probs) - 1))
+        return float(self.vad_probs[idx])
+
+    def get_max_vad_prob_in(self, start_sec: float, end_sec: float) -> float:
+        """[start_sec, end_sec] aralığındaki maksimum Silero VAD olasılığını döner."""
+        if self.vad_probs is None or len(self.vad_probs) == 0 or end_sec <= start_sec:
+            return 0.0
+        hop = self.vad_hop_ms / 1000.0
+        i0 = max(0, int(start_sec / hop))
+        i1 = min(len(self.vad_probs), int(np.ceil(end_sec / hop)) + 1)
+        if i1 <= i0:
+            return self.get_vad_prob_at(start_sec)
+        return float(np.max(self.vad_probs[i0:i1]))
+
+    def get_hf_rms_at(self, time_sec: float) -> float:
+        """Belirtilen saniyedeki yüksek frekanslı (ötümsüz ünsüz) RMS değerini döner."""
+        if self.hf_rms_envelope is None or len(self.hf_rms_envelope) == 0:
+            return 0.0
+        idx = int(round(time_sec / (self.rms_hop_ms / 1000.0)))
+        idx = max(0, min(idx, len(self.hf_rms_envelope) - 1))
+        return float(self.hf_rms_envelope[idx])
+
+    def get_zcr_at(self, time_sec: float) -> float:
+        """Belirtilen saniyedeki Sıfır Geçiş Oranını (ZCR) döner."""
+        if self.zcr_envelope is None or len(self.zcr_envelope) == 0:
+            return 0.0
+        idx = int(round(time_sec / (self.rms_hop_ms / 1000.0)))
+        idx = max(0, min(idx, len(self.zcr_envelope) - 1))
+        return float(self.zcr_envelope[idx])
 
     def find_speech_region_for_word(self, word_start: float, word_end: float) -> SpeechRegion:
         """Verilen kelime zaman aralığını kapsayan veya en çok örtüşen VAD konuşma adasını döner."""
@@ -209,6 +248,12 @@ class AudioAnalysis:
             return center_sec
 
         slice_rms = self.rms_envelope[start_idx:end_idx]
+        center_idx = max(start_idx, min(end_idx - 1, int(round(center_sec / hop_sec))))
+        center_val = float(self.rms_envelope[center_idx])
+        min_val = float(np.min(slice_rms))
+        # Zaten gürültü tabanında / düz sessizlikteysek (fark önemsizse) kenarı gereksiz kaydırma!
+        if center_val <= 0.0025 or min_val >= center_val * 0.80:
+            return float(center_sec)
         min_local_idx = int(np.argmin(slice_rms))
         best_idx = start_idx + min_local_idx
         return float(best_idx * hop_sec)
@@ -362,8 +407,8 @@ class AudioAnalyzer:
         if total_samples == 0:
             return AudioAnalysis(duration=0.0, speech_regions=[], rms_envelope=np.zeros(0), peaks=[])
 
-        # 1. Silero VAD ile konuşma bölgelerini bul
-        from faster_whisper.vad import get_speech_timestamps, VadOptions
+        # 1. Silero VAD ile konuşma bölgelerini ve 32ms çerçeve olasılık eğrisini (vad_probs) bul
+        from faster_whisper.vad import get_speech_timestamps, get_vad_model, VadOptions
 
         vad_options = VadOptions(
             threshold=threshold,
@@ -377,6 +422,15 @@ class AudioAnalyzer:
             sampling_rate=self.sample_rate
         )
 
+        vad_probs = np.zeros(0, dtype=np.float32)
+        try:
+            vad_win = 512
+            pad_len = (vad_win - (total_samples % vad_win)) % vad_win
+            padded_audio = np.pad(audio, (0, pad_len)).astype(np.float32) if pad_len > 0 else audio.astype(np.float32)
+            vad_probs = get_vad_model()(padded_audio, num_samples=vad_win).reshape(-1).astype(np.float32)
+        except Exception as vad_ex:
+            logger.warning(f"Çerçeve bazlı Silero VAD olasılık dizisi çıkarılamadı: {vad_ex}")
+
         speech_regions: List[SpeechRegion] = []
         for seg in vad_raw:
             s_sec = round(seg["start"] / float(self.sample_rate), 4)
@@ -388,17 +442,14 @@ class AudioAnalyzer:
         logger.info(
             f"🗣️ VAD Tamamlandı: Süre={duration:.1f}s | "
             f"Konuşma={total_speech_sec:.1f}s (%{100*total_speech_sec/max(0.1, duration):.1f}) | "
-            f"Bölge Sayısı={len(speech_regions)}"
+            f"Bölge Sayısı={len(speech_regions)} | VAD Kareleri={len(vad_probs)}"
         )
 
-        # 2. 10 ms pencerelik RMS enerji zarfı (hop = 10ms = 160 sample)
-        hop_samples = int(self.sample_rate * 0.010)  # 160
-        num_windows = total_samples // hop_samples
-        if num_windows > 0:
-            trimmed = audio[:num_windows * hop_samples].reshape((num_windows, hop_samples))
-            rms_envelope = np.sqrt(np.mean(trimmed ** 2, axis=1)).astype(np.float32)
-        else:
-            rms_envelope = np.zeros(0, dtype=np.float32)
+        # 2. 10 ms pencerelik geniş bant RMS + Yüksek Frekans (HF 2.5-7.5kHz) RMS + ZCR zarfları
+        rms_envelope, hf_rms_envelope, zcr_envelope = self.compute_multiband_envelopes(
+            audio=audio,
+            sample_rate=self.sample_rate,
+        )
 
         # 3. Yüksek Çözünürlüklü, Sıfır Kaymalı Algısal Dalga Formu (Waveform Peaks)
         peaks = self.compute_perceptual_peaks(
@@ -417,4 +468,44 @@ class AudioAnalyzer:
             rms_hop_ms=10.0,
             sample_rate=self.sample_rate,
             pcm_samples=audio,
+            vad_probs=vad_probs,
+            vad_hop_ms=32.0,
+            hf_rms_envelope=hf_rms_envelope,
+            zcr_envelope=zcr_envelope,
         )
+
+    @staticmethod
+    def compute_multiband_envelopes(
+        audio: np.ndarray,
+        sample_rate: int = 16000,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        10ms (100 Hz) çözünürlüklü üç akustik zarfı tek vektörel geçişte hesaplar:
+        1) rms_envelope: Geniş bant toplam genlik zarfı
+        2) hf_rms_envelope: 1. dereceden yüksek geçiren pre-emphasis (y[n] = x[n] - 0.96*x[n-1])
+           ile Türkçe ötümsüz sızıcı ve patlayıcı ünsüzleri (/s, ş, ç, t, k, p, f, h/) öne çıkaran zarf
+        3) zcr_envelope: Çerçeve içi Sıfır Geçiş Oranı (Zero-Crossing Rate)
+        """
+        hop_samples = max(1, int(sample_rate * 0.010))
+        num_windows = len(audio) // hop_samples
+        if num_windows <= 0:
+            empty = np.zeros(0, dtype=np.float32)
+            return empty, empty.copy(), empty.copy()
+
+        usable_len = num_windows * hop_samples
+        frames = audio[:usable_len].astype(np.float32).reshape((num_windows, hop_samples))
+        rms_envelope = np.sqrt(np.mean(frames ** 2, axis=1)).astype(np.float32)
+
+        hp = np.empty(usable_len, dtype=np.float32)
+        hp[0] = float(audio[0])
+        hp[1:] = audio[1:usable_len].astype(np.float32) - 0.96 * audio[:usable_len - 1].astype(np.float32)
+        hp_frames = hp.reshape((num_windows, hop_samples))
+        hf_rms_envelope = np.sqrt(np.mean(hp_frames ** 2, axis=1)).astype(np.float32)
+
+        if hop_samples > 1:
+            signs = np.signbit(frames)
+            zcr_envelope = np.mean(signs[:, 1:] != signs[:, :-1], axis=1).astype(np.float32)
+        else:
+            zcr_envelope = np.zeros(num_windows, dtype=np.float32)
+
+        return rms_envelope, hf_rms_envelope, zcr_envelope

@@ -315,20 +315,20 @@ class AnalysisConsumer:
                 )
                 logger.info(f"🎬 Akıllı Retake analizi bitti ({len(retake_cuts)} kesim)")
 
-            # 2. Aşama: Jump-Cut v3 (Korunan Kelimeler Arası Boşluk Sıkıştırma)
+            # 2. Aşama: Jump-Cut v4 / v3 (Hibrit Sıfır-Hata Kesim & Duraklama Sıkıştırma)
             silence_cuts = []
             if auto_jumpcut:
                 self.pipeline_logger.log_progress(
                     project_id, video_id, PipelineStage.SESSIZLIK_ALGILAMA, 75,
-                    message="Jump-Cut v3: Korunan kelimeler arası duraklamalar sıkıştırılıyor..."
+                    message="Jump-Cut v4: Hibrit kelime sınırı ve nefes/cümle-sonu korumalı kesim yapılıyor..."
                 )
-                logger.info("✂️ Jump-Cut v3 hesaplanıyor (korunan kelimeler arası)...")
+                logger.info(f"✂️ Jump-Cut ({Config.JUMPCUT_ENGINE}) hesaplanıyor (korunan kelimeler arası)...")
                 silence_cuts = self.silence_detector.detect_v2(
                     analysis=analysis,
                     transcript_words=transcript.words,
                     existing_cuts=retake_cuts
                 )
-                logger.info(f"✂️ Jump-Cut v3 bitti ({len(silence_cuts)} kesim)")
+                logger.info(f"✂️ Jump-Cut ({Config.JUMPCUT_ENGINE}) bitti ({len(silence_cuts)} kesim)")
 
             # 3. Aşama: Altyazı Segmentlerini Kesim Sınırlarına Göre Yeniden Üret
             all_detected_cuts = retake_cuts + silence_cuts

@@ -127,12 +127,12 @@ class Transcriber:
             # 7. Altyazı segmentlerine böl (Karaoke & EDL uyumlu)
             segments = self._words_to_segments(all_words, max_words=6, max_duration=3.0)
 
-            # WordTimestamp nesnelerine çevir
+            # WordTimestamp nesnelerine çevir (1ms hassasiyet ile kesim kaymasını önle)
             word_timestamps = [
                 WordTimestamp(
                     word=w.word,
-                    start=round(w.start, 2),
-                    end=round(w.end, 2),
+                    start=round(w.start, 3),
+                    end=round(w.end, 3),
                     confidence=round(w.confidence, 2)
                 )
                 for w in all_words
@@ -256,12 +256,24 @@ class Transcriber:
         if rms is None or len(rms) == 0:
             return cleaned_raw
 
-        # 2. Küme kırpması + kenar koruması (tek kaynak: pipeline/word_refiner.py)
+        # 2. Küme kırpması + kenar koruması:
+        # JUMPCUT_ENGINE == "v4" ise çok-sensörlü HybridWordAligner (stable-ts + Silero VAD v6 + HF-Spectral),
+        # aksi halde (v3 / v2 geri dönüş modu) klasik word_refiner kullanılır.
         spans = [(float(w.start), float(w.end)) for w in cleaned_raw]
-        refined_spans = refine_word_boundaries(
-            spans, analysis, getattr(analysis, "duration", None),
-            texts=[w.word for w in cleaned_raw]
-        )
+        texts_list = [w.word for w in cleaned_raw]
+        if getattr(Config, "JUMPCUT_ENGINE", "v4") == "v4":
+            from pipeline.hybrid_word_aligner import HybridWordAligner
+            refined_spans = HybridWordAligner.refine_spans(
+                spans,
+                analysis,
+                duration=getattr(analysis, "duration", None),
+                texts=texts_list,
+            )
+        else:
+            refined_spans = refine_word_boundaries(
+                spans, analysis, getattr(analysis, "duration", None),
+                texts=texts_list
+            )
 
         refined: List[Word] = [
             Word(word=w.word, start=s, end=e, confidence=w.confidence)
@@ -297,7 +309,7 @@ class Transcriber:
 
             in_cut = any(c.start - 0.05 <= ws and we <= c.end + 0.05 for c in all_cuts)
             if not in_cut and wt:
-                preserved.append(WordTimestamp(word=wt, start=round(ws, 2), end=round(we, 2), confidence=round(wc, 2)))
+                preserved.append(WordTimestamp(word=wt, start=round(ws, 3), end=round(we, 3), confidence=round(wc, 2)))
 
         segments: List[TranscriptSegment] = []
         cur_words: List[WordTimestamp] = []

@@ -86,14 +86,24 @@ class Config:
     VAD_THRESHOLD = float(os.getenv("VAD_THRESHOLD", "0.4"))
     VAD_MIN_SILENCE_MS = int(os.getenv("VAD_MIN_SILENCE_MS", "500"))
 
-    # Jump-Cut v2 Parametreleri
-    JUMPCUT_ENGINE = os.getenv("JUMPCUT_ENGINE", "v2")
+    # Jump-Cut v2 / v3 / v4 Parametreleri
+    JUMPCUT_ENGINE = os.getenv("JUMPCUT_ENGINE", "v4")
     JUMPCUT_MIN_SILENCE_MS = int(os.getenv("JUMPCUT_MIN_SILENCE_MS", "700"))
     JUMPCUT_PAD_MS = int(os.getenv("JUMPCUT_PAD_MS", "200"))
     JUMPCUT_PAD_LEAD_MS = int(os.getenv("JUMPCUT_PAD_LEAD_MS", "350"))
     JUMPCUT_PAD_TRAILING_MS = int(os.getenv("JUMPCUT_PAD_TRAILING_MS", "200"))
     JUMPCUT_WORD_GUARD_MS = int(os.getenv("JUMPCUT_WORD_GUARD_MS", "150"))
     JUMPCUT_MIN_ISLAND_MS = int(os.getenv("JUMPCUT_MIN_ISLAND_MS", "300"))
+
+    # Jump-Cut v4 (Hibrit Sıfır-Hata Kesim Motoru) İnce Ayar Eşikleri
+    JUMPCUT_V4_MIN_SENTENCE_GAP_MS = int(os.getenv("JUMPCUT_V4_MIN_SENTENCE_GAP_MS", "280"))
+    JUMPCUT_V4_MIN_CLAUSE_GAP_MS = int(os.getenv("JUMPCUT_V4_MIN_CLAUSE_GAP_MS", "240"))
+    JUMPCUT_V4_LEAD_MS = int(os.getenv("JUMPCUT_V4_LEAD_MS", "35"))
+    JUMPCUT_V4_CLAUSE_TRAIL_MS = int(os.getenv("JUMPCUT_V4_CLAUSE_TRAIL_MS", "15"))
+    JUMPCUT_V4_SENTENCE_TRAIL_MS = int(os.getenv("JUMPCUT_V4_SENTENCE_TRAIL_MS", "25"))
+    JUMPCUT_V4_VAD_ONSET_PROB = float(os.getenv("JUMPCUT_V4_VAD_ONSET_PROB", "0.32"))
+    JUMPCUT_V4_VAD_TAIL_PROB = float(os.getenv("JUMPCUT_V4_VAD_TAIL_PROB", "0.24"))
+    JUMPCUT_V4_RETAKE_SEAM_MERGE = os.getenv("JUMPCUT_V4_RETAKE_SEAM_MERGE", "true").lower() in ("true", "1", "yes")
     GEMINI_TRANSCRIBE_MAX_WAIT_SEC = float(os.getenv("GEMINI_TRANSCRIBE_MAX_WAIT_SEC", "180.0"))
     TEMP_RETENTION = os.getenv("TEMP_RETENTION", "after_job")
 

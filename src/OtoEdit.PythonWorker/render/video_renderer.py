@@ -994,6 +994,9 @@ class VideoRenderer:
             idx, (video_path, start, end) = item
             seg_out = os.path.join(temp_dir, f"seg_{idx:04d}.mkv")
             duration = end - start
+            if duration < 0.040:
+                logger.warning(f"Segment {idx} ({start:.3f}s-{end:.3f}s) 1 kareden kısa ({duration*1000:.1f}ms), atlanıyor.")
+                return None
 
             base_args = ["ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", video_path, "-t", f"{duration:.3f}"]
 
@@ -1124,22 +1127,36 @@ class VideoRenderer:
 
         logger.info(f"✂ {len(segment_files)}/{len(segments)} segment başarıyla paralel kesildi.")
 
+        verified_segment_files: List[str] = []
         actual_durations = []
         for idx, seg_file in enumerate(segment_files):
             try:
                 probe_cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", seg_file]
                 result = subprocess.run(probe_cmd, capture_output=True, text=True)
                 actual_dur = float(result.stdout.strip()) if result.stdout.strip() else 0.0
+                if actual_dur < 0.030:
+                    logger.warning(f"[ZERO-SEG-DROP] Segment {idx} boş/0-kare ({actual_dur:.4f}s), concat listesinden çıkarıldı: {seg_file}")
+                    try:
+                        os.remove(seg_file)
+                    except Exception:
+                        pass
+                    continue
                 expected_dur = segments[idx][2] - segments[idx][1]
                 drift = abs(actual_dur - expected_dur)
                 if drift > 0.05:
                     logger.warning(f"[SYNC-DRIFT] Segment {idx}: beklenen={expected_dur:.3f}s, gerçek={actual_dur:.3f}s, sapma={drift:.3f}s")
                 else:
                     logger.debug(f"[SYNC-OK] Segment {idx}: {actual_dur:.3f}s ≈ {expected_dur:.3f}s")
+                verified_segment_files.append(seg_file)
                 actual_durations.append(actual_dur)
             except Exception as e:
                 logger.warning(f"[SYNC-CHECK] Segment {idx} kontrol edilemedi: {e}")
+                verified_segment_files.append(seg_file)
                 actual_durations.append(segments[idx][2] - segments[idx][1])
+
+        segment_files = verified_segment_files
+        if not segment_files:
+            raise RuntimeError("Geçerli süreye sahip hiçbir segment üretilemedi!")
 
         merge_concat = os.path.join(temp_dir, "merge_concat.txt")
         with open(merge_concat, "w", encoding="utf-8") as f:
@@ -1392,11 +1409,15 @@ class VideoRenderer:
 
         cut_ranges = sorted(valid_cuts, key=lambda x: x[0])
         merged_cuts = []
+        # 1 video karesinden (< 40ms) kısa mikro boşlukları birleştir:
+        # 6 ondalıklı manuel kesimler ile 3 ondalıklı otomatik kesimler arasındaki mikrosaniye farklarının
+        # (örn. 3210.568983 vs 3210.569 -> 0.000s boş MKV) FFmpeg concat akışını erken sonlandırmasını engeller!
+        min_keep_seg_sec = 0.045
         for s, e in cut_ranges:
             if not merged_cuts:
                 merged_cuts.append([s, e])
             else:
-                if s <= merged_cuts[-1][1]:
+                if s <= merged_cuts[-1][1] + min_keep_seg_sec:
                     merged_cuts[-1][1] = max(merged_cuts[-1][1], e)
                 else:
                     merged_cuts.append([s, e])
@@ -1405,12 +1426,17 @@ class VideoRenderer:
         current = 0.0
 
         for start, end in merged_cuts:
-            if current < start:
-                segments.append((round(current, 3), round(start, 3)))
+            r_cur = round(current, 3)
+            r_start = round(start, 3)
+            if (r_start - r_cur) >= min_keep_seg_sec:
+                segments.append((r_cur, r_start))
             current = max(current, end)
 
-        if total_duration > 0 and current < total_duration:
-            segments.append((round(current, 3), round(total_duration, 3)))
+        if total_duration > 0:
+            r_cur = round(current, 3)
+            r_tot = round(total_duration, 3)
+            if (r_tot - r_cur) >= min_keep_seg_sec:
+                segments.append((r_cur, r_tot))
 
         return segments
 
