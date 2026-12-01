@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,45 @@ namespace OtoEdit.Business.Services;
 /// </summary>
 public class RenderManager : IRenderService
 {
+    public sealed record LiveRenderProgressState(
+        int Yuzde,
+        string? Mesaj,
+        int? KalanSaniye,
+        int? TamamlananAdim,
+        int? ToplamAdim,
+        DateTime UpdatedAtUtc);
+
+    private static readonly ConcurrentDictionary<Guid, LiveRenderProgressState> _liveProgress = new();
+
+    public static void UpdateLiveProgress(
+        Guid renderJobId,
+        int yuzde,
+        string? mesaj,
+        int? kalanSaniye,
+        int? tamamlananAdim,
+        int? toplamAdim)
+    {
+        if (renderJobId == Guid.Empty) return;
+        _liveProgress.AddOrUpdate(
+            renderJobId,
+            _ => new LiveRenderProgressState(Math.Clamp(yuzde, 0, 100), mesaj, kalanSaniye, tamamlananAdim, toplamAdim, DateTime.UtcNow),
+            (_, prev) => new LiveRenderProgressState(
+                Math.Max(prev.Yuzde, Math.Clamp(yuzde, 0, 100)),
+                !string.IsNullOrWhiteSpace(mesaj) ? mesaj : prev.Mesaj,
+                kalanSaniye ?? prev.KalanSaniye,
+                tamamlananAdim ?? prev.TamamlananAdim,
+                toplamAdim ?? prev.ToplamAdim,
+                DateTime.UtcNow));
+    }
+
+    public static void ClearLiveProgress(Guid renderJobId)
+    {
+        if (renderJobId != Guid.Empty)
+        {
+            _liveProgress.TryRemove(renderJobId, out _);
+        }
+    }
+
     private readonly AppDbContext _context;
     private readonly IPublishEndpoint _publishEndpoint;
     private readonly IFileStorageService _fileStorageService;
@@ -92,16 +132,28 @@ public class RenderManager : IRenderService
             throw new NotFoundException("Render görevi bulunamadı", renderJobId);
         }
 
+        _liveProgress.TryGetValue(renderJob.Id, out var live);
+        var effectiveDurum = renderJob.Durum;
+        if (effectiveDurum == RenderDurumu.Kuyrukta && live != null && live.Yuzde > 0)
+        {
+            effectiveDurum = RenderDurumu.RenderEdiliyor;
+        }
+
         return new RenderStatusDto
         {
             RenderJobId = renderJob.Id,
             ProjectId = renderJob.ProjectId,
-            Durum = renderJob.Durum,
+            Durum = effectiveDurum,
             CiktiYolu = renderJob.CiktiYolu,
             BaslangicZamani = renderJob.BaslangicZamani,
             BitisZamani = renderJob.BitisZamani,
             SureMs = renderJob.SureMs,
-            HataMesaji = renderJob.HataMesaji
+            HataMesaji = renderJob.HataMesaji,
+            Yuzde = effectiveDurum == RenderDurumu.Tamamlandi ? 100 : live?.Yuzde,
+            AsamaMesaji = live?.Mesaj,
+            KalanSaniye = effectiveDurum == RenderDurumu.Tamamlandi ? 0 : live?.KalanSaniye,
+            TamamlananAdim = live?.TamamlananAdim,
+            ToplamAdim = live?.ToplamAdim
         };
     }
 
@@ -141,6 +193,7 @@ public class RenderManager : IRenderService
             }
 
             await _context.SaveChangesAsync(cancellationToken);
+            ClearLiveProgress(renderJobId);
             _logger.LogInformation("Render tamamlandı olarak işaretlendi: RenderJobId={RenderJobId}", renderJobId);
         }
     }
@@ -162,6 +215,7 @@ public class RenderManager : IRenderService
             renderJob.SureMs = (int)(renderJob.BitisZamani.Value - renderJob.BaslangicZamani).TotalMilliseconds;
 
             await _context.SaveChangesAsync(cancellationToken);
+            ClearLiveProgress(renderJobId);
             _logger.LogInformation("Render hata olarak işaretlendi: RenderJobId={RenderJobId}", renderJobId);
         }
     }

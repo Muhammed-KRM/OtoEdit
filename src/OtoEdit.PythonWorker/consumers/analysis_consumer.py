@@ -1,3 +1,5 @@
+import os
+import subprocess
 import json
 import concurrent.futures
 from typing import Any, Dict, List, Optional, Tuple
@@ -148,6 +150,10 @@ class AnalysisConsumer:
                 message="Video depolamadan indiriliyor..."
             )
             local_video_path = self.minio.download_video(project_id, video_id, object_key=dosya_yolu)
+            proxy_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            proxy_future = proxy_executor.submit(
+                self._generate_and_upload_preview_proxy, project_id, video_id, local_video_path
+            )
 
             # 🚀 REDIS IDEMPOTENCY KONTROLÜ (SHA-256 + Pipeline Bayrakları İle Bileşik Anahtar)
             video_hash = self.cache.compute_video_hash(local_video_path)
@@ -484,6 +490,13 @@ class AnalysisConsumer:
             ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
         finally:
             heartbeat.stop()
+            if 'proxy_future' in locals():
+                try:
+                    proxy_future.result(timeout=180)
+                except Exception as proxy_ex:
+                    logger.warning(f"Önizleme vekil videosu (proxy) beklenirken uyarı: {proxy_ex}")
+            if 'proxy_executor' in locals():
+                proxy_executor.shutdown(wait=False)
             if getattr(Config, "TEMP_RETENTION", "after_job") == "after_job":
                 from utils.janitor import cleanup_files
                 to_clean = []
@@ -585,5 +598,55 @@ class AnalysisConsumer:
 
         self.cache.set_cached_edl(f"latest_project:{project_id}", edl_dict)
         return edl_dict
+
+    def _generate_and_upload_preview_proxy(self, project_id: str, video_id: str, local_video_path: str) -> None:
+        """
+        Editörde kesim sınırlarında 0ms anlık atlama ve akıcı 4x sarma için
+        düşük GOP aralıklı (-g 12 -bf 0, 720p, +faststart) önizleme vekil videosu üretir.
+        Orijinal yüksek kaliteli ana video (DosyaYolu) nihai render için aynen korunur.
+        """
+        if not project_id or not video_id or not local_video_path or not os.path.isfile(local_video_path):
+            return
+        proxy_local = str(Config.TEMP_DIR / f"proxy_{video_id}.mp4")
+        try:
+            from render.audio_mixer import AudioMixer
+            pan_flt = AudioMixer.detect_single_ear_pan_filter(local_video_path)
+            af_args = ["-af", pan_flt] if pan_flt else []
+
+            nvenc_cmd = [
+                "ffmpeg", "-y", "-i", local_video_path,
+                "-vf", "scale=-2:720",
+                *af_args,
+                "-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "2.5M",
+                "-g", "12", "-bf", "0", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k",
+                "-movflags", "+faststart",
+                proxy_local,
+            ]
+            res = subprocess.run(nvenc_cmd, capture_output=True, text=True, timeout=1800)
+            if res.returncode != 0 or not os.path.isfile(proxy_local) or os.path.getsize(proxy_local) < 1024:
+                cpu_cmd = [
+                    "ffmpeg", "-y", "-i", local_video_path,
+                    "-vf", "scale=-2:720",
+                    *af_args,
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                    "-g", "12", "-bf", "0", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k",
+                    "-movflags", "+faststart",
+                    proxy_local,
+                ]
+                res = subprocess.run(cpu_cmd, capture_output=True, text=True, timeout=2400)
+            if res.returncode == 0 and os.path.isfile(proxy_local) and os.path.getsize(proxy_local) > 1024:
+                self.minio.upload_preview_proxy(project_id, video_id, proxy_local)
+                logger.info(f"⚡ Önizleme vekil videosu (GOP=12) hazırlandı ve yüklendi: videos/{project_id}/{video_id}_proxy.mp4")
+        except Exception as ex:
+            logger.warning(f"Önizleme vekil videosu üretilemedi (ana video kullanılacak): {ex}")
+        finally:
+            if os.path.isfile(proxy_local):
+                try:
+                    os.remove(proxy_local)
+                except Exception:
+                    pass
+
 
 

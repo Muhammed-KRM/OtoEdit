@@ -30,15 +30,33 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
   private readonly el = inject(ElementRef<HTMLCanvasElement>);
   private readonly ngZone = inject(NgZone);
   private resizeObserver: ResizeObserver | null = null;
+  private intersectionObserver: IntersectionObserver | null = null;
   private rafId: number | null = null;
+  private isInViewport = true;
+  private needsDrawWhenVisible = false;
 
   ngOnInit(): void {
     this.ngZone.runOutsideAngular(() => {
+      const parent = this.el.nativeElement.parentElement || this.el.nativeElement;
+      if (typeof IntersectionObserver !== 'undefined') {
+        this.isInViewport = false;
+        this.intersectionObserver = new IntersectionObserver(
+          (entries) => {
+            const visible = entries.some(e => e.isIntersecting);
+            this.isInViewport = visible;
+            if (visible && this.needsDrawWhenVisible) {
+              this.needsDrawWhenVisible = false;
+              this.scheduleDraw();
+            }
+          },
+          { rootMargin: '0px 600px 0px 600px', threshold: 0 }
+        );
+        this.intersectionObserver.observe(parent);
+      }
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
           this.scheduleDraw();
         });
-        const parent = this.el.nativeElement.parentElement || this.el.nativeElement;
         this.resizeObserver.observe(parent);
       }
       this.scheduleDraw();
@@ -50,6 +68,10 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.intersectionObserver) {
+      this.intersectionObserver.disconnect();
+      this.intersectionObserver = null;
+    }
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
@@ -61,6 +83,10 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
   }
 
   private scheduleDraw(): void {
+    if (!this.isInViewport) {
+      this.needsDrawWhenVisible = true;
+      return;
+    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
     }

@@ -57,8 +57,8 @@ public class EdlManager : IEdlService
             throw new NotFoundException("Projeye ait EDL bulunamadı", projectId);
         }
 
-        // Eğer eski/şişkin EDL JSON'da (örn. > 650 KB) 17 basamaklı yüz binlerce audioPeaks float varsa kalıcı olarak sıkıştır
-        if (edl.EdlJson.Length > 650_000 && TryCompactEdlJson(edl.EdlJson, out var compactedJson))
+        // Eğer eski/şişkin EDL JSON'da (örn. > 950 KB) 17 basamaklı yüz binlerce audioPeaks float varsa kalıcı olarak sıkıştır
+        if (edl.EdlJson.Length > 950_000 && TryCompactEdlJson(edl.EdlJson, out var compactedJson))
         {
             edl.EdlJson = compactedJson;
             await _context.SaveChangesAsync(cancellationToken);
@@ -480,8 +480,8 @@ public class EdlManager : IEdlService
             }
         }
 
-        // Eğer zaten yüksek çözünürlüklü dalga formu varsa (> 2000 nokta veya saniyede >= 20 örnek) doğrudan dön
-        int minExpectedHighRes = Math.Max(2000, (int)Math.Round(Math.Max(10.0, duration) * 20.0));
+        // Eğer zaten yüksek çözünürlüklü dalga formu varsa (saniyede >= 10 örnek veya >= 24.000 nokta) doğrudan dön
+        int minExpectedHighRes = Math.Min(24000, Math.Max(2000, (int)Math.Round(Math.Max(10.0, duration) * 10.0)));
         if (existingPeaks.Count >= minExpectedHighRes || _fileStorageService == null)
         {
             return existingPeaks;
@@ -608,11 +608,19 @@ public class EdlManager : IEdlService
             int numWindows = hybridWindows.Count;
             if (numWindows == 0) return new List<double>();
 
-            double duration = numWindows * 0.010;
-            if (duration <= 0.1) duration = Math.Max(1.0, fallbackDuration);
+            double decodedDuration = numWindows * 0.010;
+            if (fallbackDuration > 10.0 && decodedDuration < fallbackDuration * 0.92)
+            {
+                _logger.LogWarning(
+                    "FFmpeg dalga formu okuması erken kesildi ({Decoded:F1}s / {Expected:F1}s); senkron kaymasını önlemek için kısmi veri reddedildi.",
+                    decodedDuration,
+                    fallbackDuration);
+                return new List<double>();
+            }
+            double duration = fallbackDuration > 1.0 ? fallbackDuration : Math.Max(1.0, decodedDuration);
 
             int peaksPerSec = duration <= 600.0 ? 40 : (duration <= 1800.0 ? 20 : 10);
-            int targetPeaks = Math.Clamp((int)Math.Round(duration * peaksPerSec), 500, 24000);
+            int targetPeaks = Math.Clamp((int)Math.Round(duration * peaksPerSec), 500, 60000);
 
             var rawPeaks = new float[targetPeaks];
             for (int i = 0; i < targetPeaks; i++)
@@ -772,7 +780,7 @@ public class EdlManager : IEdlService
             var peaks = JsonSerializer.Deserialize<double[]>(rawSlice);
             if (peaks == null || peaks.Length == 0) return false;
 
-            const int maxPeaks = 24000;
+            const int maxPeaks = 60000;
             double[] target;
             if (peaks.Length > maxPeaks)
             {
@@ -823,13 +831,17 @@ public class EdlManager : IEdlService
             throw new NotFoundException("Projeye ait EDL bulunamadı", projectId);
         }
 
+        await SaveSnapshotAsync(projectId, edl, "Senaryo Tekrar Uygulandı ve Senkronize Edildi", "scenario_reapply", cancellationToken);
+
         var rootNode = JsonNode.Parse(edl.EdlJson) as JsonObject ?? new JsonObject();
+        int syncedCount = SyncOverlaysWithMasterScript(rootNode, autoEnrichSparseScenes: true);
+
         if (rootNode["masterScript"] is JsonObject msObj)
         {
             msObj["is_approved"] = true;
             msObj["requires_user_approval"] = false;
             msObj["approval_status"] = "user_approved";
-            msObj["last_critic_message"] = "Kurgu senaryosu kullanıcı tarafından onaylandı ve uygulandı.";
+            msObj["last_critic_message"] = $"Kurgu senaryosu doğrulandı ve timeline'a uygulandı ({syncedCount} senaryo öğesi aktif).";
         }
 
         edl.EdlJson = rootNode.ToJsonString(JsonOptions);
@@ -865,140 +877,191 @@ public class EdlManager : IEdlService
         var rootNode = JsonNode.Parse(edl.EdlJson) as JsonObject ?? new JsonObject();
         var msObj = rootNode["masterScript"] as JsonObject ?? new JsonObject();
         var scenesArr = msObj["scenes"] as JsonArray ?? new JsonArray();
-        var overlaysArr = rootNode["overlays"] as JsonArray ?? new JsonArray();
 
         var feedbackTrimmed = (userFeedback ?? string.Empty).Trim();
         var feedbackLower = feedbackTrimmed.ToLowerInvariant();
         int changesCount = 0;
+        var changeDescriptions = new List<string>();
 
-        // 1. Hedef sahne numarasını çöz (örn: "2. parçaya", "sahne 2", "1. kısma")
-        int targetSceneId = 1;
-        var scMatch = System.Text.RegularExpressions.Regex.Match(feedbackLower, @"(\d+)\s*\.?\s*(?:sahne|parça|kısım|bölüm)");
-        if (scMatch.Success && int.TryParse(scMatch.Groups[1].Value, out int parsedSc))
+        // 1. Hedef sahne numarasını çöz (örn: "7. sahne", "sahne 7", "2. parçaya", "8. kısma")
+        int? explicitSceneId = null;
+        var scMatch = System.Text.RegularExpressions.Regex.Match(feedbackLower, @"(?:sahne|parça|kısım|bölüm)\s*#?(\d+)|(\d+)\s*\.?\s*(?:sahne|parça|kısım|bölüm)");
+        if (scMatch.Success)
         {
-            targetSceneId = Math.Max(1, parsedSc);
+            var numStr = !string.IsNullOrEmpty(scMatch.Groups[1].Value) ? scMatch.Groups[1].Value : scMatch.Groups[2].Value;
+            if (int.TryParse(numStr, out int parsedSc))
+            {
+                explicitSceneId = Math.Max(1, parsedSc);
+            }
         }
 
-        // 2. Kaldırma / Silme Komutları ("... kaldır", "... sil")
-        if (feedbackLower.Contains("kaldır") || feedbackLower.Contains("sil") || feedbackLower.Contains("çıkar"))
+        // 2. Boş/Eksik Sahne Zenginleştirme Komutu ("zenginleştir", "doldur", "onar", "eksikleri tamamla", "yeniden kurgula")
+        if (feedbackLower.Contains("zenginleştir") || feedbackLower.Contains("doldur") || feedbackLower.Contains("onar") || feedbackLower.Contains("eksik") || feedbackLower.Contains("yeniden kurgula"))
         {
             foreach (var scNode in scenesArr)
             {
-                if (scNode is not JsonObject scObj || scObj["items"] is not JsonArray itemsArr) continue;
-                for (int i = itemsArr.Count - 1; i >= 0; i--)
-                {
-                    var itObj = itemsArr[i] as JsonObject;
-                    var primary = itObj?["text_primary"]?.GetValue<string>()?.ToLowerInvariant() ?? "";
-                    if (!string.IsNullOrEmpty(primary) && feedbackLower.Contains(primary))
-                    {
-                        itemsArr.RemoveAt(i);
-                        changesCount++;
-                    }
-                }
-            }
+                if (scNode is not JsonObject scObj) continue;
+                int scId = scObj["scene_id"]?.GetValue<int>() ?? 0;
+                if (explicitSceneId.HasValue && scId != explicitSceneId.Value) continue;
 
-            for (int i = overlaysArr.Count - 1; i >= 0; i--)
-            {
-                var ovObj = overlaysArr[i] as JsonObject;
-                var txt = (ovObj?["text"]?.GetValue<string>() ?? ovObj?["content"]?.GetValue<string>() ?? "").ToLowerInvariant();
-                if (!string.IsNullOrEmpty(txt) && feedbackLower.Contains(txt))
+                var itemsArr = scObj["items"] as JsonArray ?? new JsonArray();
+                if (!explicitSceneId.HasValue && itemsArr.Count > 1) continue;
+
+                int added = EnrichSceneFromTranscript(scObj, rootNode, forceEnrich: explicitSceneId.HasValue);
+                if (added > 0)
                 {
-                    overlaysArr.RemoveAt(i);
-                    changesCount++;
+                    changesCount += added;
+                    changeDescriptions.Add($"Sahne #{scId} konuşma metnine göre {added} kavramsal başlıkla zenginleştirildi");
                 }
             }
         }
 
-        // 3. Ekleme Komutları ("... ekle", "... koy", "... yaz")
-        if (feedbackLower.Contains("ekle") || feedbackLower.Contains("koy") || feedbackLower.Contains("yaz"))
+        // 3. Kaldırma / Silme Komutları ("... kaldır", "... sil", "... çıkar")
+        if (feedbackLower.Contains("kaldır") || feedbackLower.Contains("sil") || feedbackLower.Contains("çıkar"))
         {
-            string? textToAdd = null;
-            var quoteMatch = System.Text.RegularExpressions.Regex.Match(feedbackTrimmed, @"['""“”‘’]([^'""“”‘’]{2,45})['""“”‘’]");
-            if (quoteMatch.Success)
+            var quotedRemove = System.Text.RegularExpressions.Regex.Match(feedbackTrimmed, @"['""“”‘’]([^'""“”‘’]{2,60})['""“”‘’]");
+            string targetPhrase = quotedRemove.Success ? quotedRemove.Groups[1].Value.ToLowerInvariant().Trim() : feedbackLower;
+
+            foreach (var scNode in scenesArr)
             {
-                textToAdd = quoteMatch.Groups[1].Value.Trim().ToUpperInvariant();
+                if (scNode is not JsonObject scObj || scObj["items"] is not JsonArray itemsArr) continue;
+                int scId = scObj["scene_id"]?.GetValue<int>() ?? 0;
+                if (explicitSceneId.HasValue && scId != explicitSceneId.Value) continue;
+
+                for (int i = itemsArr.Count - 1; i >= 0; i--)
+                {
+                    var itObj = itemsArr[i] as JsonObject;
+                    var primary = itObj?["text_primary"]?.GetValue<string>() ?? "";
+                    var primaryLow = primary.ToLowerInvariant();
+                    var itemIdLow = (itObj?["item_id"]?.GetValue<string>() ?? "").ToLowerInvariant();
+                    if ((!string.IsNullOrEmpty(primaryLow) && (targetPhrase.Contains(primaryLow) || primaryLow.Contains(targetPhrase))) ||
+                        (!string.IsNullOrEmpty(itemIdLow) && feedbackLower.Contains(itemIdLow)))
+                    {
+                        itemsArr.RemoveAt(i);
+                        scObj["status"] = "revised";
+                        changesCount++;
+                        changeDescriptions.Add($"Sahne #{scId} içindeki '{primary}' kaldırıldı");
+                    }
+                }
+            }
+        }
+
+        // 4. Değiştirme / Güncelleme Komutları ("'X' başlığını 'Y' yap", "'X' yerine 'Y' yaz")
+        var quotes = System.Text.RegularExpressions.Regex.Matches(feedbackTrimmed, @"['""“”‘’]([^'""“”‘’]{2,60})['""“”‘’]");
+        if (quotes.Count >= 2 && (feedbackLower.Contains("değiştir") || feedbackLower.Contains("yap") || feedbackLower.Contains("yerine") || feedbackLower.Contains("düzelt") || feedbackLower.Contains("güncelle")))
+        {
+            string oldTextLow = quotes[0].Groups[1].Value.Trim().ToLowerInvariant();
+            string newTextUp = quotes[1].Groups[1].Value.Trim().ToUpperInvariant();
+
+            foreach (var scNode in scenesArr)
+            {
+                if (scNode is not JsonObject scObj || scObj["items"] is not JsonArray itemsArr) continue;
+                int scId = scObj["scene_id"]?.GetValue<int>() ?? 0;
+                if (explicitSceneId.HasValue && scId != explicitSceneId.Value) continue;
+
+                foreach (var itNode in itemsArr)
+                {
+                    if (itNode is not JsonObject itObj) continue;
+                    var curPrimary = itObj["text_primary"]?.GetValue<string>() ?? "";
+                    if (curPrimary.ToLowerInvariant().Contains(oldTextLow) || oldTextLow.Contains(curPrimary.ToLowerInvariant()))
+                    {
+                        itObj["text_primary"] = newTextUp;
+                        scObj["status"] = "revised";
+                        changesCount++;
+                        changeDescriptions.Add($"Sahne #{scId}: '{curPrimary}' -> '{newTextUp}' olarak değiştirildi");
+                        break;
+                    }
+                }
+            }
+        }
+        // 5. Ekleme Komutları ("... ekle", "... koy", "... yaz")
+        else if (feedbackLower.Contains("ekle") || feedbackLower.Contains("koy") || feedbackLower.Contains("yaz"))
+        {
+            var textsToAdd = new List<string>();
+            if (quotes.Count > 0)
+            {
+                foreach (System.Text.RegularExpressions.Match qm in quotes)
+                {
+                    var val = qm.Groups[1].Value.Trim().ToUpperInvariant();
+                    if (val.Length >= 2) textsToAdd.Add(val);
+                }
             }
             else
             {
                 var cleaned = System.Text.RegularExpressions.Regex.Replace(
                     feedbackTrimmed,
-                    @"\b(\d+\.?\s*(?:sahneye|parçaya|kısma|bölüme)|ekle|koy|yaz|başlığı|kartı|yazısı|lütfen|şuraya|buraya|kısmına)\b",
+                    @"\b(\d+\.?\s*(?:sahneye|parçaya|kısma|bölüme|sahne|parça|kısım|bölüm)|sahne\s*#?\d+|ekle|koy|yaz|başlığı|başlığını|kartı|kartını|yazısı|yazısını|lütfen|şuraya|buraya|kısmına)\b",
                     "",
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim(' ', '.', ',', '!', '?', ':', ';', '-');
                 if (cleaned.Length >= 2)
                 {
-                    textToAdd = cleaned.Length > 38 ? cleaned[..38].ToUpperInvariant() : cleaned.ToUpperInvariant();
+                    textsToAdd.Add(cleaned.Length > 42 ? cleaned[..42].ToUpperInvariant() : cleaned.ToUpperInvariant());
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(textToAdd))
+            int targetSceneId = explicitSceneId ?? 1;
+            JsonObject? targetScene = null;
+            foreach (var scNode in scenesArr)
             {
-                JsonObject? targetScene = null;
-                foreach (var scNode in scenesArr)
+                if (scNode is JsonObject s && s["scene_id"]?.GetValue<int>() == targetSceneId)
                 {
-                    if (scNode is JsonObject s && s["scene_id"]?.GetValue<int>() == targetSceneId)
-                    {
-                        targetScene = s;
-                        break;
-                    }
+                    targetScene = s;
+                    break;
                 }
-                targetScene ??= scenesArr.Count > 0 ? scenesArr[0] as JsonObject : null;
+            }
+            targetScene ??= scenesArr.Count > 0 ? scenesArr[0] as JsonObject : null;
 
-                double startSec = targetScene?["start_sec"]?.GetValue<double>() ?? 2.0;
-                double endSec = Math.Min(targetScene?["end_sec"]?.GetValue<double>() ?? (startSec + 4.0), startSec + 3.5);
-                var newItemId = $"sc{targetSceneId}_usr_{Guid.NewGuid().ToString("N")[..6]}";
+            if (targetScene != null)
+            {
+                int actualSceneId = targetScene["scene_id"]?.GetValue<int>() ?? targetSceneId;
+                double scStart = targetScene["start_sec"]?.GetValue<double>() ?? 2.0;
+                double scEnd = targetScene["end_sec"]?.GetValue<double>() ?? (scStart + 10.0);
+                var itemsArr = targetScene["items"] as JsonArray ?? new JsonArray();
 
-                if (targetScene != null)
+                for (int idx = 0; idx < textsToAdd.Count; idx++)
                 {
-                    var itemsArr = targetScene["items"] as JsonArray ?? new JsonArray();
+                    var textToAdd = textsToAdd[idx];
+                    double matchedStart = FindSpokenTimestampInScene(rootNode, scStart, scEnd, textToAdd)
+                                          ?? Math.Min(scEnd - 3.5, scStart + 3.0 + (idx * 5.0));
+                    matchedStart = Math.Max(scStart, matchedStart);
+                    double matchedEnd = Math.Min(scEnd, matchedStart + 4.5);
+                    var newItemId = $"sc{actualSceneId}_usr_{Guid.NewGuid().ToString("N")[..6]}";
+
                     itemsArr.Add(new JsonObject
                     {
                         ["item_id"] = newItemId,
-                        ["scene_id"] = targetSceneId,
+                        ["scene_id"] = actualSceneId,
                         ["action_type"] = "KEY_TERM_CALLOUT",
                         ["start_word_idx"] = targetScene["start_word_idx"]?.GetValue<int>() ?? 0,
                         ["end_word_idx"] = targetScene["end_word_idx"]?.GetValue<int>() ?? 5,
-                        ["start_sec"] = Math.Round(startSec, 2),
-                        ["end_sec"] = Math.Round(endSec, 2),
+                        ["start_sec"] = Math.Round(matchedStart, 2),
+                        ["end_sec"] = Math.Round(matchedEnd, 2),
                         ["text_primary"] = textToAdd,
-                        ["text_secondary"] = "Kullanıcı Revizyonu",
+                        ["text_secondary"] = "Senaryo Revizyonu",
+                        ["semantic_priority"] = true,
                         ["rationale"] = feedbackTrimmed
                     });
-                    targetScene["items"] = itemsArr;
-                    targetScene["status"] = "revised";
+                    changesCount++;
+                    changeDescriptions.Add($"Sahne #{actualSceneId} ({matchedStart:F1}s): '{textToAdd}' eklendi");
                 }
-
-                overlaysArr.Add(new JsonObject
-                {
-                    ["id"] = $"ad_txt_{newItemId}",
-                    ["type"] = "text",
-                    ["text"] = textToAdd,
-                    ["content"] = textToAdd,
-                    ["start"] = Math.Round(startSec, 2),
-                    ["end"] = Math.Round(endSec, 2),
-                    ["timestamp"] = Math.Round(startSec, 2),
-                    ["duration"] = Math.Round(endSec - startSec, 2),
-                    ["position"] = "top-left",
-                    ["positionX"] = 18.5,
-                    ["positionY"] = 22.0,
-                    ["fontSize"] = 52,
-                    ["fontColor"] = "#FFFFFF",
-                    ["backgroundColor"] = "#00000080",
-                    ["animation"] = "slide-up",
-                    ["trackId"] = 2
-                });
-                rootNode["overlays"] = overlaysArr;
-                changesCount++;
+                targetScene["items"] = itemsArr;
+                targetScene["status"] = "revised";
             }
         }
+
+        // Senaryo değişikliklerini overlays ile senkronize et
+        SyncOverlaysWithMasterScript(rootNode, autoEnrichSparseScenes: false);
 
         var historyArr = msObj["user_feedback_history"] as JsonArray ?? new JsonArray();
         historyArr.Add(feedbackTrimmed);
         msObj["user_feedback_history"] = historyArr;
-        msObj["requires_user_approval"] = true;
-        msObj["is_approved"] = false;
-        msObj["approval_status"] = "awaiting_user";
-        msObj["last_critic_message"] = $"Revizyon talebiniz (\"{feedbackTrimmed}\") senaryoya işlendi ({Math.Max(1, changesCount)} güncelleme). Bu halini uygulayalım mı, yoksa başka düzeltme yapalım mı?";
+        msObj["requires_user_approval"] = false;
+        msObj["is_approved"] = true;
+        msObj["approval_status"] = "revised";
+        string summaryDetail = changeDescriptions.Count > 0
+            ? string.Join("; ", changeDescriptions)
+            : $"Revizyon talebiniz (\"{feedbackTrimmed}\") işlendi";
+        msObj["last_critic_message"] = $"{summaryDetail}. Değişiklikler senaryoya işlendi; 'Senaryoyu Tekrar Uygula' ile istediğiniz an güncelleyebilirsiniz.";
         rootNode["masterScript"] = msObj;
 
         edl.EdlJson = rootNode.ToJsonString(JsonOptions);
@@ -1010,5 +1073,378 @@ public class EdlManager : IEdlService
         await _cacheService.RemoveAsync($"project:{projectId}", cancellationToken);
 
         return await GetEdlAsync(projectId, cancellationToken);
+    }
+
+    private static double? FindSpokenTimestampInScene(JsonObject rootNode, double scStart, double scEnd, string phrase)
+    {
+        var words = phrase.ToLowerInvariant()
+            .Split(new[] { ' ', ',', '.', ':', ';', '-', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 3 && !int.TryParse(w, out _))
+            .ToList();
+        if (words.Count == 0) return null;
+
+        var segments = (rootNode["transcript"] as JsonObject)?["segments"] as JsonArray
+                       ?? rootNode["transcriptSegments"] as JsonArray;
+        if (segments == null) return null;
+
+        foreach (var segNode in segments)
+        {
+            if (segNode is not JsonObject segObj) continue;
+            double sStart = segObj["start"]?.GetValue<double>() ?? 0;
+            double sEnd = segObj["end"]?.GetValue<double>() ?? 0;
+            if (sEnd < scStart || sStart > scEnd) continue;
+
+            if (segObj["words"] is JsonArray wArr)
+            {
+                foreach (var wNode in wArr)
+                {
+                    if (wNode is not JsonObject wObj) continue;
+                    double wt = wObj["start"]?.GetValue<double>() ?? sStart;
+                    if (wt < scStart || wt > scEnd) continue;
+                    string wTxt = (wObj["word"]?.GetValue<string>() ?? "").ToLowerInvariant();
+                    if (words.Any(kw => wTxt.Contains(kw) || kw.Contains(wTxt)))
+                    {
+                        return wt;
+                    }
+                }
+            }
+
+            string segText = (segObj["text"]?.GetValue<string>() ?? "").ToLowerInvariant();
+            if (words.Any(kw => segText.Contains(kw)))
+            {
+                return Math.Max(scStart, sStart);
+            }
+        }
+        return null;
+    }
+
+    private static int EnrichSceneFromTranscript(JsonObject scObj, JsonObject rootNode, bool forceEnrich = false)
+    {
+        var itemsArr = scObj["items"] as JsonArray ?? new JsonArray();
+        double scStart = scObj["start_sec"]?.GetValue<double>() ?? 0;
+        double scEnd = scObj["end_sec"]?.GetValue<double>() ?? 0;
+        double span = scEnd - scStart;
+        if (!forceEnrich && (span < 55.0 || itemsArr.Count >= 2)) return 0;
+
+        int scId = scObj["scene_id"]?.GetValue<int>() ?? 1;
+        string transcript = scObj["transcript_text"]?.GetValue<string>() ?? "";
+        if (string.IsNullOrWhiteSpace(transcript)) return 0;
+
+        var sentences = transcript
+            .Split(new[] { '.', '!', '?' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => s.Length >= 18)
+            .ToList();
+        if (sentences.Count == 0) return 0;
+
+        int targetCount = span >= 120 ? 3 : 2;
+        int addedCount = 0;
+        var existingTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var it in itemsArr)
+        {
+            var t = it?["text_primary"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(t)) existingTitles.Add(t.Trim());
+        }
+
+        int step = Math.Max(1, sentences.Count / (targetCount + 1));
+        for (int i = 0; i < sentences.Count && addedCount < targetCount; i += step)
+        {
+            string sent = sentences[i];
+            var cleanWords = sent
+                .Split(new[] { ' ', ',', ';', ':', '-', '"', '\'' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => w.Length >= 3)
+                .ToList();
+            if (cleanWords.Count < 2) continue;
+
+            string candidateTitle = string.Join(" ", cleanWords.Take(Math.Min(4, cleanWords.Count))).ToUpperInvariant();
+            if (candidateTitle.Length > 38) candidateTitle = candidateTitle[..38].Trim();
+            if (existingTitles.Contains(candidateTitle)) continue;
+
+            double defaultOffset = Math.Min(span - 5.0, (i + 1) * (span / (sentences.Count + 1)));
+            double stSec = FindSpokenTimestampInScene(rootNode, scStart, scEnd, candidateTitle)
+                           ?? Math.Round(scStart + Math.Max(2.0, defaultOffset), 2);
+            double enSec = Math.Round(Math.Min(scEnd, stSec + 4.5), 2);
+            string newItemId = $"sc{scId}_auto_{itemsArr.Count + 1}_{Guid.NewGuid().ToString("N")[..4]}";
+
+            itemsArr.Add(new JsonObject
+            {
+                ["item_id"] = newItemId,
+                ["scene_id"] = scId,
+                ["action_type"] = "KEY_TERM_CALLOUT",
+                ["start_word_idx"] = scObj["start_word_idx"]?.GetValue<int>() ?? 0,
+                ["end_word_idx"] = scObj["end_word_idx"]?.GetValue<int>() ?? 5,
+                ["start_sec"] = Math.Round(stSec, 2),
+                ["end_sec"] = enSec,
+                ["text_primary"] = candidateTitle,
+                ["text_secondary"] = "Otomatik Sahne Vurgusu",
+                ["semantic_priority"] = true,
+                ["rationale"] = "Eksik sahne denetiminde konuşma vurgusundan otomatik üretildi"
+            });
+            existingTitles.Add(candidateTitle);
+            addedCount++;
+        }
+
+        if (addedCount > 0)
+        {
+            scObj["items"] = itemsArr;
+            scObj["status"] = "completed";
+        }
+        return addedCount;
+    }
+
+    private static int SyncOverlaysWithMasterScript(JsonObject rootNode, bool autoEnrichSparseScenes)
+    {
+        if (rootNode["masterScript"] is not JsonObject msObj || msObj["scenes"] is not JsonArray scenesArr)
+        {
+            return 0;
+        }
+
+        var overlaysArr = rootNode["overlays"] as JsonArray ?? new JsonArray();
+
+        // Mevcut overlay'leri ID'ye göre indeksle (kullanıcının manuel eklediği veya doğrulanmış görselleri korumak için)
+        var existingById = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        var preservedNonScenarioOverlays = new List<JsonObject>();
+
+        foreach (var ovNode in overlaysArr)
+        {
+            if (ovNode is not JsonObject ovObj) continue;
+            string id = ovObj["id"]?.GetValue<string>() ?? "";
+            if (!string.IsNullOrEmpty(id))
+            {
+                existingById[id] = ovObj;
+            }
+            // Senaryo kaynaklı olmayan (kullanıcının manuel eklediği) katmanları koru
+            if (!id.StartsWith("ad_txt_", StringComparison.OrdinalIgnoreCase))
+            {
+                preservedNonScenarioOverlays.Add((JsonObject)ovObj.DeepClone());
+            }
+        }
+
+        var activeScenarioItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var generatedTextOverlays = new List<JsonObject>();
+        int totalScenarioItems = 0;
+
+        foreach (var scNode in scenesArr)
+        {
+            if (scNode is not JsonObject scObj) continue;
+            if (autoEnrichSparseScenes)
+            {
+                EnrichSceneFromTranscript(scObj, rootNode, forceEnrich: false);
+            }
+
+            if (scObj["items"] is not JsonArray itemsArr) continue;
+            foreach (var itNode in itemsArr)
+            {
+                if (itNode is not JsonObject itObj) continue;
+                string itemId = itObj["item_id"]?.GetValue<string>() ?? "";
+                string textPrimary = (itObj["text_primary"]?.GetValue<string>() ?? "").Trim();
+                if (string.IsNullOrEmpty(itemId) || string.IsNullOrEmpty(textPrimary)) continue;
+
+                totalScenarioItems++;
+                string ovId = itemId.StartsWith("ad_txt_", StringComparison.OrdinalIgnoreCase) ? itemId : $"ad_txt_{itemId}";
+                activeScenarioItemIds.Add(itemId.Replace("ad_txt_", "").Replace("ad_img_", ""));
+
+                double startSec = Math.Round(itObj["start_sec"]?.GetValue<double>() ?? 0.0, 2);
+                double endSec = Math.Round(itObj["end_sec"]?.GetValue<double>() ?? (startSec + 4.0), 2);
+                double duration = Math.Round(Math.Max(0.8, endSec - startSec), 2);
+                string actionType = itObj["action_type"]?.GetValue<string>() ?? "KEY_TERM_CALLOUT";
+                string groupId = itObj["group_id"]?.GetValue<string>() ?? "";
+                int? stackSlot = itObj["stack_slot"] != null ? itObj["stack_slot"]?.GetValue<int>() : null;
+
+                int estLines = Math.Max(1, (int)Math.Ceiling(textPrimary.Length / 14.0));
+                int fontSize = estLines >= 3 ? 40 : (estLines == 2 ? 44 : 48);
+                int trackId = stackSlot.HasValue ? Math.Min(5, stackSlot.Value + 1) : 2;
+                double posY = stackSlot.HasValue ? Math.Round(20.0 + (stackSlot.Value * 18.0), 1) : 22.0;
+
+                if (existingById.TryGetValue(ovId, out var existingOv))
+                {
+                    var cloned = (JsonObject)existingOv.DeepClone();
+                    cloned["text"] = textPrimary;
+                    cloned["content"] = textPrimary;
+                    cloned["start"] = startSec;
+                    cloned["end"] = endSec;
+                    cloned["timestamp"] = startSec;
+                    cloned["duration"] = duration;
+                    cloned["fontSize"] = fontSize;
+                    generatedTextOverlays.Add(cloned);
+                }
+                else
+                {
+                    generatedTextOverlays.Add(new JsonObject
+                    {
+                        ["id"] = ovId,
+                        ["type"] = "text",
+                        ["text"] = textPrimary,
+                        ["content"] = textPrimary,
+                        ["start"] = startSec,
+                        ["end"] = endSec,
+                        ["timestamp"] = startSec,
+                        ["duration"] = duration,
+                        ["position"] = new JsonArray("left", "top"),
+                        ["positionX"] = 19.1,
+                        ["positionY"] = posY,
+                        ["fontSize"] = fontSize,
+                        ["lineHeight"] = estLines >= 3 ? 1.10 : 1.15,
+                        ["maxWidthCqi"] = 30,
+                        ["font"] = "Montserrat",
+                        ["fontFamily"] = "Montserrat",
+                        ["color"] = stackSlot.HasValue && stackSlot.Value == 0 ? "#FACC15" : "#FFFFFF",
+                        ["strokeColor"] = "#000000",
+                        ["strokeWidth"] = 5,
+                        ["backgroundColor"] = "#00000080",
+                        ["boxColor"] = "#0F172A",
+                        ["boxBgColor"] = "#0F172A",
+                        ["boxOpacity"] = 0.0,
+                        ["boxStyle"] = "none",
+                        ["backgroundBox"] = false,
+                        ["animation"] = "typewriter",
+                        ["exitAnimation"] = "fade",
+                        ["actionType"] = actionType,
+                        ["groupId"] = groupId,
+                        ["stackSlot"] = stackSlot.HasValue ? JsonValue.Create(stackSlot.Value) : null,
+                        ["trackId"] = trackId,
+                        ["track_id"] = trackId,
+                        ["semanticPriority"] = true
+                    });
+                }
+            }
+        }
+
+        // Çok satırlı dikey çakışma çözücü (Multi-line Spatial Overlap Solver)
+        generatedTextOverlays.Sort((a, b) =>
+        {
+            double sa = a["start"]?.GetValue<double>() ?? 0;
+            double sb = b["start"]?.GetValue<double>() ?? 0;
+            int cmp = sa.CompareTo(sb);
+            if (cmp != 0) return cmp;
+            int sla = a["stackSlot"]?.GetValue<int>() ?? 0;
+            int slb = b["stackSlot"]?.GetValue<int>() ?? 0;
+            return sla.CompareTo(slb);
+        });
+
+        for (int i = 0; i < generatedTextOverlays.Count; i++)
+        {
+            var a = generatedTextOverlays[i];
+            double aS = a["start"]?.GetValue<double>() ?? 0;
+            double aE = a["end"]?.GetValue<double>() ?? (aS + 3.0);
+            double aX = a["positionX"]?.GetValue<double>() ?? 19.1;
+            double aY = a["positionY"]?.GetValue<double>() ?? 20.0;
+            string aTxt = a["text"]?.GetValue<string>() ?? "";
+            int aLines = Math.Max(1, (int)Math.Ceiling(aTxt.Length / 14.0));
+            double aH = aLines == 1 ? 8.0 : (aLines == 2 ? 14.0 : 19.0);
+
+            for (int j = i + 1; j < generatedTextOverlays.Count; j++)
+            {
+                var b = generatedTextOverlays[j];
+                double bS = b["start"]?.GetValue<double>() ?? 0;
+                double bE = b["end"]?.GetValue<double>() ?? (bS + 3.0);
+                if (Math.Min(aE, bE) <= Math.Max(aS, bS) + 0.05) continue;
+
+                double bX = b["positionX"]?.GetValue<double>() ?? 19.1;
+                if (Math.Abs(aX - bX) > 15.0) continue;
+
+                double bY = b["positionY"]?.GetValue<double>() ?? 20.0;
+                string bTxt = b["text"]?.GetValue<string>() ?? "";
+                int bLines = Math.Max(1, (int)Math.Ceiling(bTxt.Length / 14.0));
+                double bH = bLines == 1 ? 8.0 : (bLines == 2 ? 14.0 : 19.0);
+
+                double minDist = ((aH + bH) / 2.0) + 2.5;
+                if (Math.Abs(bY - aY) < minDist)
+                {
+                    b["positionY"] = Math.Round(Math.Min(74.0, aY + minDist), 1);
+                }
+            }
+        }
+
+        var finalOverlays = new JsonArray();
+        foreach (var txtOv in generatedTextOverlays)
+        {
+            finalOverlays.Add(txtOv);
+        }
+        foreach (var otherOv in preservedNonScenarioOverlays)
+        {
+            string id = otherOv["id"]?.GetValue<string>() ?? "";
+            if (id.StartsWith("ad_img_", StringComparison.OrdinalIgnoreCase))
+            {
+                string baseId = id.Substring("ad_img_".Length);
+                if (!activeScenarioItemIds.Contains(baseId)) continue;
+            }
+            finalOverlays.Add(otherOv);
+        }
+
+        rootNode["overlays"] = finalOverlays;
+
+        // Senaryo katmanlarının ses efektlerini (sfxClips) otomatik senkronize et
+        var existingSfxArr = rootNode["sfxClips"] as JsonArray ?? new JsonArray();
+        var preservedSfx = new List<JsonObject>();
+        var existingSfxByBoundId = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sfxNode in existingSfxArr)
+        {
+            if (sfxNode is not JsonObject sfxObj) continue;
+            string sfxId = sfxObj["id"]?.GetValue<string>() ?? "";
+            string boundId = sfxObj["boundOverlayId"]?.GetValue<string>() ?? sfxObj["boundEventId"]?.GetValue<string>() ?? "";
+            if (!string.IsNullOrEmpty(boundId))
+            {
+                existingSfxByBoundId[boundId] = sfxObj;
+            }
+            if (!sfxId.StartsWith("ad_sfx_ad_txt_", StringComparison.OrdinalIgnoreCase))
+            {
+                preservedSfx.Add((JsonObject)sfxObj.DeepClone());
+            }
+        }
+
+        var finalSfx = new JsonArray();
+        foreach (var txtOv in generatedTextOverlays)
+        {
+            string ovId = txtOv["id"]?.GetValue<string>() ?? "";
+            double startSec = Math.Round(txtOv["start"]?.GetValue<double>() ?? 0.0, 2);
+            string actionType = txtOv["actionType"]?.GetValue<string>() ?? "KEY_TERM_CALLOUT";
+            bool isList = actionType.Equals("PROGRESSIVE_LIST", StringComparison.OrdinalIgnoreCase) || txtOv["stackSlot"] != null;
+            bool isPerson = actionType.Contains("PERSON", StringComparison.OrdinalIgnoreCase) || actionType.Contains("WORK", StringComparison.OrdinalIgnoreCase);
+
+            string presetId = isList ? "keyboard-type" : (isPerson ? "ding-bright" : "pop-bubble");
+            string sfxName = isList ? "Mekanik Klavye (Daktilo)" : (isPerson ? "Ding Parlak Çan (Tın)" : "Pop Baloncuk (Kavram)");
+            string sfxType = isList ? "keyboard" : (isPerson ? "ding" : "pop");
+            string sfxCat = isList || isPerson ? "ui" : "pop";
+            double sfxDur = isList ? 0.45 : (isPerson ? 0.90 : 0.25);
+            double sfxVol = isList ? 0.50 : 0.55;
+
+            if (existingSfxByBoundId.TryGetValue(ovId, out var prevSfx))
+            {
+                var clonedSfx = (JsonObject)prevSfx.DeepClone();
+                clonedSfx["start"] = startSec;
+                clonedSfx["timestamp"] = startSec;
+                clonedSfx.Remove("seqStart");
+                finalSfx.Add(clonedSfx);
+            }
+            else
+            {
+                finalSfx.Add(new JsonObject
+                {
+                    ["id"] = $"ad_sfx_{ovId}",
+                    ["name"] = sfxName,
+                    ["title"] = sfxName,
+                    ["presetId"] = presetId,
+                    ["synthPreset"] = presetId,
+                    ["type"] = sfxType,
+                    ["category"] = sfxCat,
+                    ["sourceUrl"] = $"sfx://{presetId}",
+                    ["timestamp"] = startSec,
+                    ["start"] = startSec,
+                    ["duration"] = sfxDur,
+                    ["volume"] = sfxVol,
+                    ["boundOverlayId"] = ovId
+                });
+            }
+        }
+
+        foreach (var otherSfx in preservedSfx)
+        {
+            finalSfx.Add(otherSfx);
+        }
+        rootNode["sfxClips"] = finalSfx;
+
+        return totalScenarioItems;
     }
 }

@@ -126,7 +126,7 @@ class LlmDirector:
         # geçiş efektleri YALNIZCA retorik [geçiş] (sahne/bölüm) sınırlarında üretilir.
         allow_chapter_transitions = bool(getattr(theme_profile, "allowed_transitions", None))
         for ch_idx, ch in enumerate(chapter_plans):
-            if ch_idx > 0 and ch.start_sec > 3.5 and allow_chapter_transitions:
+            if ch_idx > 0 and ch.start_sec > 3.5 and allow_chapter_transitions and getattr(ch, "has_transition_before", False):
                 tr_ts = round(ch.start_sec, 2)
                 sfx_ts = tr_ts
 
@@ -277,6 +277,10 @@ class LlmDirector:
                     if portrait_asset:
                         chosen_url = str(portrait_asset["url"])
                         self.crawler.used_links.add(chosen_url)
+                        if hasattr(self.crawler, "used_image_stems"):
+                            st_key = self.crawler._canonical_image_stem(chosen_url)
+                            if st_key:
+                                self.crawler.used_image_stems.add(st_key)
                         styling = portrait_asset.get("styling", {})
                         img_x, img_y = spatial_solver.register_external_box(
                             evt.start_sec, evt.end_sec, 82.0, 28.0, 26.0, 28.0
@@ -404,12 +408,13 @@ class LlmDirector:
                     })
 
                     # Kullanıcı Kuralı: "Ne olursa olsun bir kişi sayıldığı zaman resmi de olmalı! Sağda alt alta sıralanabilir."
-                    wiki_p_tr = evt.person_wiki_tr if evt.action_type == "PERSON_INTRODUCTION" else ""
+                    wiki_p_tr = evt.person_wiki_tr or ""
                     is_person_item = bool(
                         evt.action_type == "PERSON_INTRODUCTION"
+                        or bool(evt.person_wiki_tr)
                         or any(
                             k in evt.text_primary.lower()
-                            for k in ("hz.", "imam", "ebu ", "ibn ", "alim", "şahsiyet", "filozof", "efendimiz")
+                            for k in ("hz.", "imam", "ebu ", "ibn ", "alim", "şahsiyet", "filozof", "efendimiz", "mevlânâ", "mevlana")
                         )
                     )
                     if is_person_item and (wiki_p_tr or evt.text_primary):
@@ -568,40 +573,47 @@ class LlmDirector:
                 })
 
         # Kısa test videolarında (< 3 segment, >= 15s) en az 3 katman bulunmasını garanti et
-        if len(generated_overlays) < 3 and video_duration >= 15.0 and segments:
-            mid_ts = round(video_duration * 0.45, 2)
-            generated_overlays.append({
-                "id": "ad_txt_mid_summary",
-                "type": "text",
-                "text": theme_profile.display_name.split("&")[0].strip(),
-                "content": theme_profile.display_name.split("&")[0].strip(),
-                "timestamp": mid_ts,
-                "start": mid_ts,
-                "end": round(mid_ts + 2.4, 2),
-                "duration": 2.4,
-                "position": ["right", "top"],
-                "positionX": 84.0,
-                "positionY": 20.0,
-                "fontSize": int(theme_profile.title_font_size_1080p),
-                "font": theme_profile.font_family,
-                "fontFamily": theme_profile.font_family,
-                "color": theme_profile.text_color_hex,
-                "strokeColor": theme_profile.stroke_color_hex,
-                "strokeWidth": theme_profile.stroke_width_px,
-                "backgroundBox": theme_profile.background_box,
-                "boxStyle": "rounded" if theme_profile.background_box else "none",
-                "boxColor": theme_profile.box_color_hex,
-                "boxBgColor": theme_profile.box_color_hex,
-                "boxOpacity": theme_profile.box_opacity,
-                "animation": theme_profile.entry_animation,
-                "exitAnimation": theme_profile.exit_animation,
-                "preset": theme_profile.preset_id,
-                "anchorSlot": "TOP_RIGHT_CARD",
-                "trackId": 2,
-                "track_id": 2,
-            })
+        if len(generated_overlays) < 3 and 15.0 <= video_duration <= 60.0 and segments:
+            fallback_points = [round(video_duration * 0.45, 2), round(float(segments[-1].get("start", video_duration * 0.72)), 2)]
+            for fp_idx, mid_ts in enumerate(fallback_points):
+                if len(generated_overlays) >= 3:
+                    break
+                if any(abs(float(o.get("timestamp", 0.0)) - mid_ts) < 3.0 for o in generated_overlays):
+                    continue
+                generated_overlays.append({
+                    "id": f"ad_txt_mid_summary_{fp_idx}",
+                    "type": "text",
+                    "text": theme_profile.display_name.split("&")[0].strip(),
+                    "content": theme_profile.display_name.split("&")[0].strip(),
+                    "timestamp": mid_ts,
+                    "start": mid_ts,
+                    "end": round(mid_ts + 2.4, 2),
+                    "duration": 2.4,
+                    "position": ["right", "top"],
+                    "positionX": 84.0,
+                    "positionY": 20.0,
+                    "fontSize": int(theme_profile.title_font_size_1080p),
+                    "font": theme_profile.font_family,
+                    "fontFamily": theme_profile.font_family,
+                    "color": theme_profile.text_color_hex,
+                    "strokeColor": theme_profile.stroke_color_hex,
+                    "strokeWidth": theme_profile.stroke_width_px,
+                    "backgroundBox": theme_profile.background_box,
+                    "boxStyle": "rounded" if theme_profile.background_box else "none",
+                    "boxColor": theme_profile.box_color_hex,
+                    "boxBgColor": theme_profile.box_color_hex,
+                    "boxOpacity": theme_profile.box_opacity,
+                    "animation": theme_profile.entry_animation,
+                    "exitAnimation": theme_profile.exit_animation,
+                    "preset": theme_profile.preset_id,
+                    "anchorSlot": "TOP_RIGHT_CARD",
+                    "trackId": 2,
+                    "track_id": 2,
+                })
 
-        if not generated_transitions and video_duration >= 10.0 and len(segments) >= 2:
+        # Yalnızca çok kısa (<90sn) tek-bölüm test kliplerinde orta geçiş yedeği ekle;
+        # uzun videolarda cümle ortasına zorla geçiş koyma!
+        if not generated_transitions and 10.0 <= video_duration < 90.0 and len(segments) >= 2:
             mid_seg = segments[len(segments) // 2]
             mid_ts = round(float(mid_seg.get("start", video_duration * 0.5)), 2)
             generated_transitions.append({

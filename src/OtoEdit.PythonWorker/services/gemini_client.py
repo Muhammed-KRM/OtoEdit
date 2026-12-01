@@ -23,6 +23,8 @@ class GeminiClient:
     _global_project_id: Optional[str] = None
     _proxy_lock = threading.Lock()
     _last_proxy_call_ts: float = 0.0
+    _dead_groq_models: set = set()
+    _dead_proxy_models: Dict[str, float] = {}
 
     def __init__(self):
         self.current_project_id: Optional[str] = None
@@ -44,11 +46,9 @@ class GeminiClient:
         self.groq_api_keys: List[str] = list(getattr(Config, "GROQ_API_KEYS", []) or ([] if not self.groq_api_key else [self.groq_api_key]))
         self._groq_key_idx = 0
         self.groq_models = [
-            "llama-3.3-70b-versatile",
             "openai/gpt-oss-120b",
             "qwen/qwen3.8-27b",
             "openai/gpt-oss-20b",
-            "llama-3.1-8b-instant",
         ]
         self.model = None
         self._genai = None
@@ -62,13 +62,14 @@ class GeminiClient:
             logger.info(f"🌐 Antigravity Proxy istemcisi yapılandırıldı: {self.proxy_url} (Model: {self.proxy_model})")
 
         if self.api_keys:
+            self.model_name = "gemini-3.8-flash"
             try:
                 import importlib
                 self._genai = importlib.import_module("google.generativeai")
                 self._genai.configure(api_key=self.api_keys[0])
-                model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-                if "3.8" in model_name or "3.5" in model_name:
-                    model_name = "gemini-2.5-flash"
+                model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+                if any(old in model_name for old in ("2.5-flash", "2.0-flash", "3.5-flash")):
+                    model_name = "gemini-3.8-flash"
                 self.model_name = model_name
                 self.model = self._genai.GenerativeModel(model_name)
                 logger.info(f"Gemini API yedek istemcisi hazır ({len(self.api_keys)} anahtar, Model: {model_name})")
@@ -82,38 +83,52 @@ class GeminiClient:
         """Groq Cloud OpenAI-uyumlu uç noktasını anahtar ve model havuzu rotasyonuyla çağırır."""
         if not self.groq_api_keys or time.time() < getattr(self, "_groq_disabled_until", 0.0):
             return None
+        live_models = [m for m in self.groq_models if m not in GeminiClient._dead_groq_models]
+        if not live_models:
+            return None
         url = "https://api.groq.com/openai/v1/chat/completions"
-        start_m_idx = getattr(self, "_groq_model_idx", 0)
-        for offset in range(len(self.groq_models)):
-            model_name = self.groq_models[(start_m_idx + offset) % len(self.groq_models)]
-            active_key = self.groq_api_keys[self._groq_key_idx % len(self.groq_api_keys)]
-            self._groq_key_idx += 1
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {active_key}",
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            }
-            payload: Dict[str, Any] = {
-                "model": model_name,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-            }
-            if json_mode:
-                payload["response_format"] = {"type": "json_object"}
-            try:
-                req = urllib.request.Request(
-                    url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=25) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                if content:
-                    self._groq_model_idx = (start_m_idx + offset + 1) % len(self.groq_models)
-                    return content
-            except Exception as ex:
-                logger.warning(f"Groq LLM ({model_name}) çağrısı başarısız: {ex}")
-                if "429" in str(ex):
-                    time.sleep(2.5)
+        for pass_idx in range(2):
+            live_models = [m for m in self.groq_models if m not in GeminiClient._dead_groq_models]
+            if not live_models:
+                return None
+            start_m_idx = getattr(self, "_groq_model_idx", 0)
+            saw_rate_limit = False
+            for offset in range(len(live_models)):
+                model_name = live_models[(start_m_idx + offset) % len(live_models)]
+                active_key = self.groq_api_keys[self._groq_key_idx % len(self.groq_api_keys)]
+                self._groq_key_idx += 1
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {active_key}",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                }
+                payload: Dict[str, Any] = {
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                }
+                if json_mode:
+                    payload["response_format"] = {"type": "json_object"}
+                try:
+                    req = urllib.request.Request(
+                        url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
+                    )
+                    with urllib.request.urlopen(req, timeout=28) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+                    if content:
+                        self._groq_model_idx = (start_m_idx + offset + 1) % max(1, len(live_models))
+                        return content
+                except Exception as ex:
+                    err_s = str(ex)
+                    logger.warning(f"Groq LLM ({model_name}) çağrısı başarısız: {ex}")
+                    if "404" in err_s or "decommissioned" in err_s.lower():
+                        GeminiClient._dead_groq_models.add(model_name)
+                    elif "429" in err_s:
+                        saw_rate_limit = True
+                        time.sleep(2.5 + pass_idx * 2.5)
+            if not saw_rate_limit:
+                break
         return None
 
     def _get_redis(self):
@@ -264,31 +279,42 @@ class GeminiClient:
         """Google Gemini API çağrısı (google.generativeai veya doğrudan REST)."""
         if self._gemini_dead or not self.api_keys or time.time() < max(getattr(self, "_gemini_disabled_until", 0.0), getattr(GeminiClient, "_class_gemini_disabled_until", 0.0)):
             return None
-        delay = 1.0
+        delay = 1.5
+        target_model = getattr(self, "model_name", "gemini-3.8-flash")
         total_attempts = max(max_retries, min(len(self.api_keys), 3))
+        saw_rate_limit = False
         for attempt in range(1, total_attempts + 1):
             try:
                 key = self.api_keys[self._key_idx % len(self.api_keys)]
                 self._key_idx += 1
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent?key={key}"
                 pdata = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
                 req = urllib.request.Request(url, data=pdata, headers={"Content-Type": "application/json"}, method="POST")
                 import ssl
                 ctx = ssl.create_default_context()
-                with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
+                with urllib.request.urlopen(req, context=ctx, timeout=35) as resp:
                     rdata = json.loads(resp.read().decode("utf-8"))
                     cand = rdata.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                     if cand:
                         return cand
             except Exception as ex:
+                err_s = str(ex)
                 logger.warning(f"Direct Gemini API denemesi #{attempt} başarısız: {ex}")
-                if any(k in str(ex) for k in ("402", "429", "depleted", "RESOURCE_EXHAUSTED", "quota")):
-                    logger.warning("Gemini API kredisi/kotası tükenmiş (429/402). Yedek sağlayıcıya geçiliyor.")
+                if any(k in err_s for k in ("400", "401", "402", "403", "404", "API_KEY_INVALID")):
+                    logger.warning("Direct Gemini API kullanılamıyor (anahtar/model hatası). Yedek sağlayıcıya geçiliyor.")
                     self._gemini_disabled_until = time.time() + 600.0
                     GeminiClient._class_gemini_disabled_until = time.time() + 600.0
                     break
+                if any(k in err_s for k in ("429", "RESOURCE_EXHAUSTED", "quota", "depleted")):
+                    saw_rate_limit = True
+                    if attempt < total_attempts:
+                        time.sleep(delay * attempt)
+                    continue
                 if attempt < total_attempts:
                     time.sleep(delay)
+        if saw_rate_limit:
+            self._gemini_disabled_until = time.time() + 15.0
+            GeminiClient._class_gemini_disabled_until = time.time() + 15.0
         return None
 
     def is_fallback_requested(self) -> bool:
@@ -304,7 +330,7 @@ class GeminiClient:
         except Exception:
             return False
 
-    def _call_antigravity_proxy(self, prompt: str, cfg: Optional[Dict[str, Any]] = None, timeout: float = 6.0) -> Optional[str]:
+    def _call_antigravity_proxy(self, prompt: str, cfg: Optional[Dict[str, Any]] = None, timeout: float = 28.0) -> Optional[str]:
         """Antigravity CLI / Manager yerel API Proxy'sini sıralı kilit ve model yedeklemesi altında çağırır."""
         if time.time() < max(getattr(self, "_proxy_disabled_until", 0.0), getattr(GeminiClient, "_class_proxy_disabled_until", 0.0)):
             return None
@@ -315,8 +341,26 @@ class GeminiClient:
         if not p_url or not p_key:
             return None
 
-        cand_model = getattr(GeminiClient, "_working_proxy_model", None) or "claude-sonnet-5-5-low"
+        configured_model = cfg.get("proxy_model") or self.proxy_model or "gemini-3.8-flash-tiered"
+        working_model = getattr(GeminiClient, "_working_proxy_model", None)
+        raw_candidates = [
+            working_model,
+            configured_model,
+            "gemini-3.8-flash-tiered",
+            "gemini-3.8-flash-low",
+            "gemini-3.5-flash-lite",
+            "gpt-oss-120b-medium",
+            "claude-sonnet-5-5-low",
+        ]
+        now_ts = time.time()
+        candidate_models: List[str] = []
+        for m in raw_candidates:
+            if m and m not in candidate_models and now_ts >= GeminiClient._dead_proxy_models.get(m, 0.0):
+                candidate_models.append(m)
+        if not candidate_models:
+            candidate_models = [configured_model, "gemini-3.8-flash-low"]
 
+        effective_timeout = max(14.0, min(float(timeout or 28.0), 45.0))
         url = f"{p_url}/chat/completions"
         headers = {
             "Content-Type": "application/json",
@@ -326,31 +370,41 @@ class GeminiClient:
         with GeminiClient._proxy_lock:
             if time.time() < max(getattr(self, "_proxy_disabled_until", 0.0), getattr(GeminiClient, "_class_proxy_disabled_until", 0.0)):
                 return None
-            elapsed = time.time() - getattr(GeminiClient, "_last_proxy_call_ts", 0.0)
-            if elapsed < 0.25:
-                time.sleep(0.25 - elapsed)
-            payload = {
-                "model": cand_model,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-            try:
-                req = urllib.request.Request(
-                    url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=min(timeout, 6.0)) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                GeminiClient._last_proxy_call_ts = time.time()
-                content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                if content:
-                    GeminiClient._working_proxy_model = cand_model
-                    self._proxy_fail_count = 0
-                    self._proxy_dead = False
-                    return content
-            except Exception as ex:
-                GeminiClient._last_proxy_call_ts = time.time()
-                logger.warning(f"Antigravity Proxy ({cand_model}) çağrı uyarısı: {ex}")
-                self._proxy_disabled_until = time.time() + 180.0
-                GeminiClient._class_proxy_disabled_until = time.time() + 180.0
+            for cand_model in candidate_models[:3]:
+                elapsed = time.time() - getattr(GeminiClient, "_last_proxy_call_ts", 0.0)
+                if elapsed < 0.25:
+                    time.sleep(0.25 - elapsed)
+                payload = {
+                    "model": cand_model,
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+                try:
+                    req = urllib.request.Request(
+                        url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
+                    )
+                    with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    GeminiClient._last_proxy_call_ts = time.time()
+                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+                    if content:
+                        GeminiClient._working_proxy_model = cand_model
+                        GeminiClient._dead_proxy_models.pop(cand_model, None)
+                        self._proxy_fail_count = 0
+                        self._proxy_dead = False
+                        return content
+                except Exception as ex:
+                    GeminiClient._last_proxy_call_ts = time.time()
+                    err_str = str(ex).lower()
+                    logger.warning(f"Antigravity Proxy ({cand_model}) çağrı uyarısı: {ex}")
+                    if any(net_err in err_str for net_err in ("connection refused", "unreachable", "name or service not known")):
+                        # Proxy servisi tamamen kapalıysa kısa süreliğine atla
+                        self._proxy_disabled_until = time.time() + 30.0
+                        GeminiClient._class_proxy_disabled_until = time.time() + 30.0
+                        break
+                    # Sadece hata veren modeli 60sn dinlendir, diğer proxy modelini dene!
+                    GeminiClient._dead_proxy_models[cand_model] = time.time() + 60.0
+                    if getattr(GeminiClient, "_working_proxy_model", None) == cand_model:
+                        GeminiClient._working_proxy_model = None
         return None
 
     def _execute_with_retry(self, prompt: str, max_retries: int = 2) -> Optional[str]:
@@ -392,17 +446,17 @@ class GeminiClient:
         # --- YEDEK YAPAY ZEKA ZİNCİRİ (AI FALLBACK CHAIN) ---
         # Birincil sağlayıcı zaman aşımına uğrarsa veya hız sınırına (429) takılırsa kural motoruna düşmek yerine diğer AI sağlayıcılarını dener
         if not self.is_fallback_requested():
+            # Gemini doğrudan yedeği (önce Direct Gemini, sonra Groq)
+            if self.api_keys and active_provider not in ("gemini", "google"):
+                gemini_res = self._call_direct_gemini(prompt, max_retries=max_retries)
+                if gemini_res:
+                    return gemini_res
+
             # Groq yedeği
             if self.groq_api_key and active_provider != "groq":
                 groq_res = self._call_groq_llm(prompt)
                 if groq_res:
                     return groq_res
-
-            # Gemini doğrudan yedeği
-            if self.api_keys and active_provider not in ("gemini", "google"):
-                gemini_res = self._call_direct_gemini(prompt, max_retries=max_retries)
-                if gemini_res:
-                    return gemini_res
 
             # OpenRouter yedeği
             if cfg.get("openrouter_key") and active_provider != "openrouter":
@@ -447,6 +501,8 @@ class GeminiClient:
             active_provider = cfg["provider"]
 
             def _try_openrouter_vision() -> Optional[str]:
+                if time.time() < max(getattr(self, "_openrouter_disabled_until", 0.0), getattr(GeminiClient, "_class_openrouter_disabled_until", 0.0)):
+                    return None
                 or_key = cfg.get("openrouter_key") or self.openrouter_api_key
                 if not or_key:
                     return None
@@ -482,9 +538,59 @@ class GeminiClient:
                         content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
                         if content:
                             return content
+                    elif resp.status_code in (401, 402, 403):
+                        self._openrouter_disabled_until = time.time() + 600.0
+                        GeminiClient._class_openrouter_disabled_until = time.time() + 600.0
                 except Exception as ex:
                     logger.warning(f"OpenRouter Vision çağrısı başarısız: {ex}")
                 return None
+
+            def _try_direct_gemini_vision() -> Optional[str]:
+                if self._gemini_dead or not self.api_keys or time.time() < max(
+                    getattr(self, "_gemini_disabled_until", 0.0),
+                    getattr(GeminiClient, "_class_gemini_disabled_until", 0.0),
+                ):
+                    return None
+                target_model = getattr(self, "model_name", "gemini-3.8-flash")
+                key = self.api_keys[self._key_idx % len(self.api_keys)]
+                self._key_idx += 1
+                url_gem = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent?key={key}"
+                payload_gem = {
+                    "contents": [
+                        {
+                            "parts": [
+                                {"text": prompt},
+                                {"inline_data": {"mime_type": mime, "data": b64_img}},
+                            ]
+                        }
+                    ]
+                }
+                try:
+                    import ssl
+                    ctx = ssl.create_default_context()
+                    req = urllib.request.Request(
+                        url_gem,
+                        data=json.dumps(payload_gem).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, context=ctx, timeout=20) as resp:
+                        rdata = json.loads(resp.read().decode("utf-8"))
+                    cand = rdata.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                    if cand:
+                        return cand
+                except Exception as ex:
+                    err_s = str(ex)
+                    logger.warning(f"Direct Gemini Vision ({target_model}) çağrısı başarısız: {ex}")
+                    if any(k in err_s for k in ("400", "401", "402", "403", "404", "API_KEY_INVALID")):
+                        self._gemini_disabled_until = time.time() + 600.0
+                        GeminiClient._class_gemini_disabled_until = time.time() + 600.0
+                return None
+
+            if active_provider in ("gemini", "google"):
+                gem_res = _try_direct_gemini_vision()
+                if gem_res:
+                    return gem_res
 
             if active_provider == "openrouter":
                 or_res = _try_openrouter_vision()
@@ -502,43 +608,52 @@ class GeminiClient:
                 p_url = cfg.get("proxy_url") or self.proxy_url
                 p_key = cfg.get("proxy_key") or self.proxy_key
                 url = f"{p_url}/chat/completions"
-                v_model = "claude-sonnet-5-5-low"
+                vision_models = []
+                for vm in [cfg.get("proxy_model"), "gemini-3.8-flash-tiered", "gemini-3.8-flash-low", "claude-sonnet-5-5-low"]:
+                    if vm and vm not in vision_models:
+                        vision_models.append(vm)
                 headers = {
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {p_key}",
                     "Connection": "close",
                 }
-                payload = {
-                    "model": v_model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": prompt},
-                                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_img}"}},
-                            ],
-                        }
-                    ],
-                }
-                try:
-                    with GeminiClient._proxy_lock:
-                        req = urllib.request.Request(
-                            url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-                        )
-                        with urllib.request.urlopen(req, timeout=8) as resp:
-                            data = json.loads(resp.read().decode("utf-8"))
-                    v_content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                    if v_content:
-                        return v_content
-                except Exception as ex:
-                    logger.warning(f"Vision Proxy ({v_model}) denemesi başarısız: {ex}")
-                self._vision_proxy_disabled_until = time.time() + 180.0
-                GeminiClient._class_vision_proxy_disabled_until = time.time() + 180.0
+                for v_model in vision_models[:1]:
+                    payload = {
+                        "model": v_model,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": prompt},
+                                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_img}"}},
+                                ],
+                            }
+                        ],
+                    }
+                    try:
+                        with GeminiClient._proxy_lock:
+                            req = urllib.request.Request(
+                                url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
+                            )
+                            with urllib.request.urlopen(req, timeout=6) as resp:
+                                data = json.loads(resp.read().decode("utf-8"))
+                        v_content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+                        if v_content:
+                            return v_content
+                    except Exception as ex:
+                        logger.warning(f"Vision Proxy ({v_model}) denemesi başarısız: {ex}")
+                self._vision_proxy_disabled_until = time.time() + 600.0
+                GeminiClient._class_vision_proxy_disabled_until = time.time() + 600.0
 
             if active_provider != "openrouter":
                 or_res = _try_openrouter_vision()
                 if or_res:
                     return or_res
+
+            if active_provider not in ("gemini", "google"):
+                gem_res = _try_direct_gemini_vision()
+                if gem_res:
+                    return gem_res
         except Exception as e:
             logger.warning(f"generate_vision hatası: {e}")
         return None

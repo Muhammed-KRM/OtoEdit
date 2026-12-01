@@ -1739,6 +1739,10 @@ export class StudioEngineService {
    */
   playSfxPreset(presetId: string, volume = 0.85, customUrl?: string, maxDurationSec?: number): void {
     try {
+      const safeVol = Math.max(0, Math.min(2.5, Number.isFinite(volume) ? volume : 0.85));
+      if (safeVol <= 0.001) {
+        return;
+      }
       const rawId = (presetId || 'capcut-swish-large').trim();
       const wavIdMap: Record<string, string> = {
         'keyboard-type': 'keyboard-type',
@@ -1751,23 +1755,42 @@ export class StudioEngineService {
         'capcut-swish-large': 'capcut-swish-large'
       };
       const cleanId = wavIdMap[rawId] || rawId;
-      const targetUrl =
+      let targetUrl =
         customUrl && (customUrl.startsWith('http') || customUrl.startsWith('/assets/') || customUrl.startsWith('/api/'))
           ? customUrl
-          : `/assets/sfx/${cleanId}.wav`;
+          : `/assets/sfx/${cleanId}.wav?v=3`;
+      if (targetUrl.startsWith('/assets/sfx/') && !targetUrl.includes('?')) {
+        targetUrl = `${targetUrl}?v=3`;
+      }
 
       let baseAudio = this.audioElementCache.get(targetUrl);
       if (!baseAudio) {
         baseAudio = new Audio(targetUrl);
         baseAudio.preload = 'auto';
+        baseAudio.crossOrigin = 'anonymous';
         this.audioElementCache.set(targetUrl, baseAudio);
       }
 
       const clone = baseAudio.cloneNode(true) as HTMLAudioElement;
-      clone.volume = Math.max(0, Math.min(1.0, volume));
       clone.currentTime = 0;
-      if (maxDurationSec && maxDurationSec > 0.05) {
-        const stopMs = Math.max(50, Math.round(maxDurationSec * 1000));
+      if (safeVol > 1.0) {
+        // %100 üzeri ses yükseltme (Boost %101 - %200+) için WebAudio GainNode bağla
+        try {
+          const ctx = this.getAudioContext();
+          clone.volume = 1.0;
+          const mediaSource = ctx.createMediaElementSource(clone);
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = safeVol;
+          mediaSource.connect(gainNode);
+          gainNode.connect(ctx.destination);
+        } catch {
+          clone.volume = 1.0;
+        }
+      } else {
+        clone.volume = Math.max(0, Math.min(1.0, safeVol));
+      }
+      if (maxDurationSec && maxDurationSec > 0.45) {
+        const stopMs = Math.max(280, Math.round((maxDurationSec + 0.15) * 1000));
         setTimeout(() => {
           try {
             clone.pause();
@@ -1782,7 +1805,7 @@ export class StudioEngineService {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         const gain = ctx.createGain();
-        gain.gain.value = Math.max(0, Math.min(2.0, volume));
+        gain.gain.value = Math.max(0, Math.min(2.5, safeVol));
         source.connect(gain);
         gain.connect(ctx.destination);
         source.start(0);

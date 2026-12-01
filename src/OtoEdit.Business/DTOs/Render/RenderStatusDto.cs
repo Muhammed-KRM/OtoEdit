@@ -18,4 +18,9 @@ public record RenderStatusDto
     public DateTime BaslangicZamani { get; init; }
     public DateTime? BitisZamani { get; init; }
     public string? HataMesaji { get; init; }
+    public int? Yuzde { get; init; }
+    public string? AsamaMesaji { get; init; }
+    public int? KalanSaniye { get; init; }
+    public int? TamamlananAdim { get; init; }
+    public int? ToplamAdim { get; init; }
 }

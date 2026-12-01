@@ -20,6 +20,9 @@ export interface RenderProgressEvent {
   projectId: string;
   yuzde: number;
   mesaj?: string;
+  kalanSaniye?: number;
+  tamamlananAdim?: number;
+  toplamAdim?: number;
 }
 
 export interface RenderCompletedEvent {

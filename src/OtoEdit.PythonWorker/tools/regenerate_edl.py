@@ -65,6 +65,8 @@ def regenerate(edl: Dict[str, Any]) -> Dict[str, Any]:
         existing_transitions=[],
         subtitles_enabled=subtitles_enabled,
         video_path=None,
+        project_id=edl.get("projectId"),
+        video_id=edl.get("videoId"),
     )
 
     # Worker'daki EdlBuilder ile aynı normalizasyon (varsayılan backgroundColor vb. alanlar)
@@ -84,6 +86,8 @@ def regenerate(edl: Dict[str, Any]) -> Dict[str, Any]:
     new_edl["overlays"] = auto_overlays + manual_overlays
     new_edl["sfxClips"] = [dict(s) for s in composed.get("sfxClips", [])] + manual_sfx
     new_edl["transitions"] = [dict(t) for t in composed.get("transitions", [])] + manual_transitions
+    if isinstance(composed.get("master_script"), dict):
+        new_edl["masterScript"] = composed.get("master_script")
     new_edl["_regen"] = {
         "engine": ENGINE_VERSION,
         "syncChecked": report["checked"],

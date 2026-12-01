@@ -220,6 +220,8 @@ class EdlSettings(BaseModel):
     smartPunchIn: bool = False
     normalizeAudio: bool = False
     playbackSpeed: float = 1.0
+    sfxMasterVolume: float = 0.30
+    sfxMuted: bool = False
     subtitleStyle: Optional[SubtitleStyleConfig] = None
     backgroundMusic: Optional[BackgroundMusicConfig] = None
     colorGrading: Optional[ColorGradingConfig] = None

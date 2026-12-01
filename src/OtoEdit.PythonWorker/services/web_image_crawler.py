@@ -66,8 +66,26 @@ class WebImageCrawler:
         self.work_dir = work_dir
         self.pexels = pexels_client
         self.used_links: Set[str] = set()
+        self.used_image_stems: Set[str] = set()
         self.entity_portrait_cache: Dict[str, List[Dict[str, Any]]] = {}
         os.makedirs(self.work_dir, exist_ok=True)
+
+    @staticmethod
+    def _canonical_image_stem(url: str) -> str:
+        """
+        Wikimedia/web görsel URL'sinden kırpım eklerini ('_(cropped)', '_(3x4_cropped)', '330px-')
+        temizleyerek kanonik dosya kökünü döndürür; böylece aynı yazar fotoğrafının farklı kırpımı
+        hemen arkasından gelen eser kartında ('PSİKOPOLİTİKA' -> Byung-Chul Han portresi) mükerrer kullanılmaz!
+        """
+        if not url:
+            return ""
+        clean_u = urllib.parse.unquote(url.split("?", 1)[0]).strip().lower()
+        fname = clean_u.rsplit("/", 1)[-1]
+        fname = re.sub(r"^\d+px-", "", fname)
+        fname = re.sub(r"\.[a-z0-9]{2,5}$", "", fname)
+        fname = re.sub(r"[\(_\-\s]*(?:\d+x\d+[\s_\-]*)?(?:cropped|crop|portrait|headshot)[\)_\-\s]*", "", fname)
+        fname = re.sub(r"[^a-z0-9çğıöşü]+", "_", fname).strip("_")
+        return fname
 
     @staticmethod
     def _strip_subclause_qualifiers(raw_title: str) -> str:
@@ -161,15 +179,16 @@ class WebImageCrawler:
                 raw_pool.extend(self._search_bing_images(fallback_q, limit=4, is_portrait=not is_work))
 
         verified: List[Dict[str, Any]] = []
-        reusable_verified: List[Dict[str, Any]] = []
         seen_urls: Set[str] = set()
         for item in raw_pool:
             url = str(item.get("url", ""))
             if not url or url in seen_urls:
                 continue
             seen_urls.add(url)
-            already_used = url in self.used_links
-            if already_used and verified and is_work:
+            stem = self._canonical_image_stem(url)
+            already_used = (url in self.used_links) or (bool(stem) and stem in self.used_image_stems)
+            # Eser tanıtımlarında (is_work=True) daha önce kullanılmış yazar portresini (veya farklı kırpımını) ASLA tekrar kullanma!
+            if already_used and is_work:
                 continue
             local_path = self._download_candidate(url)
             if not local_path:
@@ -183,14 +202,9 @@ class WebImageCrawler:
             item["local_path"] = local_path
             item["cv_metrics"] = metrics
             item["is_work"] = is_work
-            if already_used and is_work:
-                reusable_verified.append(item)
-            else:
-                verified.append(item)
-                if len(verified) >= max_candidates:
-                    break
-        if not verified and reusable_verified:
-            verified.extend(reusable_verified[:max_candidates])
+            verified.append(item)
+            if len(verified) >= max_candidates:
+                break
         if verified and not is_work:
             self.entity_portrait_cache[entity_key] = [dict(c) for c in verified]
         return verified

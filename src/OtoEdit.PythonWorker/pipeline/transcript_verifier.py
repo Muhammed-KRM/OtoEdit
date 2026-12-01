@@ -752,6 +752,30 @@ class TranscriptVerifier:
                                 (w.get("word", "") if isinstance(w, dict) else getattr(w, "word", "")).strip()
                                 for w in seg_words
                             )
+                            # KRİTİK: Jump-Cut v3 (SilenceDetector) ve regenerate_segments_with_cuts doğrudan
+                            # transcript.words listesini okuduğu için kurtarılan cümle başı kelimesini
+                            # transcript.words içine de kronolojik sırada ekle!
+                            tr_words_list = getattr(transcript, "words", None)
+                            if isinstance(tr_words_list, list):
+                                already_in_tr = any(
+                                    abs(float(tw.get("start", 0.0) if isinstance(tw, dict) else getattr(tw, "start", 0.0)) - r_start) <= 0.04
+                                    for tw in tr_words_list
+                                )
+                                if not already_in_tr:
+                                    from models.transcript_model import WordTimestamp
+                                    tw_item = (
+                                        {"word": restored_word_str, "start": r_start, "end": r_end, "confidence": 0.95}
+                                        if (tr_words_list and isinstance(tr_words_list[0], dict))
+                                        else WordTimestamp(word=restored_word_str, start=r_start, end=r_end, confidence=0.95)
+                                    )
+                                    ins_pos = 0
+                                    for idx_tw, tw in enumerate(tr_words_list):
+                                        tw_s = float(tw.get("start", 0.0) if isinstance(tw, dict) else getattr(tw, "start", 0.0))
+                                        if tw_s > r_start:
+                                            ins_pos = idx_tw
+                                            break
+                                        ins_pos = idx_tw + 1
+                                    tr_words_list.insert(ins_pos, tw_item)
                             logger.info(
                                 f"🩹 [Splice Onarımı] Korunan adanın başında STT'nin yuttuğu tekrar kelimesi "
                                 f"altyazıya ve sese geri kazandırıldı: '{restored_word_str}' [{r_start:.2f}s - {r_end:.2f}s]"

@@ -5,9 +5,11 @@ global renk düzenleme (Color Grading), Smart Punch-In ve çok kanallı SFX/Loud
 ile ses-görüntü senkronunu koruyarak render eder.
 """
 import os
+import time
+import threading
 import subprocess
 import concurrent.futures
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Tuple, Optional, Callable
 from render.image_overlay import ImageOverlay
 from render.template_applier import TemplateApplier
 from render.text_overlay import TextOverlay
@@ -387,11 +389,11 @@ class VideoRenderer:
 
             tail_start = max(0.0, orig_durations[b_idx] - win_sec)
             offset = max(0.05, win_sec - trans_dur)
-            bridge_seg = os.path.join(temp_dir, f"xfade_bridge_{b_idx:04d}.mp4")
+            bridge_seg = os.path.join(temp_dir, f"xfade_bridge_{b_idx:04d}.mkv")
 
             filter_complex = (
                 f"[0:v][1:v]xfade=transition={xfade_name}:duration={trans_dur:.3f}:offset={offset:.3f}[v];"
-                f"[0:a][1:a]acrossfade=d={trans_dur:.3f}[a]"
+                f"[0:a][1:a]acrossfade=d={trans_dur:.3f}:c1=tri:c2=tri[a]"
             )
             cmd = [
                 "ffmpeg", "-y",
@@ -400,7 +402,7 @@ class VideoRenderer:
                 "-filter_complex", filter_complex,
                 "-map", "[v]", "-map", "[a]",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k",
+                "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
                 bridge_seg,
             ]
             try:
@@ -433,8 +435,23 @@ class VideoRenderer:
 
         return cleanup_files, per_seg_effective_durations, merge_concat_path
 
-    def render(self, edl_json: Dict[str, Any], video_path: str, output_path: str, temp_dir: str = "/app/temp") -> str:
+    def render(
+        self,
+        edl_json: Dict[str, Any],
+        video_path: str,
+        output_path: str,
+        temp_dir: str = "/tmp/otoedit_temp",
+        progress_callback: Optional[Callable[[int, str, Optional[int], Optional[int], Optional[int]], None]] = None,
+    ) -> str:
         """EDL JSON'a göre video render eder ve çıktı dosya yolunu döner."""
+        def _emit(pct: int, msg: str, eta: Optional[int] = None, cur_step: Optional[int] = None, tot_step: Optional[int] = None):
+            if progress_callback is not None:
+                try:
+                    progress_callback(pct, msg, eta, cur_step, tot_step)
+                except Exception as cb_ex:
+                    logger.debug(f"Render progress callback hatası: {cb_ex}")
+
+        render_started_at = time.monotonic()
         logger.info(f"Render başlıyor: kaynak={video_path}, hedef={output_path}")
         os.makedirs(temp_dir, exist_ok=True)
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -460,7 +477,10 @@ class VideoRenderer:
         if total_duration <= 0:
             total_duration = self._probe_video_duration(video_path)
 
-        cuts = edl_json.get("cuts", [])
+        cuts = [
+            c for c in (edl_json.get("cuts") or [])
+            if isinstance(c, dict) and not c.get("suppressedByPadding")
+        ]
         keep_segments = self._get_keep_segments(cuts, total_duration) if cuts and total_duration > 0 else (
             [(0.0, round(total_duration, 3))] if total_duration > 0 else []
         )
@@ -506,6 +526,7 @@ class VideoRenderer:
                 temp_dir=temp_dir,
                 smart_punch_in=smart_punch_in,
                 playback_speed=playback_speed,
+                progress_callback=_emit,
             )
             keep_segments = [
                 (
@@ -517,6 +538,7 @@ class VideoRenderer:
             has_cuts = len(segment_files) > 0
 
             if transitions and len(segment_files) >= 2:
+                _emit(73, "Sahne geçiş efektleri uygulanıyor...")
                 segment_files, actual_durations, merge_concat = self.apply_transitions_between_segments(
                     segment_files=segment_files,
                     actual_durations=actual_durations,
@@ -536,10 +558,12 @@ class VideoRenderer:
                 temp_dir=temp_dir,
                 smart_punch_in=smart_punch_in,
                 playback_speed=playback_speed,
+                progress_callback=_emit,
             )
             segment_files, actual_durations, merge_concat = cut_res
 
             if transitions and len(segment_files) >= 2:
+                _emit(73, "Sahne geçiş efektleri uygulanıyor...")
                 segment_files, actual_durations, merge_concat = self.apply_transitions_between_segments(
                     segment_files=segment_files,
                     actual_durations=actual_durations,
@@ -563,6 +587,8 @@ class VideoRenderer:
 
         # Zengin stil / kutu / gradyan / 3D / yay içeren metin kaplamalarını PillowGraphicsEngine ile
         # kusursuz antialiased şeffaf PNG katmanlara dönüştürüp image overlay zincirine dahil et
+        if mapped_text_overlays:
+            _emit(74, f"Metin katmanları ve tipografi rozetleri hazırlanıyor ({len(mapped_text_overlays)} öğe)...")
         filtered_text_overlays = []
         for ov in (mapped_text_overlays or []):
             if self.should_render_text_via_pillow(ov):
@@ -670,7 +696,16 @@ class VideoRenderer:
                 logger.info(f"✅ Altyazı ASS dosyası üretildi: {ass_path} ({res_x}x{res_y})")
 
         # 2. Birleştirme (Concat) İşlemi
+        est_concat_sec = max(12, int(trimmed_duration * 0.08))
+        est_overlay_sec = max(15, int(trimmed_duration * 0.12)) if (mapped_image_overlays or settings.get("backgroundMusic") or edl_json.get("sfxClips") or settings.get("sfxClips")) else 0
         if has_cuts and segment_files and merge_concat:
+            _emit(
+                78,
+                f"Kesilen {len(segment_files)} parça birleştiriliyor ve altyazılar işleniyor...",
+                est_concat_sec + est_overlay_sec + 8,
+                len(segment_files),
+                len(segment_files),
+            )
             logger.info(f"🚀 Birleştirme ve Render uygulanıyor, tahmini süre={trimmed_duration:.1f}s")
             self._concat_segments(
                 merge_concat=merge_concat,
@@ -683,6 +718,11 @@ class VideoRenderer:
                 color_grading=color_grading,
             )
         else:
+            _emit(
+                45,
+                "Kaynak video ve altyazılar doğrudan işleniyor...",
+                est_concat_sec + est_overlay_sec + 8,
+            )
             logger.info("Kesim listesi yok veya tüm video korunuyor. Doğrudan kaynak video işleniyor.")
             self._execute_ffmpeg_direct(
                 video_path=video_path,
@@ -701,25 +741,31 @@ class VideoRenderer:
             bgm_cfg = getattr(bgm_cfg, "__dict__", {})
         has_bgm = bool(bgm_cfg and bgm_cfg.get("url"))
 
-        sfx_clips = edl_json.get("sfxClips") or settings.get("sfxClips") or []
-        if keep_segments and sfx_clips:
+        sfx_muted = bool(settings.get("sfxMuted", False))
+        raw_sfx_master = settings.get("sfxMasterVolume")
+        sfx_master_vol = 0.0 if sfx_muted else (float(raw_sfx_master) if raw_sfx_master is not None else 1.0)
+
+        sfx_clips = [] if sfx_master_vol <= 0.001 else (edl_json.get("sfxClips") or settings.get("sfxClips") or [])
+        if sfx_clips:
             mapped_sfx_clips = []
             for sfx in sfx_clips:
                 if not isinstance(sfx, dict):
                     continue
                 new_sfx = dict(sfx)
-                raw_s = float(sfx.get("start") if sfx.get("start") is not None else sfx.get("timestamp", 0.0))
-                dur_s = float(sfx.get("duration") if sfx.get("duration") is not None else 0.8)
-                mapped_sfx_range = TimelineMapper.remap_range(
-                    raw_s, raw_s + max(0.05, dur_s), keep_segments, actual_durations
-                )
-                if mapped_sfx_range is None:
-                    logger.info(f"🔇 SFX kesim bölgesinde kaldığı için atlandı: start={raw_s:.2f}s")
-                    continue
-                m_start, m_end = mapped_sfx_range
-                new_sfx["start"] = round(max(0.0, m_start), 3)
-                new_sfx["timestamp"] = new_sfx["start"]
-                new_sfx["duration"] = round(max(0.1, m_end - m_start), 3)
+                new_sfx["masterGain"] = sfx_master_vol
+                if keep_segments:
+                    raw_s = float(sfx.get("start") if sfx.get("start") is not None else sfx.get("timestamp", 0.0))
+                    dur_s = float(sfx.get("duration") if sfx.get("duration") is not None else 0.8)
+                    mapped_sfx_range = TimelineMapper.remap_range(
+                        raw_s, raw_s + max(0.05, dur_s), keep_segments, actual_durations
+                    )
+                    if mapped_sfx_range is None:
+                        logger.info(f"🔇 SFX kesim bölgesinde kaldığı için atlandı: start={raw_s:.2f}s")
+                        continue
+                    m_start, m_end = mapped_sfx_range
+                    new_sfx["start"] = round(max(0.0, m_start), 3)
+                    new_sfx["timestamp"] = new_sfx["start"]
+                    new_sfx["duration"] = round(max(0.1, m_end - m_start), 3)
                 mapped_sfx_clips.append(new_sfx)
             sfx_clips = mapped_sfx_clips
 
@@ -742,6 +788,11 @@ class VideoRenderer:
         normalize_audio = bool(settings.get("normalizeAudio", False))
 
         if mapped_image_overlays or has_bgm or combined_audio_clips or normalize_audio:
+            _emit(
+                88,
+                f"Görsel katmanlar ({len(mapped_image_overlays)}) ve ses efektleri ({len(combined_audio_clips)}) işleniyor...",
+                max(15, int(trimmed_duration * 0.12)) + 8,
+            )
             logger.info(
                 f"🎨 İkinci pass yürütülüyor (Görseller: {len(mapped_image_overlays)}, BGM: {has_bgm}, "
                 f"SFX+VideoSes: {len(combined_audio_clips)}, Loudnorm: {normalize_audio})..."
@@ -833,7 +884,8 @@ class VideoRenderer:
                     if os.path.exists(temp_no_images):
                         os.rename(temp_no_images, output_path)
 
-        logger.info(f"Render tamamen başarıyla tamamlandı: {output_path}")
+        _emit(95, "Nihai video dosyası hazırlandı, depolamaya aktarılıyor...", 10)
+        logger.info(f"Render tamamen başarıyla tamamlandı ({time.monotonic() - render_started_at:.1f}s): {output_path}")
         return output_path
 
     def _cut_ordered_video_clips(
@@ -843,6 +895,7 @@ class VideoRenderer:
         temp_dir: str,
         smart_punch_in: bool = False,
         playback_speed: float = 1.0,
+        progress_callback: Optional[Callable[[int, str, Optional[int], Optional[int], Optional[int]], None]] = None,
     ) -> Tuple[List[str], List[float], str]:
         """
         V1 zaman çizgisinde yeniden sıralanmış (reordered) veya harici kaynaklı (sourceUrl)
@@ -908,6 +961,7 @@ class VideoRenderer:
             playback_speed=playback_speed,
             segment_speeds=segment_speeds if segment_speeds else None,
             segment_zooms=segment_zooms if segment_zooms else None,
+            progress_callback=progress_callback,
         )
 
     def _cut_segments(
@@ -918,6 +972,7 @@ class VideoRenderer:
         playback_speed: float = 1.0,
         segment_speeds: Optional[Dict[int, float]] = None,
         segment_zooms: Optional[Dict[int, float]] = None,
+        progress_callback: Optional[Callable[[int, str, Optional[int], Optional[int], Optional[int]], None]] = None,
     ) -> Tuple[List[str], List[float], str]:
         """
         Segmentleri keser ve sürelerini ölçer.
@@ -929,14 +984,18 @@ class VideoRenderer:
             raise RuntimeError("Concat dosyası boş veya okunamadı!")
 
         max_workers = 2
+        unique_video_paths = {vp for vp, _, _ in segments if vp}
+        pan_filters_by_path: Dict[str, Optional[str]] = {
+            vp: AudioMixer.detect_single_ear_pan_filter(vp) for vp in unique_video_paths
+        }
         logger.info(f"🎬 Frame-accurate paralel kesim başlıyor: {len(segments)} segment, {max_workers} thread (NVENC limiti koruması)")
 
         def _cut_single_segment(item: Tuple[int, Tuple[str, float, float]]) -> Optional[Tuple[int, str]]:
             idx, (video_path, start, end) = item
-            seg_out = os.path.join(temp_dir, f"seg_{idx:04d}.mp4")
+            seg_out = os.path.join(temp_dir, f"seg_{idx:04d}.mkv")
             duration = end - start
 
-            base_args = ["ffmpeg", "-y", "-ss", str(start), "-i", video_path, "-t", str(duration)]
+            base_args = ["ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", video_path, "-t", f"{duration:.3f}"]
 
             seg_speed = float((segment_speeds or {}).get(idx, playback_speed) or 1.0)
             seg_speed = max(0.5, min(2.0, seg_speed))
@@ -954,14 +1013,17 @@ class VideoRenderer:
 
             vf_arg = ["-vf", ",".join(vf_parts)] if vf_parts else []
 
-            # Zero-drift 8ms mikro-fade
+            # Zero-drift 10ms mikro-fade + örnek-hassasiyetli kayıpsız PCM (500+ segmentte 0.00sn AAC paket kayması!)
             eff_dur = duration / seg_speed
-            fade_dur = 0.008
+            fade_dur = 0.010
             fade_out_st = max(0.0, eff_dur - fade_dur)
-            af_parts = []
+            af_parts = ["aresample=48000", "aformat=sample_fmts=s16:channel_layouts=stereo"]
+            pan_flt = pan_filters_by_path.get(video_path)
+            if pan_flt:
+                af_parts.append(pan_flt)
             if abs(seg_speed - 1.0) > 0.01:
                 af_parts.append(f"atempo={seg_speed:.4f}")
-            af_parts.append(f"afade=t=in:ss=0:d={fade_dur:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}")
+            af_parts.append(f"afade=t=in:st=0:d={fade_dur:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}")
             afade_arg = ["-af", ",".join(af_parts)]
 
             nvenc_cmd = (
@@ -969,7 +1031,7 @@ class VideoRenderer:
                 + vf_arg
                 + ["-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "8M", "-g", "15", "-pix_fmt", "yuv420p"]
                 + afade_arg
-                + ["-c:a", "aac", "-b:a", "192k", "-fps_mode", "cfr", "-avoid_negative_ts", "make_zero", seg_out]
+                + ["-c:a", "pcm_s16le", "-fps_mode", "cfr", "-avoid_negative_ts", "make_zero", seg_out]
             )
             res = subprocess.run(nvenc_cmd, capture_output=True, text=True, timeout=120)
             if res.returncode == 0 and os.path.isfile(seg_out) and os.path.getsize(seg_out) > 1000:
@@ -980,7 +1042,7 @@ class VideoRenderer:
                 + vf_arg
                 + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p"]
                 + afade_arg
-                + ["-c:a", "aac", "-b:a", "192k", "-fps_mode", "cfr", "-avoid_negative_ts", "make_zero", seg_out]
+                + ["-c:a", "pcm_s16le", "-fps_mode", "cfr", "-avoid_negative_ts", "make_zero", seg_out]
             )
             res_cpu = subprocess.run(cpu_cmd, capture_output=True, text=True, timeout=300)
             if res_cpu.returncode == 0 and os.path.isfile(seg_out) and os.path.getsize(seg_out) > 1000:
@@ -995,8 +1057,64 @@ class VideoRenderer:
             logger.warning(f"Segment {idx} kesimi başarısız: {res_cpu.stderr[-200:] if res_cpu.stderr else ''}")
             return None
 
+        total_segments = len(segments)
+        total_trimmed_est = sum(max(0.05, end - start) for _, start, end in segments)
+        post_cut_overhead_sec = max(20.0, total_trimmed_est * 0.20)
+        cut_started_at = time.monotonic()
+        progress_lock = threading.Lock()
+        completed_count = 0
+        ema_wall_per_seg: Optional[float] = None
+        last_tick_at = cut_started_at
+        last_emit_at = 0.0
+        last_emit_pct = -1
+
+        if progress_callback is not None:
+            try:
+                progress_callback(12, f"Segmentler kesiliyor (0 / {total_segments})", None, 0, total_segments)
+            except Exception:
+                pass
+
+        cut_results: List[Optional[Tuple[int, str]]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            cut_results = list(executor.map(_cut_single_segment, enumerate(segments)))
+            futures = [executor.submit(_cut_single_segment, item) for item in enumerate(segments)]
+            for fut in concurrent.futures.as_completed(futures):
+                res_item = fut.result()
+                cut_results.append(res_item)
+                if progress_callback is not None:
+                    now_t = time.monotonic()
+                    with progress_lock:
+                        completed_count += 1
+                        delta_t = max(0.01, now_t - last_tick_at)
+                        last_tick_at = now_t
+                        avg_wall = (now_t - cut_started_at) / max(1, completed_count)
+                        if ema_wall_per_seg is None:
+                            ema_wall_per_seg = avg_wall
+                        else:
+                            ema_wall_per_seg = 0.82 * ema_wall_per_seg + 0.18 * delta_t
+                        blended_sec_per_seg = 0.65 * avg_wall + 0.35 * ema_wall_per_seg
+                        remaining_segs = max(0, total_segments - completed_count)
+                        eta_sec = int(round(remaining_segs * blended_sec_per_seg + post_cut_overhead_sec)) if completed_count >= 2 else None
+                        pct = min(72, 12 + int(round((completed_count / max(1, total_segments)) * 60)))
+                        should_emit = (
+                            completed_count == 1
+                            or completed_count == total_segments
+                            or (now_t - last_emit_at >= 0.85 and (pct != last_emit_pct or completed_count % 4 == 0))
+                        )
+                        if should_emit:
+                            last_emit_at = now_t
+                            last_emit_pct = pct
+                            done_snap = completed_count
+                    if should_emit:
+                        try:
+                            progress_callback(
+                                pct,
+                                f"Segmentler kesiliyor ({done_snap} / {total_segments})",
+                                eta_sec,
+                                done_snap,
+                                total_segments,
+                            )
+                        except Exception:
+                            pass
 
         valid_cuts = sorted([r for r in cut_results if r is not None], key=lambda x: x[0])
         segment_files = [path for _, path in valid_cuts]
@@ -1041,7 +1159,7 @@ class VideoRenderer:
         color_grading: Optional[Dict[str, Any]] = None,
     ):
         """Geriye dönük uyumluluk için segment kesimi ve concat birleştirmesini tek adımda yürütür."""
-        temp_dir = os.path.dirname(os.path.abspath(concat_txt_path)) or "/app/temp"
+        temp_dir = os.path.dirname(os.path.abspath(concat_txt_path)) or "/tmp/otoedit_temp"
         segment_files, actual_durations, merge_concat = self._cut_segments(
             concat_txt_path=concat_txt_path,
             temp_dir=temp_dir,
@@ -1172,6 +1290,9 @@ class VideoRenderer:
         base_cmd = ["ffmpeg", "-y", "-i", video_path]
         if vf:
             base_cmd.extend(["-vf", ",".join(vf)])
+        direct_pan_flt = AudioMixer.detect_single_ear_pan_filter(video_path)
+        if direct_pan_flt:
+            base_cmd.extend(["-af", direct_pan_flt])
 
         # NVENC
         nvenc_cmd = base_cmd + [

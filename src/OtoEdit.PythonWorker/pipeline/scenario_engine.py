@@ -10,6 +10,7 @@
 import concurrent.futures
 import json
 import re
+import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from pipeline.holistic_analyzer import (
@@ -84,6 +85,46 @@ class SceneSegmenter:
         r"şöyle tarif edilir|şöyle tanımlanır|sınırını .* çizerler)\b",
         re.IGNORECASE,
     )
+
+    # Cümle ortası, bağlaçla devam eden veya soru-cevap bütünlüğünü bölen noktalara görsel geçiş koymayı engelleyen kapı
+    NON_TRANSITION_CONTINUATION_PREFIXES = (
+        "ve ", "veya ", "yahut ", "fakat ", "ama ", "ancak ", "lakin ", "oysa ", "oysaki ",
+        "halbuki ", "çünkü ", "zira ", "yani ", "diyerek ", "diye ", "hayır", "evet",
+        "tek sebep ", "nitekim ", "böylece ", "üstelik ", "hatta ", "örneğin ", "mesela ",
+        "ayrıca ", "bununla birlikte ", "şartlar ne kadar", "algoritmik tuzaklar ne kadar",
+    )
+    COLON_SETUP_ENDINGS = (
+        "aynı soruyu soruyor", "şöyle der", "şöyle diyor", "şöyle özetler",
+        "şöyle tanımlar", "şöyle açıklar", "şudur", "şunlardır",
+    )
+
+    @classmethod
+    def is_sentence_safe_boundary(cls, b: SceneBoundary) -> bool:
+        if not b:
+            return False
+        prev_txt = (b.sentence_a_preview or "").strip().rstrip("\"'”’)")
+        next_txt = (b.sentence_b_preview or "").strip().lstrip("\"'“‘(")
+        if not prev_txt or not next_txt:
+            return False
+        if not prev_txt.endswith((".", "?", "!")):
+            return False
+        prev_low = to_turkish_lower(prev_txt).rstrip(".!?:; ")
+        next_low = to_turkish_lower(next_txt).lstrip()
+        if any(prev_low.endswith(ce) for ce in cls.COLON_SETUP_ENDINGS):
+            return False
+        if next_low.startswith(cls.NON_TRANSITION_CONTINUATION_PREFIXES):
+            return False
+        return True
+
+    @classmethod
+    def is_valid_visual_transition_boundary(cls, b: SceneBoundary) -> bool:
+        """
+        Bir sahne sınırının yalnızca LLM parça bölmesi (SCENE_BALANCE_SPLIT) mi yoksa
+        gerçek bir görsel konu geçişi mi olduğunu denetler.
+        """
+        if not b or b.category == "SCENE_BALANCE_SPLIT":
+            return False
+        return cls.is_sentence_safe_boundary(b)
 
     @classmethod
     def detect_rhetorical_boundaries(
@@ -593,10 +634,13 @@ class ChunkDirector:
 
         raw = self.gemini.generate_text(prompt, max_retries=2)
         if not raw:
-            return []
+            time.sleep(2.5)
+            raw = self.gemini.generate_text(prompt, max_retries=2)
+        if not raw:
+            raise RuntimeError(f"Sahne #{scene.scene_id} için LLM yanıtı alınamadı (tüm sağlayıcılar None döndü).")
         clean_json = self.gemini.extract_balanced_json(raw, prefer_array=True) or self.gemini.extract_balanced_json(raw)
         if not clean_json:
-            return []
+            raise RuntimeError(f"Sahne #{scene.scene_id} LLM çıktısında geçerli JSON bulunamadı.")
         parsed = json.loads(clean_json) if isinstance(clean_json, str) else clean_json
         raw_events = parsed.get("events", []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
 
@@ -608,16 +652,70 @@ class ChunkDirector:
             m = re.search(r"(\d+)", str(val))
             return int(m.group(1)) if m else default_idx
 
-        def _resolve_tok(idx_cand: int, label_hint: str, fallback_tok: WordToken) -> WordToken:
-            if idx_cand in token_by_idx and scene.start_word_idx <= idx_cand <= scene.end_word_idx:
-                return token_by_idx[idx_cand]
-            words_h = [to_turkish_lower(w.strip(".,:;!?()1234567890-")) for w in (label_hint or "").split() if len(w.strip(".,:;!?()1234567890-")) >= 3]
-            if words_h:
-                first_h = words_h[0]
+        def _extract_hint_tokens(hint: str) -> Tuple[List[str], List[str]]:
+            # Baştaki '1. ', '2. ' liste sıra numarasını soy, ancak '%15', '99', '200' gibi istatistik sayılarını koru!
+            stripped_bullet = re.sub(r"^\s*\d+[\.\)\-]\s*", "", hint or "")
+            nums = re.findall(r"\d+", stripped_bullet)
+            words_clean = [
+                to_turkish_lower(re.sub(r"[^\wçğıöşüâîûÇĞİÖŞÜÂÎÛ]", "", w))
+                for w in stripped_bullet.split()
+            ]
+            words_clean = [w for w in words_clean if len(w) >= 3 and not w.isdigit()]
+            return words_clean, nums
+
+        def _token_matches_hint(tk: WordToken, words_h: List[str], nums_h: List[str]) -> bool:
+            raw_digits = re.sub(r"[^\d]", "", tk.raw)
+            if nums_h and raw_digits and any(nh == raw_digits for nh in nums_h):
+                return True
+            if not words_h:
+                return False
+            tk_norm = [VerbatimTranscriptValidator.normalize_root(tk.clean)]
+            return any(VerbatimTranscriptValidator.word_matches_spoken_tokens(wh, tk_norm) for wh in words_h)
+
+        def _resolve_tok(
+            idx_cand: int,
+            label_hint: str,
+            fallback_tok: WordToken,
+            min_word_idx: int = -1,
+        ) -> WordToken:
+            eff_min_idx = max(scene.start_word_idx, min_word_idx)
+            words_h, nums_h = _extract_hint_tokens(label_hint)
+
+            # 1. LLM'in verdiği kelime indeksi gerçekten etiketteki kelime/sayı ile örtüşüyor mu (±3 kelime komşuluğunda)?
+            if idx_cand in token_by_idx and eff_min_idx <= idx_cand <= scene.end_word_idx:
+                if not words_h and not nums_h:
+                    return token_by_idx[idx_cand]
+                near_Check = [
+                    token_by_idx[k]
+                    for k in range(max(eff_min_idx, idx_cand - 3), min(scene.end_word_idx, idx_cand + 3) + 1)
+                    if k in token_by_idx
+                ]
+                if any(_token_matches_hint(nt, words_h, nums_h) for nt in near_Check):
+                    # Tam eşleşen kelime varsa ona kilitle (örn. 'hatırlayalım' yerine tam '%15' kelimesi)
+                    for nt in near_Check:
+                        if nums_h and re.sub(r"[^\d]", "", nt.raw) in nums_h:
+                            return nt
+                    for nt in near_Check:
+                        if _token_matches_hint(nt, words_h, nums_h):
+                            return nt
+                    return token_by_idx[idx_cand]
+
+            # 2. LLM yanlış indeks verdiyse (örn. sahne başını verdiyse), sahne içinde min_word_idx sonrasında gerçek söylendiği yeri bul!
+            if nums_h:
                 for tk in sc_tokens:
-                    if first_h in tk.lower or tk.lower in first_h:
+                    if tk.idx >= eff_min_idx and re.sub(r"[^\d]", "", tk.raw) in nums_h:
                         return tk
-            return token_by_idx.get(idx_cand, fallback_tok)
+            if words_h:
+                for tk in sc_tokens:
+                    if tk.idx >= eff_min_idx and _token_matches_hint(tk, words_h, nums_h):
+                        return tk
+
+            if idx_cand in token_by_idx and eff_min_idx <= idx_cand <= scene.end_word_idx:
+                return token_by_idx[idx_cand]
+            for tk in sc_tokens:
+                if tk.idx >= eff_min_idx:
+                    return tk
+            return fallback_tok
 
         def _clean_title_and_subtitle(raw_p: str, raw_s: str) -> Tuple[str, str]:
             p = (raw_p or "").strip()
@@ -650,6 +748,8 @@ class ChunkDirector:
             sub_items = ev.get("items")
             if atype in ("PROGRESSIVE_LIST", "PAIRED_TERMS") and isinstance(sub_items, list) and len(sub_items) >= 2:
                 grp_id = f"sc{scene.scene_id}_grp_{idx}"
+                prev_slot_w_idx = scene.start_word_idx - 1
+                prev_slot_start_s = scene.start_sec - 0.5
                 for slot_i, sub in enumerate(sub_items[:6]):
                     if not isinstance(sub, dict):
                         continue
@@ -658,9 +758,11 @@ class ChunkDirector:
                     sub_lbl, sub_sec = _clean_title_and_subtitle(sub_lbl_raw, sub_sec_raw)
                     if not sub_lbl:
                         continue
-                    sub_w_idx = _safe_word_idx(sub.get("start_word_idx"), sw_tok.idx + slot_i)
-                    sub_tok = _resolve_tok(sub_w_idx, sub_lbl, sw_tok)
-                    sub_st = round(max(scene.start_sec, sub_tok.start), 2)
+                    sub_w_idx = _safe_word_idx(sub.get("start_word_idx"), max(sw_tok.idx + slot_i, prev_slot_w_idx + 1))
+                    sub_tok = _resolve_tok(sub_w_idx, sub_lbl, sw_tok, min_word_idx=prev_slot_w_idx + 1)
+                    sub_st = round(max(scene.start_sec, sub_tok.start, prev_slot_start_s + 0.45), 2)
+                    prev_slot_w_idx = max(prev_slot_w_idx + 1, sub_tok.idx)
+                    prev_slot_start_s = sub_st
                     sub_wiki_tr = str(sub.get("wiki_query_tr", "")).strip()
                     sub_wiki_en = str(sub.get("wiki_query_en", "")).strip()
                     if not sub_wiki_tr:
@@ -839,13 +941,17 @@ class ChunkDirector:
                         nxt.end_sec = round(min(scene_end_bound, max(nxt.end_sec, nxt.start_sec + 2.3)), 2)
                         cur.end_sec = round(nxt.start_sec - 0.15, 2)
 
-        # Sahne tamamen boş kaldıysa, yalnızca kelimesi kelimesine o anda konuşulan gerçek bir Türkçe kavram tamlaması varsa ekle
-        if not combined and scene and (scene.end_sec - scene.start_sec) >= 15.0:
+        # Sahne LLM hatası nedeniyle boş veya çok seyrek kaldıysa, sahne süresine yayılmış kelime-senkronlu kavram tamlamalarıyla doldur
+        sc_dur = (scene.end_sec - scene.start_sec) if scene else 0.0
+        min_fallback_items = 3 if sc_dur >= 95.0 else (2 if sc_dur >= 38.0 else (1 if sc_dur >= 15.0 else 0))
+        target_need = min_fallback_items if not llm_items else (1 if not combined and sc_dur >= 15.0 else 0)
+        if scene and len(combined) < target_need:
             from pipeline.holistic_analyzer import HolisticAnalyzer
             from pipeline.theme_profiles import strip_turkish_genitive_safe
 
             sc_toks = [w for w in word_stream if scene.start_word_idx <= w.idx <= scene.end_word_idx]
-            best_cand: Optional[Tuple[WordToken, WordToken, str]] = None
+            used_titles = {to_turkish_upper(x.text_primary) for x in combined}
+            candidates: List[Tuple[WordToken, WordToken, str, int]] = []
             for i_t in range(len(sc_toks)):
                 for win_len in (3, 2):
                     if i_t + win_len > len(sc_toks):
@@ -853,26 +959,33 @@ class ChunkDirector:
                     span = sc_toks[i_t : i_t + win_len]
                     if any(t.has_sentence_end or t.has_comma for t in span[:-1]):
                         continue
-                    if any((span[k + 1].start - span[k].end) > 0.45 for k in range(win_len - 1)):
+                    if any((span[k + 1].start - span[k].end) > 0.55 for k in range(win_len - 1)):
                         continue
                     head_norm = to_turkish_lower(strip_turkish_genitive_safe(span[-1].clean))
-                    if head_norm not in HolisticAnalyzer._CONCEPTUAL_NOUN_HEADS:
-                        continue
                     words_clean = [t.clean for t in span[:-1]] + [strip_turkish_genitive_safe(span[-1].clean)]
+                    if any(len(w) < 3 for w in words_clean):
+                        continue
                     cand_title = to_turkish_upper(" ".join(words_clean))
-                    if HolisticAnalyzer._is_valid_conceptual_callout(cand_title):
-                        best_cand = (span[0], span[-1], cand_title)
-                        break
-                if best_cand:
-                    break
+                    if cand_title in used_titles or not HolisticAnalyzer._is_valid_conceptual_callout(cand_title):
+                        continue
+                    prio = 2 if head_norm in HolisticAnalyzer._CONCEPTUAL_NOUN_HEADS else (1 if win_len == 2 and all(len(w) >= 5 for w in words_clean) else 0)
+                    if prio > 0:
+                        candidates.append((span[0], span[-1], cand_title, prio))
 
-            if best_cand:
-                st_tok, en_tok, cand_title = best_cand
+            candidates.sort(key=lambda c: (-c[3], c[0].start))
+            auto_idx = 0
+            for st_tok, en_tok, cand_title, _prio in candidates:
+                if len(combined) >= target_need:
+                    break
+                if cand_title in used_titles:
+                    continue
                 st_s = round(st_tok.start, 2)
-                en_s = round(min(scene.end_sec, max(st_s + 2.4, en_tok.end + 0.6)), 2)
+                if any(abs(st_s - ex.start_sec) < 20.0 for ex in combined):
+                    continue
+                en_s = round(min(scene.end_sec, max(st_s + 2.8, en_tok.end + 0.8)), 2)
                 combined.append(
                     PlannedScenarioItem(
-                        item_id=f"sc{scene_id}_auto_insight",
+                        item_id=f"sc{scene_id}_auto_insight_{auto_idx}",
                         scene_id=scene_id,
                         action_type="KEY_TERM_CALLOUT",
                         start_word_idx=st_tok.idx,
@@ -885,6 +998,8 @@ class ChunkDirector:
                         rationale="Sahne içi kelime-senkronlu anahtar kavram vurgusu",
                     )
                 )
+                used_titles.add(cand_title)
+                auto_idx += 1
 
         combined.sort(key=lambda x: (x.start_sec, x.stack_slot or 0))
         return combined
@@ -902,6 +1017,30 @@ class ScenarioMerger:
         scenes: List[SceneChunkPlan],
         transitions: List[SceneBoundary],
     ) -> MasterEditingScript:
+        # Yalnızca gerçek retorik/konu geçişlerini (cümle sonu + devam bağlacı olmayan) görsel geçiş listesinde tut;
+        # SCENE_BALANCE_SPLIT parça bölmeleri sahneleme içindir, ekranda yersiz slide geçişi üretmez!
+        visual_transitions = [
+            t for t in transitions
+            if SceneSegmenter.is_valid_visual_transition_boundary(t)
+        ]
+        # Yalnızca videoda HİÇ retorik geçiş kelimesi bulunamadıysa (monoton ders kaydı >= 240sn),
+        # en az 220sn aralıklarla SADECE tam cümle sonu ve bağlaçsız sınırlardan seyrek bölüm geçişine izin ver.
+        if not visual_transitions and video_duration >= 240.0:
+            last_t = 0.0
+            for t in transitions:
+                if (
+                    SceneSegmenter.is_sentence_safe_boundary(t)
+                    and (t.timestamp - last_t) >= 190.0
+                    and (video_duration - t.timestamp) >= 110.0
+                ):
+                    t.category = "CHAPTER_SENTENCE_BOUNDARY"
+                    visual_transitions.append(t)
+                    last_t = t.timestamp
+        valid_tr_ids = {t.boundary_id for t in visual_transitions}
+        for sc in scenes:
+            if sc.transition_after and sc.transition_after.boundary_id not in valid_tr_ids:
+                sc.transition_after = None
+
         return MasterEditingScript(
             project_id=project_id,
             video_id=video_id,
@@ -909,7 +1048,7 @@ class ScenarioMerger:
             theme_display_name=theme_profile.display_name,
             video_duration=round(video_duration, 2),
             scenes=list(scenes),
-            transitions=list(transitions),
+            transitions=visual_transitions,
             critique_history=[],
             iteration_count=0,
             is_approved=False,
@@ -921,7 +1060,15 @@ class ScenarioMerger:
     def to_chapter_plans(script: MasterEditingScript) -> List[ChapterPlan]:
         """MasterEditingScript nesnesini LlmDirector ve EdlBuilder ile %100 uyumlu ChapterPlan listesine dönüştürür."""
         chapters: List[ChapterPlan] = []
-        for sc in script.scenes:
+        active_tr_ids = {t.boundary_id for t in (script.transitions or []) if SceneSegmenter.is_valid_visual_transition_boundary(t)}
+        for sc_idx, sc in enumerate(script.scenes):
+            prev_sc = script.scenes[sc_idx - 1] if sc_idx > 0 else None
+            has_tr_before = bool(
+                prev_sc is not None
+                and prev_sc.transition_after is not None
+                and prev_sc.transition_after.boundary_id in active_tr_ids
+                and SceneSegmenter.is_valid_visual_transition_boundary(prev_sc.transition_after)
+            )
             events: List[PlannedEditorialEvent] = []
             for it in sc.items:
                 events.append(
@@ -937,8 +1084,8 @@ class ScenarioMerger:
                         secondary_stock_query_en=it.wiki_query_en or it.stock_query_en or it.text_primary,
                         fallback_minimal_query_en=it.wiki_query_en or it.text_primary,
                         prefer_video_broll=False,
-                        person_wiki_tr=it.wiki_query_tr if it.action_type in ("PERSON_INTRODUCTION", "WORK_INTRODUCTION", "CONCEPT_IMAGE_CARD") else "",
-                        person_wiki_en=it.wiki_query_en if it.action_type in ("PERSON_INTRODUCTION", "WORK_INTRODUCTION", "CONCEPT_IMAGE_CARD") else "",
+                        person_wiki_tr=it.wiki_query_tr if it.action_type in ("PERSON_INTRODUCTION", "WORK_INTRODUCTION", "CONCEPT_IMAGE_CARD", "PROGRESSIVE_LIST") else "",
+                        person_wiki_en=it.wiki_query_en if it.action_type in ("PERSON_INTRODUCTION", "WORK_INTRODUCTION", "CONCEPT_IMAGE_CARD", "PROGRESSIVE_LIST") else "",
                         semantic_priority=it.semantic_priority,
                         group_id=it.group_id,
                         stack_slot=it.stack_slot,
@@ -952,6 +1099,7 @@ class ScenarioMerger:
                     title_tr=sc.title_tr,
                     key_terms=list(sc.key_terms),
                     events=events,
+                    has_transition_before=has_tr_before,
                 )
             )
         return chapters
@@ -1224,8 +1372,9 @@ class ScenarioCritic:
                         continue
                 seen_recent[lbl_up] = (it.start_sec, it.item_id, sc.scene_id)
 
-        # 2. LLM Başeditör (Critic) Denetimi
+        # 2. LLM Başeditör (Critic) Denetimi + Deterministik Boş Sahne Koruması
         llm_approved = True
+        llm_ran_ok = False
         llm_summary = "Kurgu senaryosu tüm sahnelerde metinle ve görsel kurallarla uyumlu."
         score = 92
 
@@ -1233,6 +1382,7 @@ class ScenarioCritic:
             try:
                 llm_rep = self._evaluate_via_llm(script, word_stream, iteration, applied_log)
                 if llm_rep is not None:
+                    llm_ran_ok = True
                     llm_approved = llm_rep.is_approved
                     llm_summary = llm_rep.summary_feedback or llm_summary
                     score = llm_rep.overall_score
@@ -1249,11 +1399,48 @@ class ScenarioCritic:
             except Exception as ex:
                 logger.warning(f"[ScenarioCritic] Tur {iteration} LLM denetimi uyarısı: {ex}")
 
+        min_empty_dur = 60.0 if llm_ran_ok else 22.0
+        already_adding_scenes = {r.scene_id for r in revisions if r.action == "ADD"}
+        empty_long_scenes = [
+            sc for sc in script.scenes
+            if not sc.items
+            and sc.scene_id not in already_adding_scenes
+            and (sc.end_sec - sc.start_sec) >= min_empty_dur
+            and (sc.end_word_idx - sc.start_word_idx) >= 18
+        ]
+        for esc in empty_long_scenes:
+            esc_toks = [t for t in word_stream if esc.start_word_idx <= t.idx <= esc.end_word_idx]
+            picked_pair: Optional[Tuple[WordToken, WordToken]] = None
+            for k_idx in range(max(0, len(esc_toks) // 5), max(0, len(esc_toks) - 1)):
+                t1, t2 = esc_toks[k_idx], esc_toks[k_idx + 1]
+                if len(t1.clean) >= 4 and len(t2.clean) >= 4 and not t1.has_sentence_end:
+                    cand_up = to_turkish_upper(f"{t1.clean} {t2.clean}")
+                    if not cand_up.startswith(self.FRAGMENT_PREFIXES) and not cand_up.endswith(self.FRAGMENT_SUFFIXES):
+                        picked_pair = (t1, t2)
+                        break
+            if picked_pair:
+                revisions.append(
+                    CritiqueRevision(
+                        action="ADD",
+                        scene_id=esc.scene_id,
+                        action_type="KEY_TERM_CALLOUT",
+                        start_word_idx=picked_pair[0].idx,
+                        end_word_idx=picked_pair[1].idx,
+                        text_primary=to_turkish_upper(f"{picked_pair[0].clean} {picked_pair[1].clean}")[:36],
+                        reason=f"Sahne #{esc.scene_id} kurgusuz boş kalmıştı; konuşulan anahtar ifade eklendi.",
+                    )
+                )
+        if empty_long_scenes:
+            llm_approved = False
+            score = min(score, 78)
+
         is_approved = (len(revisions) == 0) and llm_approved
         if is_approved:
             score = max(score, 90)
-            if iteration > 1:
+            if iteration > 1 and llm_ran_ok:
                 llm_summary = f"{iteration}. kontrolde tüm düzeltmeler doğrulandı; başka sorun kalmadı."
+            elif iteration > 1:
+                llm_summary = f"{iteration}. kural tabanlı kontrolde senaryo doğrulandı."
 
         return CritiqueReport(
             iteration=iteration,
@@ -1728,6 +1915,43 @@ class ScenarioOrchestrator:
             deterministic_triggers=deterministic_triggers if enable_llm else deterministic_triggers,
             on_chunk_done=_on_chunk_done_cb,
         )
+
+        # AŞAMA 2.5: Geçici ağ/hız sınırı (429/timeout) nedeniyle fallback'e düşen veya boş kalan sahneleri kurtar
+        if enable_llm and self.gemini and hasattr(self.gemini, "is_available") and self.gemini.is_available():
+            try:
+                missed_scenes = [
+                    sc for sc in scenes
+                    if (sc.status == "fallback" or not sc.items)
+                    and (sc.end_sec - sc.start_sec) >= 20.0
+                    and (sc.end_word_idx - sc.start_word_idx) >= 15
+                ]
+                if missed_scenes:
+                    logger.info(
+                        f"[ScenarioOrchestrator] İlk geçişte LLM yanıtı alınamayan {len(missed_scenes)} sahne için "
+                        "hedefli kurtarma turu başlatılıyor..."
+                    )
+                    time.sleep(2.0)
+                    token_by_idx = {w.idx: w for w in word_stream}
+                    for m_sc in missed_scenes:
+                        try:
+                            rec_items = self.chunk_director._evaluate_single_chunk_via_llm(
+                                scene=m_sc,
+                                word_stream=word_stream,
+                                token_by_idx=token_by_idx,
+                                theme_profile=theme_profile,
+                            )
+                            if rec_items:
+                                existing_det = [it for it in m_sc.items if "auto_insight" not in it.item_id]
+                                m_sc.items = self.chunk_director._merge_scene_items(
+                                    m_sc.scene_id, existing_det, rec_items, word_stream, scene=m_sc
+                                )
+                                m_sc.key_terms = list(dict.fromkeys(it.text_primary for it in m_sc.items if it.text_primary))[:8]
+                                m_sc.status = "completed"
+                                logger.info(f"[ScenarioOrchestrator] Sahne #{m_sc.scene_id} kurtarıldı ({len(m_sc.items)} öğe).")
+                        except Exception as rec_ex:
+                            logger.warning(f"[ScenarioOrchestrator] Sahne #{m_sc.scene_id} kurtarma denemesi uyarısı: {rec_ex}")
+            except Exception as recovery_ex:
+                logger.warning(f"[ScenarioOrchestrator] Hedefli kurtarma aşaması uyarısı (ilk geçiş sonuçları korundu): {recovery_ex}")
 
         # AŞAMA 3: Tüm Parçaları Tam Senaryoda Birleştir
         script = ScenarioMerger.merge_to_master_script(

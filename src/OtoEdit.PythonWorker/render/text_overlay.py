@@ -97,9 +97,9 @@ class TextOverlay:
         preset = sub_style.get("preset", "tiktok_yellow")
         raw_sub_font = sub_style.get("fontFamily") or "Montserrat-Bold"
         sub_font = raw_sub_font.split(",")[0].strip().replace("'", "").replace('"', '')
-        sub_size_px = int(sub_style.get("fontSize", 44))
-        # 96 DPI CSS px -> 72 DPI ASS pt
-        sub_fs = max(18, int(round(sub_size_px * (play_res_y / 1080.0) * (96.0 / 72.0))))
+        sub_size_px = int(sub_style.get("fontSize", 34))
+        # Editör 1080p WYSIWYG sahnesiyle 1:1 eşleşen ASS Fontsize kalibrasyonu
+        sub_fs = max(12, int(round(sub_size_px * (play_res_y / 1080.0) * 1.08)))
 
         primary_color = cls.hex_to_ass_color(sub_style.get("textColor", "#FFFFFF"), "&H00FFFFFF")
         highlight_color = cls.hex_to_ass_color(sub_style.get("highlightColor", "#FFD700"), "&H0000D7FF")

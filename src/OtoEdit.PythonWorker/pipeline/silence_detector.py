@@ -190,34 +190,42 @@ class SilenceDetector:
             f"Korunan {len(preserved_words)} kelime, {len(rt_cuts)} retake kesimi | Süre={analysis.duration:.1f}s"
         )
 
-        MIN_GAP = max(0.55, min(0.75, (self.min_silence_ms or 650) / 1000.0))
+        SENT_MIN_GAP = max(0.55, min(0.75, (self.min_silence_ms or 650) / 1000.0))
+        # Cümle ortasında (noktalama yokken) 0.42s - 0.69s arası tam sıfır-enerji donmaları (örn. 0.62s, 0.67s düz çizgi)
+        # kesilir; özel yüksek eşik (>750ms) verilmişse o eşiğe saygı duyulur.
+        MID_CLAUSE_MIN_GAP = SENT_MIN_GAP if (self.min_silence_ms and self.min_silence_ms > 750) else min(SENT_MIN_GAP, 0.40)
         candidate_silences: List[Tuple[float, float]] = []
 
         # Video başı boşluğu
         first_ws = preserved_words[0][0]
-        if first_ws >= MIN_GAP:
-            candidate_silences.append((0.0, max(0.0, first_ws - 0.16)))
+        if first_ws >= SENT_MIN_GAP:
+            candidate_silences.append((0.0, max(0.0, first_ws - 0.055)))
 
         # Tutulan kelimeler arası duraklamalar (aradaki retake'ler sonradan çıkarılır)
-        # run_end: önceki tüm tutulan kelimelerin en geç bitişi (Whisper bazen örtüşen damga üretir)
+        # NOT: word_refiner kelimelerin bitişini zaten zero-floor sönümlenme sonuna,
+        # başlangıcını da akustik hece/ünsüz atağına kilitlemiştir; bu nedenle ikinci kez
+        # 200-250ms ölü sessizlik payı bırakılmaz, yalnızca doğal mikro geçiş payı bırakılır.
         run_end = preserved_words[0][1]
         for i in range(len(preserved_words) - 1):
             w1_s, w1_e, w1_txt = preserved_words[i]
             w2_s, w2_e, w2_txt = preserved_words[i + 1]
             run_end = max(run_end, w1_e)
             gap = w2_s - run_end
-            if gap < MIN_GAP:
+
+            hard_sent_end = w1_txt.rstrip("\"'”’)").endswith(('.', '!', '?', ':'))
+            eff_min_gap = SENT_MIN_GAP if hard_sent_end else MID_CLAUSE_MIN_GAP
+            if gap < eff_min_gap:
                 continue
 
             is_sent_end = (
-                w1_txt.endswith(('.', '!', '?', ':')) or
+                hard_sent_end or
                 gap >= 1.5 or
                 (bool(w2_txt) and w2_txt[0].isupper())
             )
-            # Kelime sonu sönümlenme ve nefes koruma payı (Trail: 180ms - 240ms)
-            pad_trail = 0.24 if is_sent_end else 0.18
-            # Sonraki kelime başı hece atak payı (Lead: 140ms - 180ms)
-            pad_lead = 0.18 if is_sent_end else 0.14
+            # Kelime sonu mikro sönümlenme payı (zero-floor sonrası 25ms - 35ms)
+            pad_trail = 0.035 if is_sent_end else 0.025
+            # Sonraki kelime başı ünsüz/atak güvenlik payı (45ms - 60ms)
+            pad_lead = 0.060 if is_sent_end else 0.045
 
             cs = run_end + pad_trail
             ce = w2_s - pad_lead
@@ -226,8 +234,8 @@ class SilenceDetector:
 
         # Video sonu boşluğu
         last_we = max(run_end, preserved_words[-1][1])
-        if (analysis.duration - last_we) >= MIN_GAP:
-            candidate_silences.append((last_we + 0.24, analysis.duration))
+        if (analysis.duration - last_we) >= SENT_MIN_GAP:
+            candidate_silences.append((last_we + 0.035, analysis.duration))
 
         # Akustik güvenlik ağı: Whisper kelime zamanı hatalı olsa bile kesim kenarı sürekli
         # konuşma enerjisinin içine düşemez. (Kenara değen konuşma korunur; uzun duraklamanın
@@ -424,8 +432,8 @@ class SilenceDetector:
         edge_zone: float = 0.24,
         min_run: float = 0.08,
         join_gap: float = 0.22,
-        pad_after: float = 0.18,
-        pad_before: float = 0.12,
+        pad_after: float = 0.03,
+        pad_before: float = 0.055,
         max_edge_shift: float = 0.85,
         zero_floor: Optional[float] = None,
     ) -> Tuple[float, float]:
@@ -463,11 +471,14 @@ class SilenceDetector:
 
         speech = [(i0 * hop + a * hop, i0 * hop + b * hop) for a, b in joined if (b - a) * hop >= min_run]
         new_s, new_e = s, e
-        for rs, re_ in speech:
-            if rs - new_s <= edge_zone and (re_ + pad_after - s) <= max_edge_shift:
-                new_s = max(new_s, re_ + pad_after)
-            else:
-                break
+        # s == 0.0 ise video başı pre-roll boşluğudur; öncesinde korunan kelime olmadığı için
+        # mikrofon/nefes tıkı yüzünden 0.0 başlangıcını ileri itme!
+        if s > 0.02:
+            for rs, re_ in speech:
+                if rs - new_s <= edge_zone and (re_ + pad_after - s) <= max_edge_shift:
+                    new_s = max(new_s, re_ + pad_after)
+                else:
+                    break
         for rs, re_ in reversed(speech):
             if new_e - re_ <= edge_zone and (e - (rs - pad_before)) <= max_edge_shift:
                 new_e = min(new_e, rs - pad_before)
@@ -475,7 +486,7 @@ class SilenceDetector:
                 break
 
         # Sol kenarda (kelime sonu) zero_floor üstü bitişik sönümlenme varsa sıfıra inene kadar ileri yürü
-        if zero_floor is not None and new_s < new_e:
+        if s > 0.02 and zero_floor is not None and new_s < new_e:
             z_idx = max(0, int(new_s / hop))
             z_max = min(int(new_e / hop), z_idx + int(0.45 / hop))
             z_dips = 0
@@ -490,7 +501,7 @@ class SilenceDetector:
                         break
                 z_idx += 1
             if last_above > new_s:
-                new_s = min(new_e, last_above + 0.08)
+                new_s = min(new_e, last_above + 0.025)
 
         return round(new_s, 3), round(new_e, 3)
 

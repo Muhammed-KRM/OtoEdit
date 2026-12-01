@@ -235,12 +235,22 @@ public class VideoManager : IVideoService
         return (stream, contentType, $"{video.Baslik}{ext}");
     }
 
-    public async Task<string> GetVideoUrlAsync(Guid videoId, CancellationToken cancellationToken = default)
+    public async Task<string> GetVideoUrlAsync(Guid videoId, CancellationToken cancellationToken = default, bool preferProxy = false)
     {
         var video = await _videoRepository.GetByIdAsync(videoId);
         if (video == null) throw new NotFoundException("Video bulunamadı", videoId);
 
-        var presignedUrl = await _fileStorageService.GetPresignedUrlAsync(video.DosyaYolu, TimeSpan.FromHours(12), cancellationToken);
+        var targetKey = video.DosyaYolu;
+        if (preferProxy && !string.IsNullOrWhiteSpace(video.DosyaYolu))
+        {
+            var proxyKey = $"videos/{video.ProjectId}/{video.Id}_proxy.mp4";
+            if (await _fileStorageService.FileExistsAsync(proxyKey, cancellationToken))
+            {
+                targetKey = proxyKey;
+            }
+        }
+
+        var presignedUrl = await _fileStorageService.GetPresignedUrlAsync(targetKey, TimeSpan.FromHours(12), cancellationToken);
         // Replace internal docker network host 'minio' with 'localhost' so the browser can reach it.
         if (presignedUrl.Contains("://minio:"))
         {

@@ -60,6 +60,12 @@ public class LocalFileStorageService : IFileStorageService
         return Task.FromResult($"/api/storage/{objectKey}");
     }
 
+    public Task<bool> FileExistsAsync(string objectKey, CancellationToken cancellationToken = default)
+    {
+        var fullPath = Path.Combine(_basePath, objectKey.Replace('/', Path.DirectorySeparatorChar));
+        return Task.FromResult(File.Exists(fullPath));
+    }
+
     public Task DeleteFileAsync(string objectKey, CancellationToken cancellationToken = default)
     {
         var fullPath = Path.Combine(_basePath, objectKey.Replace('/', Path.DirectorySeparatorChar));

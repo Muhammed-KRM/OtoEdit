@@ -43,9 +43,10 @@ except Exception:
 class Config:
     """OtoEdit Python Worker Yapılandırma Sınıfı."""
 
-    # Dizinler
+    # Dizinler (Docker/Linux üzerinde WSL2 9p/drvfs ENOMEM ve yavaşlığını önlemek için yerel ext4 /tmp/otoedit_temp kullanılır)
     BASE_DIR = Path(__file__).resolve().parent
-    TEMP_DIR = Path(os.getenv("TEMP_DIR", str(BASE_DIR / "temp")))
+    _default_temp = "/tmp/otoedit_temp" if os.name != "nt" else str(BASE_DIR / "temp")
+    TEMP_DIR = Path(os.getenv("TEMP_DIR", _default_temp))
 
     # RabbitMQ
     RABBITMQ_HOST = os.getenv("RABBITMQ_HOST", "localhost")

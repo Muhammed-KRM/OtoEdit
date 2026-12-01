@@ -460,9 +460,11 @@ def extract_turkish_semantic_title(text: str, max_chars: int = 34, max_words: in
 
     # Eğer girdi zaten yapılandırılmış temiz bir başlık ise doğrudan büyük harfe çevir
     if len(raw_stripped) <= max_chars + 4 and (
-        re.match(r"^(\d+[\.\)\-]|[IVX]{1,5}[\.\)\-]|PROF\.|DR\.|HZ\.|İMAM\b|MD\.)", to_turkish_upper(raw_stripped))
+        re.match(r"^(\d+[\.\)\-]|%\s*\d+|[IVX]{1,5}[\.\)\-]|PROF\.|DR\.|HZ\.|İMAM\b|MD\.)", to_turkish_upper(raw_stripped))
         or (":" in raw_stripped and len(raw_stripped.split()) <= 6)
         or ("&" in raw_stripped and len(raw_stripped.split()) <= 6)
+        or ("%" in raw_stripped and len(raw_stripped.split()) <= 5)
+        or ("," in raw_stripped and len(raw_stripped.split()) <= 5 and not raw_stripped.endswith(","))
         or ("(" in raw_stripped and ")" in raw_stripped and len(raw_stripped.split()) <= 6)
     ):
         return to_turkish_upper(raw_stripped[:max_chars + 4].strip())
@@ -474,7 +476,7 @@ def extract_turkish_semantic_title(text: str, max_chars: int = 34, max_words: in
     )
     clause = next((c.strip() for c in clauses if len(c.strip()) >= 2), raw_stripped)
 
-    cleaned = re.sub(r"[^\w\sğüşıöçĞÜŞİÖÇâîûÂÎÛ0-9/'():&\-\.]", " ", clause)
+    cleaned = re.sub(r"[^\w\sğüşıöçĞÜŞİÖÇâîûÂÎÛ0-9/%'():&\-\.,]", " ", clause)
     raw_tokens = cleaned.split()
     words: List[str] = []
     for idx_t, w in enumerate(raw_tokens):

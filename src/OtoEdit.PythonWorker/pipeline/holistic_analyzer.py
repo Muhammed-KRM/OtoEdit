@@ -157,7 +157,16 @@ class SemanticTransitionBoundaryDetector:
             nxt = word_stream[i + 1] if i + 1 < n else None
             nxt_starts_lower = bool(nxt and nxt.clean and nxt.clean[0].islower())
 
-            # Noktalamasız Whisper çıktılarında akustik boşluk + Türkçe yüklem/söylem sınırı kontrolü
+            # Noktalamasız Whisper çıktılarında akustik boşluk + Türkçe yüklem/söylem sınırı kontrolü.
+            # DİKKAT: Ham zaman akışında nefes/retake kesimleri (gap >= 0.85s) cümle ortasında da oluşabildiği için
+            # yüklem veya açık söylem dönemeci olmadan sırf boşluk var diye ASLA cümle bölünmez!
+            dangling_non_end = {
+                "ve", "veya", "yahut", "ya", "da", "de", "ki", "ile", "için", "gibi", "kadar",
+                "bir", "bu", "şu", "o", "en", "çok", "daha", "diye", "olarak",
+            }
+            subordinate_next = (
+                "diyerek", "diye", "ve", "veya", "yahut", "ki",
+            )
             prosodic_end = False
             if nxt is not None and len(cur) >= 3:
                 gap = nxt.start - w.end
@@ -171,10 +180,11 @@ class SemanticTransitionBoundaryDetector:
                     "peki", "şimdi", "gelelim", "geçelim", "birincisi", "ikincisi",
                     "üçüncüsü", "dördüncüsü", "mesela", "örneğin", "özetle", "dolayısıyla",
                 )
-                if (gap >= 0.45 and (is_predicate or nxt_is_pivot)) or (gap >= 0.85 and len(cur) >= 5):
+                if gap >= 0.45 and w_low not in dangling_non_end and (is_predicate or nxt_is_pivot):
                     prosodic_end = True
 
-            if (ends_punct and not is_abbr and not nxt_starts_lower) or prosodic_end:
+            nxt_blocks_period = bool(nxt and nxt.lower in subordinate_next)
+            if (ends_punct and not is_abbr and not nxt_starts_lower and not nxt_blocks_period) or prosodic_end:
                 raw_sents.append(cur)
                 cur = []
         if cur:
@@ -623,6 +633,7 @@ class ChapterPlan:
     title_tr: str
     key_terms: List[str] = field(default_factory=list)
     events: List[PlannedEditorialEvent] = field(default_factory=list)
+    has_transition_before: bool = False
 
 
 class VerbatimTranscriptValidator:
@@ -708,13 +719,26 @@ class VerbatimTranscriptValidator:
     @classmethod
     def word_matches_spoken_tokens(cls, label_word: str, spoken_norms: List[str]) -> bool:
         up = to_turkish_upper(label_word.strip(",.;:!?()"))
-        if up in cls.ALLOWED_SYNTHETIC_TOKENS or up.rstrip(".").isdigit():
+        if up in cls.ALLOWED_SYNTHETIC_TOKENS:
             return True
+        num_only = re.sub(r"[^\d]", "", up)
+        if num_only and up.strip("%.").isdigit():
+            # '1.', '2.' gibi liste sıra numaraları sentetiktir; ancak '%15', '99', '200' gibi istatistik sayıları metinde geçmelidir
+            if label_word.strip().endswith(".") and len(num_only) == 1:
+                return True
+            return any(num_only in sp for sp in spoken_norms if sp)
         lw = cls.normalize_root(label_word)
         if not lw:
             return True
         if len(lw) <= 2:
             return lw in spoken_norms
+
+        # Türkçe çok kelimeli kurum/kanun kısaltması desteği ('HMK' <-> 'hukuk muhakemeleri kanunu', 'TCK', 'TMK')
+        if 2 <= len(lw) <= 5 and label_word.isupper():
+            for idx_ac in range(len(spoken_norms) - len(lw) + 1):
+                span_ac = spoken_norms[idx_ac : idx_ac + len(lw)]
+                if all(s_w and s_w[0] == ch_ac for s_w, ch_ac in zip(span_ac, lw)):
+                    return True
 
         prefix_len = min(len(lw), max(3, len(lw) - 3))
         lw_pref = lw[:prefix_len]
@@ -735,16 +759,17 @@ class VerbatimTranscriptValidator:
                 continue
             if sp == lw or sp.startswith(lw) or lw.startswith(sp):
                 return True
-            if any(sp.startswith(sv) or sv.startswith(sp[: max(3, len(sp) - 2)]) for sv in soft_variants):
-                return True
-            # ASR fonetik yazım hatalarını ("hiyerarşisi" <-> "yararçisiyle", "şeriyye" <-> "şehriye") koru
+            if len(lw_pref) >= 4 and len(sp) >= 4:
+                if any(sp.startswith(sv) or sv.startswith(sp[: max(4, len(sp) - 2)]) for sv in soft_variants):
+                    return True
+            # ASR fonetik yazım hatalarını koru; ancak 0.48 gibi gevşek oranlar 'katılım'<->'hatırlayalım' eşleştirdiği için >=0.68 zorunlu!
             if len(lw) >= 4 and len(sp) >= 4:
-                if difflib.SequenceMatcher(None, lw, sp).ratio() >= 0.48:
+                if difflib.SequenceMatcher(None, lw, sp).ratio() >= 0.68:
                     return True
             # İki kelimelik ASR bölünmelerini ("içtihatları" <-> "içli" + "hatları") koru
             if idx_sp + 1 < len(spoken_norms):
                 joined_sp = sp + spoken_norms[idx_sp + 1]
-                if difflib.SequenceMatcher(None, lw, joined_sp).ratio() >= 0.55:
+                if difflib.SequenceMatcher(None, lw, joined_sp).ratio() >= 0.72:
                     return True
         return False
 
@@ -759,19 +784,27 @@ class VerbatimTranscriptValidator:
         if not events or not word_stream:
             return events
 
+        kept_events: List[PlannedEditorialEvent] = []
         for evt in events:
             # Kişi tanıtımlarında ve can alıcı cümle vurgularında tam metin korunur
             if evt.action_type in ("PERSON_INTRODUCTION", "KEY_POINT", "HIGHLIGHT"):
+                kept_events.append(evt)
                 continue
 
             window_tokens = [
                 t for t in word_stream
-                if (evt.start_sec - 1.5) <= t.start <= (evt.end_sec + 1.8)
+                if (evt.start_sec - 2.5) <= t.start <= (evt.end_sec + 4.5)
             ]
             if not window_tokens:
+                kept_events.append(evt)
                 continue
 
             spoken_norms = [cls.normalize_root(t.clean) for t in window_tokens if t.clean]
+            broad_tokens = [
+                t for t in word_stream
+                if (evt.start_sec - 18.0) <= t.start <= (evt.end_sec + 18.0)
+            ]
+            broad_norms = [cls.normalize_root(t.clean) for t in broad_tokens if t.clean]
             raw_label = evt.text_primary.strip()
 
             # Parantez içi konuşulmayan eklemeleri temizle (ör. "(FRANSA)", "(KUR'AN)")
@@ -787,6 +820,7 @@ class VerbatimTranscriptValidator:
             # ancak konuşmacı 'lemeat' dediğinde 'RİSALE-İ NUR' yazılmışsa anında 'LEMEÂT' olarak onar!
             if evt.action_type == "WORK_INTRODUCTION":
                 if "mecelle" in spoken_norms and "MECELLE" in raw_label:
+                    kept_events.append(evt)
                     continue
                 if not any(cls.word_matches_spoken_tokens(w, spoken_norms) for w in raw_label.split()):
                     anchor = min(window_tokens, key=lambda t: abs(t.start - evt.start_sec))
@@ -799,6 +833,7 @@ class VerbatimTranscriptValidator:
                         evt.text_primary = repaired_work
                         evt.primary_web_query_tr = anchor.clean
                         evt.person_wiki_tr = anchor.clean
+                kept_events.append(evt)
                 continue
 
             label_words = [w for w in raw_label.split() if w]
@@ -807,33 +842,57 @@ class VerbatimTranscriptValidator:
                 if not cls.word_matches_spoken_tokens(lw, spoken_norms)
             ]
             if not unspoken_indices:
+                kept_events.append(evt)
                 continue
 
-            anchor_tok = min(window_tokens, key=lambda t: abs(t.start - evt.start_sec))
-
-            # İkili veya 2 kelimeli ifadede 1. kelime konuşulmuş ama 2. kelime uydurulmuşsa
-            # (Örn: Konuşmacı 'sebepten esere' dedi ama etikette 'SEBEPTEN SONUCA' yazıyor!)
-            if len(label_words) == 2 and 0 not in unspoken_indices and 1 in unspoken_indices:
-                if anchor_tok.idx + 1 < len(word_stream):
-                    nxt_tok = word_stream[anchor_tok.idx + 1]
-                    lw2_norm = cls.normalize_root(label_words[1])
-                    nxt_norm = cls.normalize_root(nxt_tok.clean)
-                    # Yalnızca gerçekten farklı bir kelime uydurulmuşsa (fonetik benzerlik < 0.45)
-                    # ve sonraki kelime anlamlı bir isim/yönelme eki taşıyorsa onar
-                    if (
-                        len(nxt_norm) >= 3
-                        and difflib.SequenceMatcher(None, lw2_norm, nxt_norm).ratio() < 0.45
-                        and nxt_norm not in {"bir", "iki", "üç", "ile", "için", "gibi", "olan", "arar", "eder", "olur"}
-                    ):
-                        repaired = f"{label_words[0]} {to_turkish_upper(nxt_tok.clean)}"
-                        logger.warning(
-                            f"[VerbatimValidator] Transkript dışı kelime onarıldı: "
-                            f"'{evt.text_primary}' -> '{repaired}'"
-                        )
-                        evt.text_primary = repaired
+            # Geniş pencerede (±18s) de kontrol et; kavramsal üst başlık eklerini ('SORGUSU', 'ETKİSİ', 'KURAMI', 'MİMARİSİ' vb.) koru,
+            # ancak konuşmacının ağzından hiç çıkmamış özel isim/uydurma terimleri ('ALAN TURİNG' -> 'ALAN İNSANLAŞACAK',
+            # 'TRİSTAN HARRİS' -> 'TRİSTAN MAHKUMA', 'SEÇİM KÖRLÜĞÜ DENEYİ', 'ÖZGÜR VETO HAKKI') ASLA rastgele kelime yapıştırarak bozma — doğrudan ele!
+            protected_heads = {
+                "etki", "sozlesme", "kriter", "ilke", "yasa", "kuram", "model",
+                "deney", "arguman", "problem", "cikmaz", "sorun", "denge", "sorgu",
+                "metafor", "ekol", "ozerklik", "hurriyet", "ozgurluk", "adalet",
+                "sorumluluk", "yonelim", "belirsizlik", "istismar", "nizam", "boyut",
+                "illuzyon", "yaris", "bilinc", "kapasite", "mimari", "mekanizma",
+                "algisi", "algi", "dongu", "sayac", "terazi", "hamle",
+                "adim", "asama", "bolum", "kural", "madde", "nokta", "denetim",
+            }
+            content_words = [
+                w for w in label_words
+                if to_turkish_upper(w.strip(",.;:!?()")) not in cls.ALLOWED_SYNTHETIC_TOKENS
+                and not (w.strip().endswith(".") and w.strip(".").isdigit())
+            ]
+            broad_matched = [
+                w for w in content_words
+                if cls.word_matches_spoken_tokens(w, broad_norms)
+            ]
+            unmatched_content = [
+                w for w in content_words
+                if not cls.word_matches_spoken_tokens(w, broad_norms)
+            ]
+            all_unmatched_are_abstract_heads = bool(
+                broad_matched
+                and unmatched_content
+                and all(
+                    any(cls.normalize_root(uw).startswith(ph) for ph in protected_heads)
+                    or cls.normalize_root(uw) in HolisticAnalyzer._CONCEPTUAL_NOUN_HEADS
+                    for uw in unmatched_content
+                )
+            )
+            if not broad_matched or (
+                evt.action_type in ("KEY_TERM_CALLOUT", "DEFINITION_CALLOUT", "SINGLE_TERM")
+                and len(content_words) >= 2
+                and len(broad_matched) < len(content_words)
+                and not all_unmatched_are_abstract_heads
+            ):
+                logger.warning(
+                    f"[VerbatimValidator] Sahne metninde geçmeyen uydurma/hatalı başlık elendi: '{evt.text_primary}' (@{evt.start_sec:.2f}s)"
+                )
                 continue
 
-        return events
+            kept_events.append(evt)
+
+        return kept_events
 
 
 # ----------------------------------------------------------------------------
@@ -1615,7 +1674,7 @@ class HolisticAnalyzer:
             # Dinamik Unvanlı Kişi Yakalayıcı (Örn. "Prof. Dr. Ahmet Arslan", "Hz. Ali", "İmam Ali")
             if not matched_person:
                 dyn_match = re.search(
-                    r"\b((?:Prof\.?\s*(?:Dr\.?\s*)?|Doç\.?\s*Dr\.?\s*|İmam(?:-ı)?\s+|Hz\.?\s*|Hazreti\s+)[A-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîû]+(?:\s+[A-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîû]+){0,2})",
+                    r"\b((?:Prof\.?\s*(?:Dr\.?\s*)?|Doç\.?\s*Dr\.?\s*|İmam(?:-ı)?\s+|Hz\.?\s*|Hazreti\s+)(?!Dr\.?\b)[A-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîû]+(?:\s+[A-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîû]+){0,2})",
                     window_2,
                 )
                 if dyn_match and dyn_match.start() < len(text_cur) + 6:
@@ -1623,39 +1682,43 @@ class HolisticAnalyzer:
                     disp_person = to_turkish_upper(raw_person)
                     if len(disp_person) >= 6 and s_start - seen_persons.get(disp_person, -999.0) >= 240.0:
                         clean_wiki = re.sub(r"^(Prof\.?\s*(?:Dr\.?\s*)?|Doç\.?\s*Dr\.?\s*|Hz\.?\s*|Hazreti\s+)", "", raw_person, flags=re.I).strip()
-                        start_tok = self._find_word_in_range(word_stream, i, min(n_segs - 1, i + 1), clean_wiki.split()[0])
-                        ev_start = round(start_tok.start if start_tok else s_start, 2)
-                        ev_end = round(min(video_duration - 0.2, ev_start + 3.6), 2)
-                        if is_range_busy(ev_start, ev_end):
-                            for prev_trig in reversed(triggers):
-                                if prev_trig.action_type == "PERSON_INTRODUCTION" and prev_trig.start_sec < ev_start:
-                                    if ev_start - prev_trig.start_sec >= 1.35:
-                                        prev_trig.end_sec = round(ev_start - 0.10, 2)
-                                        for o_idx, (o_st, o_en) in enumerate(occupied_ranges):
-                                            if abs(o_st - prev_trig.start_sec) < 0.12:
-                                                occupied_ranges[o_idx] = (o_st, prev_trig.end_sec)
-                                                break
-                                    break
-                        if not is_range_busy(ev_start, ev_end):
-                            seen_persons[disp_person] = s_start
-                            triggers.append(
-                                PlannedEditorialEvent(
-                                    event_id=f"trig_person_{len(triggers) + 1:02d}",
-                                    chapter_id=0,
-                                    action_type="PERSON_INTRODUCTION",
-                                    start_sec=ev_start,
-                                    end_sec=ev_end,
-                                    text_primary=disp_person,
-                                    text_secondary="Kişi / Düşünür",
-                                    primary_web_query_tr=clean_wiki,
-                                    secondary_stock_query_en=clean_wiki,
-                                    fallback_minimal_query_en=clean_wiki,
-                                    person_wiki_tr=clean_wiki,
-                                    person_wiki_en=clean_wiki,
-                                    semantic_priority=True,
+                        clean_wiki_parts = clean_wiki.split()
+                        if not clean_wiki_parts or len(clean_wiki) < 3:
+                            clean_wiki_parts = []
+                        if clean_wiki_parts:
+                            start_tok = self._find_word_in_range(word_stream, i, min(n_segs - 1, i + 1), clean_wiki_parts[0])
+                            ev_start = round(start_tok.start if start_tok else s_start, 2)
+                            ev_end = round(min(video_duration - 0.2, ev_start + 3.6), 2)
+                            if is_range_busy(ev_start, ev_end):
+                                for prev_trig in reversed(triggers):
+                                    if prev_trig.action_type == "PERSON_INTRODUCTION" and prev_trig.start_sec < ev_start:
+                                        if ev_start - prev_trig.start_sec >= 1.35:
+                                            prev_trig.end_sec = round(ev_start - 0.10, 2)
+                                            for o_idx, (o_st, o_en) in enumerate(occupied_ranges):
+                                                if abs(o_st - prev_trig.start_sec) < 0.12:
+                                                    occupied_ranges[o_idx] = (o_st, prev_trig.end_sec)
+                                                    break
+                                        break
+                            if not is_range_busy(ev_start, ev_end):
+                                seen_persons[disp_person] = s_start
+                                triggers.append(
+                                    PlannedEditorialEvent(
+                                        event_id=f"trig_person_{len(triggers) + 1:02d}",
+                                        chapter_id=0,
+                                        action_type="PERSON_INTRODUCTION",
+                                        start_sec=ev_start,
+                                        end_sec=ev_end,
+                                        text_primary=disp_person,
+                                        text_secondary="Kişi / Düşünür",
+                                        primary_web_query_tr=clean_wiki,
+                                        secondary_stock_query_en=clean_wiki,
+                                        fallback_minimal_query_en=clean_wiki,
+                                        person_wiki_tr=clean_wiki,
+                                        person_wiki_en=clean_wiki,
+                                        semantic_priority=True,
+                                    )
                                 )
-                            )
-                            occupied_ranges.append((ev_start, ev_end))
+                                occupied_ranges.append((ev_start, ev_end))
 
             # 2. Somut Eser / Kitap / Kanunname Tanıtımı (WORK_INTRODUCTION)
             matched_work = False
@@ -2964,6 +3027,7 @@ class HolisticAnalyzer:
 
         # Semantik sınırları koru, ancak 125 saniyeden daha uzun boş kalan devasa aralıklar varsa
         # SADECE gerçek cümle sonlarında ve konu/özne dönüşümlerinde ara sınır ekle (PROB-6.2, PROB-6.3)
+        self._last_semantic_boundary_set = {round(t, 2) for t in semantic_list}
         full_bounds = sorted(set([0.0] + semantic_list + [round(video_duration, 2)]))
         max_allowed_chapter_span = 125.0
         refined_bounds: List[float] = [0.0]
@@ -3053,6 +3117,8 @@ class HolisticAnalyzer:
 
         events.sort(key=lambda e: (e.start_sec, e.stack_slot if e.stack_slot is not None else -1))
         chapter_title = events[0].text_primary if events else f"BÖLÜM {chapter_id}"
+        sem_set = getattr(self, "_last_semantic_boundary_set", set())
+        has_tr = bool(chapter_id > 1 and any(abs(ch_start - sb) <= 1.5 for sb in sem_set))
         return ChapterPlan(
             chapter_id=chapter_id,
             start_sec=round(ch_start, 2),
@@ -3060,6 +3126,7 @@ class HolisticAnalyzer:
             title_tr=chapter_title,
             key_terms=[e.text_primary for e in events],
             events=events,
+            has_transition_before=has_tr,
         )
 
     _FORBIDDEN_CALLOUT_WORDS: Set[str] = {

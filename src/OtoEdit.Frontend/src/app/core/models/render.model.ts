@@ -14,6 +14,11 @@ export interface RenderStatusDto {
   bitisZamani?: string;
   sureMs?: number;
   hataMesaji?: string;
+  yuzde?: number;
+  asamaMesaji?: string;
+  kalanSaniye?: number;
+  tamamlananAdim?: number;
+  toplamAdim?: number;
 }
 
 export interface RenderRequestDto {

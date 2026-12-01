@@ -84,15 +84,46 @@ export interface ContextMenuState {
           </button>
         </div>
 
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2">
+          <!-- Kurgu Senaryosunu İncele & Revize Et Butonu -->
+          <button
+            type="button"
+            (click)="openScenarioInspectorModal()"
+            class="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500 text-purple-200 hover:text-slate-950 border border-purple-400/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Mevcut Kurgu Senaryosunu (Master Script) sahne sahne incele, madde ekle/sil veya doğal dille revize et">
+            <span>📜</span>
+            <span class="text-[11px]">Senaryo & Revize ({{ masterScriptScenes().length }})</span>
+          </button>
+
+          <!-- Edit Senaryoya Uyuyor mu Kontrol Et Butonu -->
+          <button
+            type="button"
+            (click)="runScenarioComplianceAudit(true)"
+            class="px-2.5 py-1 rounded-lg bg-brand-cyan/20 hover:bg-brand-cyan text-brand-cyan hover:text-slate-950 border border-brand-cyan/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            title="Timeline üzerindeki mevcut editlerin (yazı, liste, görsel) senaryoya uyup uymadığını, boş sahneleri ve çakışmaları kontrol et">
+            <span>🔍</span>
+            <span class="text-[11px]">Edit-Senaryo Kontrol</span>
+          </button>
+
+          <!-- Senaryoyu Tekrar Uygula / Yenile Butonu -->
+          <button
+            type="button"
+            [disabled]="isScenarioBusy() || onDemandAiLoading()"
+            (click)="reapplyScenarioAndRefreshEdit()"
+            class="px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-500/25 to-brand-cyan/25 hover:from-emerald-400 hover:to-brand-cyan text-emerald-300 hover:text-slate-950 border border-emerald-400/50 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+            title="Senaryodaki tüm öğeleri, revizyonları ve eksik sahneleri timeline'a tekrar uygular ve editi yeniler">
+            <span>🔄</span>
+            <span class="text-[11px]">{{ isScenarioBusy() ? 'Uygulanıyor...' : 'Tekrar Uygula / Yenile' }}</span>
+          </button>
+
           <!-- Tek Tıkla Otomatik Kurgula & Zenginleştir Butonu (FAZ D) -->
           <button
             type="button"
             (click)="applyAutoDirectorCompose()"
-            class="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-500/20 to-indigo-500/25 hover:from-amber-500 hover:to-indigo-500 text-amber-300 hover:text-slate-950 border border-amber-400/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+            class="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500/20 to-indigo-500/25 hover:from-amber-500 hover:to-indigo-500 text-amber-300 hover:text-slate-950 border border-amber-400/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
             title="Videoya otomatik Hook Başlığı, Vurgu Yazıları, Hareketli Stickerlar, Sahne Geçişleri ve SFX ekler">
             <span>✨</span>
-            <span class="text-[11px]">Otomatik Kurgula & Zenginleştir</span>
+            <span class="text-[11px] hidden 2xl:inline">Oto-Zenginleştir</span>
           </button>
 
           <!-- Kısayol İpuçları Butonu -->
@@ -118,6 +149,13 @@ export interface ContextMenuState {
               <div class="flex justify-between"><span class="text-slate-400">Geri / İleri:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Ctrl+Z / Ctrl+Y</kbd></div>
               <div class="flex justify-between"><span class="text-slate-400">Timeline Yakınlaş:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Ctrl + Tekerlek</kbd></div>
               <div class="flex justify-between"><span class="text-slate-400">Yatay Kaydır:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Shift + Tekerlek</kbd></div>
+              <div class="border-t border-slate-800/80 pt-1 mt-1 space-y-1">
+                <div class="text-[9px] text-emerald-400 font-bold uppercase">⚡ Hızlı Önizleme (Render'a Yansımaz)</div>
+                <div class="flex justify-between"><span class="text-emerald-300 font-semibold">İleri Hızlandır (1x→4x):</span> <kbd class="px-1 bg-dark-800 border border-emerald-400/50 text-emerald-300 rounded font-mono font-bold">L</kbd></div>
+                <div class="flex justify-between"><span class="text-slate-300">Durdur & 1x Sıfırla:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">K</kbd></div>
+                <div class="flex justify-between"><span class="text-amber-300 font-semibold">3sn Geri Al & 1x İzle:</span> <kbd class="px-1 bg-dark-800 border border-amber-400/50 text-amber-300 rounded font-mono font-bold">J</kbd></div>
+                <div class="flex justify-between"><span class="text-slate-400">Hız Azalt / Artır:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">[ / ]</kbd></div>
+              </div>
               <div class="flex justify-between"><span class="text-slate-400">Bağlam Menüsü:</span> <span class="text-brand-yellow font-medium">Sağ Tık</span></div>
             </div>
           </div>
@@ -417,8 +455,8 @@ export interface ContextMenuState {
           <!-- Sekme 1.5 (FAZ 3): CapCut Stüdyo Ses Efektleri (100+ Yerleşik + Canlı Freesound/Openverse & Wikimedia CC0 Arama) -->
           <div *ngIf="activeTab() === 'sfx'" class="flex-1 flex flex-col h-full overflow-hidden">
             <div class="flex-1 p-3 overflow-y-auto space-y-3">
-              <!-- Stüdyo Ses Mastering (-14 LUFS & Smart Punch-In) -->
-              <div class="p-2.5 rounded-xl bg-gradient-to-br from-emerald-950/50 to-dark-900 border border-emerald-500/30 space-y-2">
+              <!-- Stüdyo Ses Mastering (-14 LUFS & Genel SFX Ses Kontrolü) -->
+              <div class="p-2.5 rounded-xl bg-gradient-to-br from-emerald-950/50 to-dark-900 border border-emerald-500/30 space-y-2.5">
                 <div class="flex items-center justify-between">
                   <span class="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">🎧 Stüdyo Ses & Kurgu Master</span>
                   <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">Freesound CC0 + Synth</span>
@@ -429,6 +467,47 @@ export interface ContextMenuState {
                     <span class="text-[9px] text-slate-400">YouTube / Reels yayın standardı</span>
                   </div>
                   <input type="checkbox" [checked]="normalizeAudio()" (change)="toggleNormalizeAudio($any($event.target).checked)" class="rounded accent-emerald-400 cursor-pointer w-4 h-4" />
+                </div>
+
+                <!-- Genel Ses Efektleri (Master SFX) Seviyesi -->
+                <div class="pt-2 border-t border-emerald-500/20 space-y-1.5">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="font-semibold text-amber-300 flex items-center gap-1">
+                      <span>{{ sfxMuted() || sfxMasterVolume() <= 0.001 ? '🔇' : '🔊' }}</span>
+                      <span>Genel SFX Ses Seviyesi</span>
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        (click)="toggleSfxMute($event)"
+                        [ngClass]="sfxMuted() ? 'bg-rose-500/30 text-rose-300 border-rose-500/50' : 'bg-dark-800 text-slate-300 border-slate-700 hover:text-white'"
+                        class="px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer transition-colors">
+                        {{ sfxMuted() ? 'Sessizde' : 'Sessize Al' }}
+                      </button>
+                      <span class="font-mono text-amber-400 font-bold text-[10px] min-w-[34px] text-right">
+                        %{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }}
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="200"
+                    step="5"
+                    [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
+                    (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
+                    (change)="persistSfxMasterSettings()"
+                    class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-400" />
+                  <div class="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      *ngFor="let p of [0, 35, 70, 100, 150]"
+                      (click)="onSfxMasterVolumePercentInput(p); persistSfxMasterSettings()"
+                      [ngClass]="!sfxMuted() && Math.round(sfxMasterVolume() * 100) === p ? 'bg-amber-500/30 text-amber-200 border-amber-400/60' : 'bg-dark-800/80 text-slate-400 border-slate-700/70 hover:text-white'"
+                      class="flex-1 py-0.5 rounded border text-[9px] font-mono cursor-pointer transition-colors">
+                      %{{ p }}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -566,6 +645,35 @@ export interface ContextMenuState {
                   <span>✨</span>
                   <span>Videoyu Otomatik Kurgula (Yazı + Sticker + Geçiş + SFX)</span>
                 </button>
+
+                <!-- Senaryo Kontrol, Uyum Denetimi & Yeniden Uygulama Hızlı Butonları -->
+                <div class="grid grid-cols-3 gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    (click)="openScenarioInspectorModal()"
+                    class="py-1.5 px-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/30 border border-purple-400/40 text-[9px] font-bold text-purple-200 cursor-pointer flex items-center justify-center gap-1"
+                    title="Kurgu senaryosunu aç, kontrol et ve revize et">
+                    <span>📜</span>
+                    <span>Senaryo & Revize</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="runScenarioComplianceAudit(true)"
+                    class="py-1.5 px-1.5 rounded-lg bg-brand-cyan/15 hover:bg-brand-cyan/30 border border-brand-cyan/40 text-[9px] font-bold text-brand-cyan cursor-pointer flex items-center justify-center gap-1"
+                    title="Edit senaryoya uyuyor mu kontrol et">
+                    <span>🔍</span>
+                    <span>Uyum Kontrol</span>
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="isScenarioBusy()"
+                    (click)="reapplyScenarioAndRefreshEdit()"
+                    class="py-1.5 px-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/40 text-[9px] font-bold text-emerald-300 cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
+                    title="Senaryodaki kurguyu ve revizyonları timeline'a tekrar uygula">
+                    <span>🔄</span>
+                    <span>Tekrar Uygula</span>
+                  </button>
+                </div>
 
                 <!-- On-Demand AI (İhtiyaç Anında AI İşlemleri - Direkt Editöre Geçilen Videolar İçin) -->
                 <div class="pt-1 border-t border-slate-800/80 space-y-1">
@@ -853,18 +961,42 @@ export interface ContextMenuState {
               [style.maxWidth]="'calc(460px * (' + videoAspectRatio() + '))'">
               
               <video 
-                #videoPlayer
+                #videoPlayerA
                 [src]="videoUrl()"
-                (timeupdate)="onTimeUpdate()"
-                (seeked)="onVideoSeeked()"
-                (loadedmetadata)="onMetadataLoaded()"
-                (play)="onVideoPlay()"
-                (pause)="onVideoPause()"
+                preload="auto"
+                playsinline
+                (timeupdate)="onSlotTimeUpdate('A')"
+                (seeked)="onSlotVideoSeeked('A')"
+                (loadedmetadata)="onSlotMetadataLoaded('A')"
+                (play)="onSlotVideoPlay('A')"
+                (pause)="onSlotVideoPause('A')"
                 [style.filter]="videoPreviewCombinedFilter()"
                 [style.clipPath]="videoPreviewClipPath()"
                 [style.transform]="videoPreviewTransform()"
-                [style.opacity]="videoPreviewOpacity()"
-                class="w-full h-full object-contain rounded pointer-events-auto transition-none">
+                [style.opacity]="activeVideoSlot() === 'A' ? videoPreviewOpacity() : 0"
+                [style.zIndex]="activeVideoSlot() === 'A' ? 10 : 1"
+                [ngClass]="activeVideoSlot() === 'A' ? 'pointer-events-auto relative' : 'pointer-events-none absolute inset-0'"
+                class="w-full h-full object-contain rounded transition-none">
+              </video>
+
+              <video 
+                #videoPlayerB
+                [src]="videoUrl()"
+                preload="auto"
+                playsinline
+                muted
+                (timeupdate)="onSlotTimeUpdate('B')"
+                (seeked)="onSlotVideoSeeked('B')"
+                (loadedmetadata)="onSlotMetadataLoaded('B')"
+                (play)="onSlotVideoPlay('B')"
+                (pause)="onSlotVideoPause('B')"
+                [style.filter]="videoPreviewCombinedFilter()"
+                [style.clipPath]="videoPreviewClipPath()"
+                [style.transform]="videoPreviewTransform()"
+                [style.opacity]="activeVideoSlot() === 'B' ? videoPreviewOpacity() : 0"
+                [style.zIndex]="activeVideoSlot() === 'B' ? 10 : 1"
+                [ngClass]="activeVideoSlot() === 'B' ? 'pointer-events-auto relative' : 'pointer-events-none absolute inset-0'"
+                class="w-full h-full object-contain rounded transition-none">
               </video>
 
               <!-- V1'e Eklenen Harici Video Klibi Canlı Oynatıcısı (External V1 Clip Monitor) -->
@@ -1050,27 +1182,27 @@ export interface ContextMenuState {
                 class="absolute left-1/2 -translate-x-1/2 z-25 max-w-[85%] text-center cursor-pointer select-none transition-all group"
                 [style.bottom.%]="100 - subtitlePositionY()"
                 [style.backgroundColor]="subtitlePreset() === 'opaque_banner' ? subtitleBgColor() : (subtitlePreset() === 'neon_glow' ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.65)')"
-                [style.padding.px]="subtitlePreset() === 'opaque_banner' ? subtitleBgPadding() : 8"
-                [style.borderRadius.px]="subtitleBorderRadius()"
-                [style.letterSpacing.px]="subtitleLetterSpacing()"
+                [style.padding.px]="(subtitlePreset() === 'opaque_banner' ? subtitleBgPadding() : 10) * subtitleScaleFactor()"
+                [style.borderRadius.px]="subtitleBorderRadius() * subtitleScaleFactor()"
+                [style.letterSpacing.px]="subtitleLetterSpacing() * subtitleScaleFactor()"
                 [style.textTransform]="subtitleAllCaps() ? 'uppercase' : 'none'"
                 [style.backdropFilter]="subtitlePreset() === 'opaque_banner' ? 'none' : 'blur(8px)'"
                 [style.border]="subtitlePreset() === 'opaque_banner' ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(255,255,255,0.08)'"
                 [style.boxShadow]="subtitlePreset() === 'neon_glow' ? '0 0 25px ' + subtitleHighlightColor() + '40' : '0 10px 25px rgba(0,0,0,0.5)'"
                 title="Altyazıyı Düzenlemek İçin Tıklayın">
                 <div 
-                  class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5" 
+                  class="flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 leading-snug" 
                   [style.fontFamily]="subtitleFont()" 
-                  [style.fontSize.px]="subtitleFontSize()"
+                  [style.fontSize.px]="subtitleFontSize() * subtitleScaleFactor()"
                   [style.color]="subtitleColor()">
                   <ng-container *ngIf="seg.words && seg.words.length > 0; else plainText">
                     <span 
                       *ngFor="let w of seg.words"
-                      class="transition-all duration-100 inline-block px-1 rounded"
+                      class="transition-all duration-100 inline-block px-0.5 rounded"
                       [style.color]="isWordActive(w) ? subtitleHighlightColor() : subtitleColor()"
                       [style.textShadow]="subtitlePreset() === 'neon_glow' && isWordActive(w) ? '0 0 10px ' + subtitleHighlightColor() + ', 0 0 20px ' + subtitleStrokeColor() : (subtitlePreset() === 'cinematic_shadow' ? '0 2px 8px rgba(0,0,0,0.9)' : '0 2px 4px rgba(0,0,0,0.8)')"
-                      [style.webkitTextStroke]="(subtitleStrokeWidth() > 0 ? (subtitleStrokeWidth() * 0.4) + 'px ' + subtitleStrokeColor() : 'none')"
-                      [ngClass]="isWordActive(w) ? 'font-black scale-110 shadow-glow-sm' : 'font-semibold opacity-90'">
+                      [style.webkitTextStroke]="(subtitleStrokeWidth() > 0 ? (subtitleStrokeWidth() * subtitleScaleFactor() * 0.55).toFixed(2) + 'px ' + subtitleStrokeColor() : 'none')"
+                      [ngClass]="isWordActive(w) ? 'font-black scale-105 shadow-glow-sm' : 'font-semibold opacity-95'">
                       {{ subtitleAllCaps() ? w.word.toUpperCase() : w.word }}
                     </span>
                   </ng-container>
@@ -1078,11 +1210,21 @@ export interface ContextMenuState {
                     <span 
                       class="font-bold drop-shadow" 
                       [style.color]="subtitleColor()"
-                      [style.webkitTextStroke]="(subtitleStrokeWidth() > 0 ? (subtitleStrokeWidth() * 0.4) + 'px ' + subtitleStrokeColor() : 'none')">
+                      [style.webkitTextStroke]="(subtitleStrokeWidth() > 0 ? (subtitleStrokeWidth() * subtitleScaleFactor() * 0.55).toFixed(2) + 'px ' + subtitleStrokeColor() : 'none')">
                       {{ subtitleAllCaps() ? seg.text.toUpperCase() : seg.text }}
                     </span>
                   </ng-template>
                 </div>
+              </div>
+
+              <!-- Sağ Üst Önizleme Hızı Rozeti (Yalnızca 1x dışındayken görünür — Render'a yansımadığını net gösterir) -->
+              <div
+                *ngIf="playbackSpeed() !== 1.0"
+                (click)="setPlaybackSpeed(1.0, true); $event.stopPropagation()"
+                class="absolute top-3 right-3 z-30 px-2.5 py-1 rounded-full bg-dark-950/85 backdrop-blur-md border border-emerald-400/50 text-emerald-300 text-[11px] font-mono font-bold flex items-center gap-1.5 shadow-lg cursor-pointer hover:bg-emerald-500/20 transition-all"
+                title="Sadece editör önizleme hızıdır, kurguya veya MP4 çıktısına yansımaz. 1x normal hıza dönmek için tıklayın.">
+                <span>⚡ {{ playbackSpeed() }}x Önizleme</span>
+                <span class="text-[9px] font-sans font-semibold text-slate-300 bg-dark-800/90 px-1.5 py-0.5 rounded-full border border-slate-700">Render: 1x • Sıfırla ✕</span>
               </div>
             </div>
           </div>
@@ -1125,18 +1267,67 @@ export interface ContextMenuState {
               </button>
             </div>
 
-            <!-- Sağ: Hız, Renk, Altyazı ve Tam Ekran -->
+            <!-- Sağ: Önizleme Hızı (Render'a Yansımaz), Renk, Altyazı ve Tam Ekran -->
             <div class="flex items-center gap-2">
-              <!-- Hız Kontrolü (0.5x, 0.75x, 1x, 1.25x, 1.5x, 2x) -->
-              <button 
-                type="button"
-                (click)="cyclePlaybackSpeed()" 
-                [ngClass]="playbackSpeed() !== 1.0 ? 'text-brand-cyan bg-brand-cyan/20 border-brand-cyan/40 font-bold' : 'text-slate-400 border-slate-700 bg-dark-800'"
-                class="px-2 py-1 rounded border hover:border-slate-500 transition-colors flex items-center gap-1 text-[11px] font-mono cursor-pointer"
-                title="Oynatma Hızını Değiştir (0.5x - 2.0x)">
-                <span>⚡</span>
-                <span>{{ playbackSpeed() }}x</span>
-              </button>
+              <!-- Önizleme Hızı Kontrolü (0.75x .. 4x — Yalnızca Editör Önizleme) -->
+              <div class="relative flex items-center">
+                <div
+                  class="flex items-center rounded-lg border overflow-hidden transition-colors"
+                  [ngClass]="playbackSpeed() !== 1.0 ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300' : 'border-slate-700 bg-dark-800 text-slate-300'">
+                  <button
+                    type="button"
+                    (click)="stepPlaybackSpeed(-1); $event.stopPropagation()"
+                    class="px-1.5 py-1 hover:bg-slate-700/60 text-[11px] font-mono font-bold cursor-pointer"
+                    title="Önizleme Hızını Azalt ( [ )">
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    (click)="showSpeedMenu.set(!showSpeedMenu()); $event.stopPropagation()"
+                    class="px-2 py-1 hover:bg-slate-700/50 flex items-center gap-1 text-[11px] font-mono font-bold cursor-pointer border-x border-slate-700/60"
+                    title="Sadece Editör Önizleme Hızı (Edit'e veya Render'a eklenmez) • Hızlı geçiş: L / K / J">
+                    <span>⚡</span>
+                    <span>{{ playbackSpeed() }}x</span>
+                    <span *ngIf="playbackSpeed() !== 1.0" class="text-[9px] font-sans font-semibold text-emerald-300 hidden sm:inline">Önizleme</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="stepPlaybackSpeed(1); $event.stopPropagation()"
+                    class="px-1.5 py-1 hover:bg-slate-700/60 text-[11px] font-mono font-bold cursor-pointer"
+                    title="Önizleme Hızını Artır ( ] veya L )">
+                    +
+                  </button>
+                </div>
+
+                <!-- Hız Seçim Menüsü (Popover) -->
+                <div
+                  *ngIf="showSpeedMenu()"
+                  (click)="$event.stopPropagation()"
+                  class="absolute bottom-full right-0 mb-2 w-64 p-3 rounded-xl bg-dark-900/98 backdrop-blur-xl border border-slate-700 shadow-2xl z-50 space-y-2.5">
+                  <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                    <span class="text-[11px] font-bold text-white flex items-center gap-1">⚡ Önizleme Hızı</span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">Render'a Yansımaz</span>
+                  </div>
+                  <p class="text-[10px] text-slate-400 leading-snug">
+                    Videoyu kurgularken vakit kazanmanız için <strong class="text-slate-200">yalnızca sizin izleme hızınızı</strong> artırır. Timeline ve MP4 çıktısı orijinal (<strong class="text-emerald-300">1x</strong>) kalır.
+                  </p>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <button
+                      *ngFor="let spd of previewSpeedOptions"
+                      type="button"
+                      (click)="setPlaybackSpeed(spd, true); showSpeedMenu.set(false)"
+                      [ngClass]="playbackSpeed() === spd ? 'bg-emerald-400 text-slate-950 font-extrabold border-emerald-300 shadow' : 'bg-dark-950 text-slate-300 border-slate-700 hover:border-emerald-400/50 hover:text-white'"
+                      class="py-1.5 rounded-lg text-[11px] font-mono border transition-all cursor-pointer">
+                      {{ spd }}x
+                    </button>
+                  </div>
+                  <div class="pt-1 border-t border-slate-800 text-[9px] text-slate-400 flex items-center justify-between font-mono">
+                    <span>Kısayol: <strong class="text-emerald-300">L</strong> Hızlandır</span>
+                    <span><strong class="text-amber-300">J</strong> -3sn & 1x</span>
+                    <span><strong class="text-slate-200">K</strong> Durdur</span>
+                  </div>
+                </div>
+              </div>
 
               <!-- Renk Ayarları (Color Grading) -->
               <button 
@@ -1200,7 +1391,7 @@ export interface ContextMenuState {
                 </div>
                 <div class="space-y-0.5">
                   <label class="text-[9px] text-slate-400 uppercase font-semibold">Süre (sn)</label>
-                  <input type="number" step="0.1" [(ngModel)]="inspectorData.duration" (ngModelChange)="onInspectorChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-xs text-white focus:border-brand-cyan font-mono" />
+                  <input type="number" step="0.1" min="0.2" [(ngModel)]="inspectorData.seqDuration" (ngModelChange)="onInspectorSeqDurationChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-xs text-white focus:border-brand-cyan font-mono" />
                 </div>
               </div>
             </div>
@@ -2027,9 +2218,9 @@ export interface ContextMenuState {
                   </select>
                   <input 
                     type="range" 
-                    min="24" 
+                    min="14" 
                     max="72" 
-                    step="2" 
+                    step="1" 
                     [ngModel]="subtitleFontSize()" 
                     (ngModelChange)="subtitleFontSize.set($event); persistSubtitleStyle()"
                     class="accent-brand-cyan cursor-pointer w-full self-center" />
@@ -2154,17 +2345,17 @@ export interface ContextMenuState {
               </div>
             </div>
 
-            <!-- Klip Oynatma Hızı & Sahne Geçişi (CapCut Speed & Transitions) -->
+            <!-- Önizleme Oynatma Hızı & Sahne Geçişi (Yalnızca Editör Önizleme — Render'a Yansımaz) -->
             <div class="p-3 bg-dark-950 rounded-xl border border-slate-800 space-y-2.5">
               <div class="flex items-center justify-between text-[10px]">
-                <span class="text-slate-300 uppercase font-bold">⚡ Oynatma Hızı (Speed)</span>
-                <span class="text-brand-cyan font-mono font-bold">{{ playbackSpeed() }}x</span>
+                <span class="text-slate-300 uppercase font-bold">⚡ Önizleme Hızı (Render'a Yansımaz)</span>
+                <span class="text-emerald-300 font-mono font-bold">{{ playbackSpeed() }}x</span>
               </div>
               <div class="grid grid-cols-6 gap-1">
-                <button *ngFor="let spd of [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]"
+                <button *ngFor="let spd of [1.0, 1.25, 1.5, 2.0, 2.5, 3.0]"
                         type="button"
-                        (click)="setPlaybackSpeed(spd)"
-                        [ngClass]="playbackSpeed() === spd ? 'bg-brand-cyan text-slate-950 font-bold border-brand-cyan' : 'bg-dark-900 text-slate-400 border-slate-700 hover:text-white'"
+                        (click)="setPlaybackSpeed(spd, true)"
+                        [ngClass]="playbackSpeed() === spd ? 'bg-emerald-400 text-slate-950 font-bold border-emerald-300' : 'bg-dark-900 text-slate-400 border-slate-700 hover:text-white'"
                         class="py-1 rounded text-[9px] font-mono border transition-colors cursor-pointer">
                   {{ spd }}x
                 </button>
@@ -2290,25 +2481,81 @@ export interface ContextMenuState {
               </div>
             </div>
 
-            <!-- Ses Seviyesi (Volume) -->
-            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <span class="text-slate-300 font-semibold">Ses Seviyesi (Gain)</span>
-                <span class="font-mono text-amber-400 font-bold">%{{ sfxInspectorData.volumePercent }}</span>
+            <!-- Tekil Ses Seviyesi (Seçili Efekt) + Genel SFX Kanal Seviyesi -->
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 space-y-3">
+              <!-- 1. Tekil Efekt Ses Seviyesi -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-slate-200 font-bold">Bu Efektin Sesi (Tekil)</span>
+                  <div class="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min="0"
+                      max="200"
+                      step="1"
+                      [(ngModel)]="sfxInspectorData.volumePercent"
+                      (ngModelChange)="onSfxInspectorChange()"
+                      (blur)="saveSfxInspector()"
+                      class="w-14 px-1.5 py-0.5 rounded bg-dark-900 border border-slate-700 text-right font-mono text-xs text-amber-400 font-bold focus:border-amber-400 focus:outline-none" />
+                    <span class="text-[10px] font-mono text-slate-400">%</span>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="200"
+                  step="1"
+                  [(ngModel)]="sfxInspectorData.volumePercent"
+                  (ngModelChange)="onSfxInspectorChange()"
+                  (change)="saveSfxInspector(); previewSfxClip(sfx)"
+                  class="w-full accent-amber-400 cursor-pointer" />
+                <div class="flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    *ngFor="let presetPct of [0, 20, 50, 85, 120, 160]"
+                    (click)="setSingleSfxVolumeQuick(presetPct)"
+                    [ngClass]="sfxInspectorData.volumePercent === presetPct ? 'bg-amber-500/30 text-amber-200 border-amber-400/60 font-bold' : 'bg-dark-900 text-slate-400 border-slate-700 hover:text-white'"
+                    class="flex-1 py-0.5 rounded border text-[9px] font-mono cursor-pointer transition-colors">
+                    %{{ presetPct }}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  (click)="applyVolumeToAllSfx(sfxInspectorData.volumePercent)"
+                  class="w-full py-1 rounded-lg bg-dark-900 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-400/50 text-[10px] text-slate-300 hover:text-amber-200 font-semibold transition-colors cursor-pointer"
+                  title="Bu yüzde değerini videodaki tüm ses efektlerine tek tıkla uygular">
+                  ⚡ Bu Seviyeyi (%{{ sfxInspectorData.volumePercent }}) Tüm {{ sfxClips().length }} SFX'e Uygula
+                </button>
               </div>
-              <input
-                type="range"
-                min="0"
-                max="200"
-                step="5"
-                [(ngModel)]="sfxInspectorData.volumePercent"
-                (ngModelChange)="onSfxInspectorChange()"
-                (change)="saveSfxInspector()"
-                class="w-full accent-amber-400 cursor-pointer" />
-              <div class="flex justify-between text-[9px] text-slate-500 font-mono">
-                <span>Sessiz (%0)</span>
-                <span>Standart (%85)</span>
-                <span>Boost (%200)</span>
+
+              <!-- 2. Genel SFX Kanal Seviyesi (Master) -->
+              <div class="pt-2.5 border-t border-slate-700/70 space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-amber-300/90 font-semibold text-[11px]">Genel SFX Kanalı (Tüm Efektler)</span>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      (click)="toggleSfxMute($event)"
+                      [ngClass]="sfxMuted() ? 'bg-rose-500/30 text-rose-300 border-rose-500/50' : 'bg-dark-900 text-slate-300 border-slate-700 hover:text-white'"
+                      class="px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer">
+                      {{ sfxMuted() ? '🔇 Sessizde' : '🔊 Açık' }}
+                    </button>
+                    <span class="font-mono text-amber-400 font-bold text-[11px]">%{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }}</span>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="200"
+                  step="5"
+                  [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
+                  (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
+                  (change)="persistSfxMasterSettings(); previewSfxClip(sfx)"
+                  class="w-full accent-amber-500 cursor-pointer" />
+                <div class="flex justify-between text-[9px] text-slate-400 font-mono">
+                  <span>Net Çıkış: %{{ (getEffectiveSfxVolume(sfx.volume) * 100).toFixed(0) }}</span>
+                  <span>Render & Önizleme Senkron</span>
+                </div>
               </div>
             </div>
 
@@ -2554,8 +2801,18 @@ export interface ContextMenuState {
             </button>
           </div>
 
-          <!-- Sağ: Zoom Slider ve Hızlı Ekleme -->
+          <!-- Sağ: Mıknatıs, Zoom Slider ve Hızlı Ekleme -->
           <div class="flex items-center gap-2">
+            <button
+              type="button"
+              (click)="timelineSnapEnabled.set(!timelineSnapEnabled())"
+              [ngClass]="timelineSnapEnabled() ? 'bg-brand-cyan/20 text-brand-cyan border-brand-cyan/50 shadow-glow-sm' : 'bg-dark-800 text-slate-400 border-slate-700 hover:text-slate-200'"
+              class="px-2 py-0.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer"
+              title="Manyetik Hizalama / Mıknatıs Aç-Kapat (Sürüklerken Alt tuşuna basılı tutarak da geçici kapatabilirsiniz)">
+              <span>🧲</span>
+              <span>{{ timelineSnapEnabled() ? 'Mıknatıs Açık' : 'Serbest' }}</span>
+            </button>
+
             <div class="flex items-center gap-1.5 bg-dark-800 px-2 py-0.5 rounded-lg border border-slate-700">
               <button (click)="zoomOut()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer">🔍-</button>
               <input 
@@ -2564,9 +2821,9 @@ export interface ContextMenuState {
                 max="50" 
                 step="0.5" 
                 [ngModel]="timelineZoom()" 
-                (ngModelChange)="timelineZoom.set($event)" 
+                (ngModelChange)="setTimelineZoomAnchored($event)" 
                 class="w-20 h-1 accent-brand-cyan cursor-pointer" 
-                title="Ctrl + Tekerlek ile de yakınlaşabilirsiniz" />
+                title="Bulunduğunuz saniyeye odaklanarak yakınlaşır (Ctrl + Tekerlek)" />
               <button (click)="zoomIn()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer">🔍+</button>
               <span class="text-[10px] font-mono text-slate-400 ml-1">{{ timelineZoom().toFixed(1) }}x</span>
             </div>
@@ -2704,22 +2961,38 @@ export interface ContextMenuState {
               </button>
             </div>
 
-            <!-- Ses Efektleri (SFX) Kanalı Başlığı (A2) -->
-            <div class="h-10 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-t border-slate-800 group">
-              <div class="flex items-center gap-1.5">
-                <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  A2
-                </span>
-                <div class="flex flex-col overflow-hidden max-w-[90px]">
-                  <span class="text-[10px] font-bold text-amber-400 truncate">Ses Efektleri</span>
-                  <span class="text-[9px] text-slate-400 font-mono truncate">{{ sfxClips().length }} SFX</span>
+            <!-- Ses Efektleri (SFX) Kanalı Başlığı (A2 - Genel SFX Ses Kontrolü & Sessize Alma) -->
+            <div class="h-10 px-2 flex items-center justify-between gap-1 text-xs bg-dark-900/95 border-t border-slate-800 group">
+              <div class="flex items-center gap-1 min-w-0">
+                <button
+                  type="button"
+                  (click)="toggleSfxMute($event)"
+                  [ngClass]="sfxMuted() || sfxMasterVolume() <= 0.001 ? 'bg-rose-500/25 text-rose-300 border-rose-500/50' : 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35'"
+                  class="w-5 h-5 shrink-0 rounded flex items-center justify-center text-[10px] font-black border cursor-pointer transition-colors"
+                  [title]="sfxMuted() ? 'Ses Efektlerinin Sesini Aç' : 'Tüm Ses Efektlerini Sessize Al'">
+                  {{ sfxMuted() || sfxMasterVolume() <= 0.001 ? '🔇' : '🔊' }}
+                </button>
+                <div class="flex flex-col overflow-hidden min-w-0">
+                  <span class="text-[9px] font-bold text-amber-400 truncate leading-tight">SFX (%{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }})</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="200"
+                    step="5"
+                    [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
+                    (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
+                    (change)="persistSfxMasterSettings()"
+                    (mousedown)="$event.stopPropagation()"
+                    (click)="$event.stopPropagation()"
+                    title="Genel Ses Efektleri Seviyesi (%0 - %200)"
+                    class="w-16 h-1 bg-slate-700 rounded appearance-none cursor-pointer accent-amber-400 mt-0.5" />
                 </div>
               </div>
               <button
                 type="button"
                 (click)="activeTab.set('sfx')"
-                class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer"
-                title="SFX Kütüphanesini Aç">
+                class="px-1 py-0.5 shrink-0 rounded text-[9px] font-semibold bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer"
+                title="SFX Kütüphanesini Aç ({{ sfxClips().length }} SFX)">
                 +🔊
               </button>
             </div>
@@ -3111,10 +3384,11 @@ export interface ContextMenuState {
                     selectedSfxId() === sfx.id
                       ? 'ring-2 ring-white shadow-[0_0_12px_rgba(255,255,255,0.95)] z-30 brightness-115 from-amber-500 to-orange-500 border-white'
                       : 'from-amber-600/85 to-orange-600/85 border-amber-300/70 hover:brightness-110 z-20',
-                    (isDraggingSfx && selectedSfxId() === sfx.id) ? 'opacity-65 ring-2 ring-brand-cyan' : ''
+                    (isDraggingSfx && selectedSfxId() === sfx.id) ? 'opacity-65 ring-2 ring-brand-cyan' : '',
+                    (sfxMuted() || sfxMasterVolume() <= 0.001 || (sfx.volume !== undefined && sfx.volume <= 0.005)) ? 'opacity-40 grayscale' : ''
                   ]"
                   class="sfx-clip absolute top-1 bottom-1 rounded-md bg-gradient-to-r border px-0 box-border flex items-center justify-between text-[10px] font-bold text-white shadow-lg cursor-grab active:cursor-grabbing group transition-all select-none overflow-hidden min-w-[1px]"
-                  [title]="'Ses Efekti: ' + (sfx.name || sfx.title || 'SFX') + ' (' + getVisTimeFromRawTime(sfx.start).toFixed(2) + 'sn, Süre: ' + (sfx.duration || 0.5).toFixed(2) + 'sn) — Düzenlemek için tıkla, taşımak için sürükle'">
+                  [title]="'Ses Efekti: ' + (sfx.name || sfx.title || 'SFX') + ' | Ses: %' + Math.round((sfx.volume ?? 0.85) * 100) + ' (Net: %' + Math.round(getEffectiveSfxVolume(sfx.volume) * 100) + ') | Başlangıç: ' + getVisTimeFromRawTime(sfx.start).toFixed(2) + 'sn — Sesi ayarlamak için tıkla'">
                   <!-- Sol Süre Boyutlandırma Tutamacı (Yalnızca Seçili İken Aktif) -->
                   <div
                     *ngIf="selectedSfxId() === sfx.id"
@@ -3125,9 +3399,11 @@ export interface ContextMenuState {
                   </div>
                   <!-- İçerik (T1..T5 Katman Öğeleri ile Birebir Aynı Responsive Düzen) -->
                   <div class="truncate px-1.5 w-full pointer-events-none font-semibold flex items-center gap-1 drop-shadow-sm overflow-hidden">
-                    <span class="w-3.5 h-3.5 shrink-0 rounded text-[8px] font-black flex items-center justify-center bg-black/30 border border-white/20">🔊</span>
+                    <span class="w-3.5 h-3.5 shrink-0 rounded text-[8px] font-black flex items-center justify-center bg-black/30 border border-white/20">
+                      {{ (sfxMuted() || sfxMasterVolume() <= 0.001 || (sfx.volume !== undefined && sfx.volume <= 0.005)) ? '🔇' : '🔊' }}
+                    </span>
                     <span class="truncate">{{ sfx.name || sfx.title || 'SFX' }}</span>
-                    <span class="text-[9px] font-mono opacity-80 font-normal ml-0.5 shrink-0">({{ (sfx.duration || 0.5).toFixed(2) }}s)</span>
+                    <span class="text-[9px] font-mono opacity-85 font-normal ml-0.5 shrink-0">%{{ Math.round((sfx.volume ?? 0.85) * 100) }}</span>
                   </div>
                   <!-- Sağ Süre Boyutlandırma Tutamacı (Yalnızca Seçili İken Aktif) -->
                   <div
@@ -3489,14 +3765,14 @@ export interface ContextMenuState {
                 <!-- Cinematic Ambient -->
                 <button
                   type="button"
-                  (click)="setBgmPreset('https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3?filename=cinematic-atmosphere-score-11004.mp3', '🎬 Cinematic Ambient')"
-                  [ngClass]="bgmTitle() === '🎬 Cinematic Ambient' ? 'border-violet-500 bg-violet-950/30 ring-1 ring-violet-500' : 'border-slate-800 bg-dark-800/60 hover:border-slate-700 hover:bg-dark-800'"
+                  (click)="setBgmPreset('/assets/bgm/cinematic-documentary.mp3', '🎬 Belgesel Ambient (Sinematik)')"
+                  [ngClass]="bgmTitle() === '🎬 Belgesel Ambient (Sinematik)' ? 'border-violet-500 bg-violet-950/30 ring-1 ring-violet-500' : 'border-slate-800 bg-dark-800/60 hover:border-slate-700 hover:bg-dark-800'"
                   class="p-3 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer group">
                   <div class="flex items-center justify-between">
-                    <span class="text-sm font-bold text-violet-300 group-hover:text-violet-200">🎬 Cinematic Drama</span>
-                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">Duygusal</span>
+                    <span class="text-sm font-bold text-violet-300 group-hover:text-violet-200">🎬 Belgesel Ambient</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">Felsefe & Belgesel</span>
                   </div>
-                  <p class="text-[11px] text-slate-400 line-clamp-1">Derin yaylılar ve piyano ile etkileyici hikaye anlatımı</p>
+                  <p class="text-[11px] text-slate-400 line-clamp-1">Konuşma altını kapatmayan derin sinematik yaylı & piyano atmosferi</p>
                 </button>
 
                 <!-- Modern Synthwave -->
@@ -3996,6 +4272,292 @@ export interface ContextMenuState {
         </div>
       </div>
 
+      <!-- KURGU SENARYOSU, EDİT-SENARYO UYUM KONTROLÜ & REVİZYON MODALI -->
+      <div
+        *ngIf="showScenarioModal()"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150"
+        (click)="showScenarioModal.set(false)">
+        <div
+          class="bg-dark-900 border border-purple-500/40 rounded-2xl w-full max-w-5xl max-h-[90vh] shadow-2xl overflow-hidden flex flex-col"
+          (click)="$event.stopPropagation()">
+
+          <!-- Modal Üst Başlık Barı -->
+          <div class="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-dark-950/90">
+            <div class="flex items-center gap-3">
+              <span class="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-300 flex items-center justify-center text-lg border border-purple-500/40">
+                📜
+              </span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-extrabold text-white">Kurgu Senaryosu, Edit-Uyum Kontrolü & Revizyon Stüdyosu</h3>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                    {{ masterScriptScenes().length }} Sahne
+                  </span>
+                  <span *ngIf="masterScriptData()?.theme_display_name" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300">
+                    Tema: {{ masterScriptData()?.theme_display_name }}
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                  Senaryoyu inceleyin, editin senaryoya uyup uymadığını denetleyin, revize yazıp "Tekrar Uygula" ile editi anında güncelleyin.
+                </p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="runScenarioComplianceAudit(false)"
+                class="px-3 py-1.5 rounded-xl bg-brand-cyan/20 hover:bg-brand-cyan text-brand-cyan hover:text-slate-950 border border-brand-cyan/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer">
+                <span>🔍</span>
+                <span>Edit Senaryoya Uyuyor mu Kontrol Et</span>
+              </button>
+              <button
+                type="button"
+                [disabled]="isScenarioBusy()"
+                (click)="reapplyScenarioAndRefreshEdit()"
+                class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 transition-all shadow-lg cursor-pointer">
+                <span>🔄</span>
+                <span>{{ isScenarioBusy() ? 'Uygulanıyor...' : 'Senaryoyu Tekrar Uygula & Editi Yenile' }}</span>
+              </button>
+              <button
+                type="button"
+                (click)="showScenarioModal.set(false)"
+                class="w-8 h-8 rounded-xl bg-dark-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-sm transition-colors cursor-pointer">
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Bilgi / İşlem Sonucu Bildirim Barı -->
+          <div *ngIf="scenarioBannerMessage()" class="px-6 py-2.5 bg-emerald-950/60 border-b border-emerald-500/40 flex items-center justify-between text-xs text-emerald-200">
+            <div class="flex items-center gap-2">
+              <span>✅</span>
+              <span class="font-semibold">{{ scenarioBannerMessage() }}</span>
+            </div>
+            <button type="button" (click)="scenarioBannerMessage.set('')" class="text-emerald-400 hover:text-white text-[11px] cursor-pointer">Gizle</button>
+          </div>
+
+          <!-- Modal Gövdesi -->
+          <div class="p-6 space-y-5 overflow-y-auto flex-1">
+
+            <!-- 1. EDİT - SENARYO UYUM DENETİM RAPORU -->
+            <div *ngIf="scenarioAuditReport() as audit" class="p-4 rounded-xl border space-y-3"
+              [ngClass]="audit.isFullyCompliant ? 'bg-emerald-950/25 border-emerald-500/40' : 'bg-amber-950/30 border-amber-500/40'">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-lg">{{ audit.isFullyCompliant ? '✅' : '⚠️' }}</span>
+                  <div>
+                    <h4 class="text-xs font-extrabold uppercase tracking-wider"
+                      [ngClass]="audit.isFullyCompliant ? 'text-emerald-300' : 'text-amber-300'">
+                      Edit - Senaryo Uyum Kontrol Raporu (Uyum Skoru: %{{ audit.complianceScore }})
+                    </h4>
+                    <p class="text-[11px] text-slate-300 mt-0.5">{{ audit.summaryText }}</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-1 rounded-lg bg-dark-950/80 border border-slate-800 text-[11px] font-mono text-slate-200">
+                    Senaryo Öğesi: <strong class="text-brand-cyan">{{ audit.matchedItems }}/{{ audit.totalScenarioItems }}</strong>
+                  </span>
+                  <span class="px-2.5 py-1 rounded-lg bg-dark-950/80 border border-slate-800 text-[11px] font-mono text-slate-200">
+                    Zayıf/Boş Sahne: <strong [ngClass]="audit.sparseScenesCount > 0 ? 'text-amber-400' : 'text-emerald-400'">{{ audit.sparseScenesCount }}</strong>
+                  </span>
+                  <span class="px-2.5 py-1 rounded-lg bg-dark-950/80 border border-slate-800 text-[11px] font-mono text-slate-200">
+                    Yazı Çakışması: <strong [ngClass]="audit.overlapCount > 0 ? 'text-rose-400' : 'text-emerald-400'">{{ audit.overlapCount }}</strong>
+                  </span>
+                  <button
+                    *ngIf="!audit.isFullyCompliant"
+                    type="button"
+                    [disabled]="isScenarioBusy()"
+                    (click)="reapplyScenarioAndRefreshEdit()"
+                    class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] cursor-pointer transition-all shadow">
+                    🔧 Eksikleri Onar & Senaryoyu Tekrar Uygula
+                  </button>
+                </div>
+              </div>
+
+              <!-- Tespit Edilen Sorunlar Listesi -->
+              <div *ngIf="audit.issues.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-1.5 pt-2 border-t border-slate-800/80 max-h-36 overflow-y-auto">
+                <div *ngFor="let iss of audit.issues" class="px-2.5 py-1.5 rounded-lg bg-dark-950/70 border border-slate-800 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+                  <span class="truncate">• {{ iss.message }}</span>
+                  <button *ngIf="iss.timestamp !== undefined" type="button" (click)="seekToScenarioScene(iss.timestamp)" class="text-[10px] font-mono text-brand-cyan hover:underline shrink-0 cursor-pointer">
+                    ⏱ {{ iss.timestamp.toFixed(1) }}s'ye Git
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. DOĞAL DİL SENARYO REVİZYON KUTUSU -->
+            <div class="p-4 rounded-xl bg-dark-950/90 border border-purple-500/30 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-extrabold text-purple-200 flex items-center gap-1.5">
+                  <span>✏️</span>
+                  <span>Senaryoyu Revize Et (Revizeye Göre Senaryo Değişir -> Yeniden Uygula Deyince Edit Değişir)</span>
+                </label>
+                <span class="text-[10px] text-slate-400">Örn: "7. sahneye 'İlahi Emanet' ekle", "8. sahnedeki 'Leviathan' yazısını kaldır", "7. sahneyi zenginleştir"</span>
+              </div>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  [(ngModel)]="scenarioRevisionInput"
+                  (keydown.enter)="submitEditorScenarioRevision(false)"
+                  placeholder="Revizyon komutu yazın (Örn: 7. sahneye 'Hak Mefhumu' başlığı ekle / 2. sahnedeki 'İman' yazısını 'İman Hakikati' yap / boş sahneleri zenginleştir)..."
+                  class="flex-1 px-3.5 py-2 rounded-xl bg-dark-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-400" />
+                <button
+                  type="button"
+                  [disabled]="isScenarioBusy() || !scenarioRevisionInput.trim()"
+                  (click)="submitEditorScenarioRevision(false)"
+                  class="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs transition-all cursor-pointer shrink-0">
+                  {{ isScenarioBusy() ? 'İşleniyor...' : '✏️ Senaryoyu Revize Et' }}
+                </button>
+                <button
+                  type="button"
+                  [disabled]="isScenarioBusy() || !scenarioRevisionInput.trim()"
+                  (click)="submitEditorScenarioRevision(true)"
+                  class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-xs transition-all cursor-pointer shrink-0"
+                  title="Revizyonu senaryoya işler ve anında timeline editine uygular">
+                  ⚡ Revize Et & Hemen Uygula
+                </button>
+              </div>
+              <p *ngIf="masterScriptData()?.last_critic_message" class="text-[11px] text-amber-200/90 pt-0.5">
+                🤖 <strong>Son Senaryo Notu:</strong> {{ masterScriptData()?.last_critic_message }}
+              </p>
+            </div>
+
+            <!-- 3. SAHNE LİSTESİ VE SAHNE BAZLI KONTROL / DÜZENLEME -->
+            <div *ngIf="masterScriptScenes().length === 0" class="p-8 rounded-xl bg-dark-950 border border-slate-800 text-center space-y-3">
+              <p class="text-xs text-slate-400">Bu projede henüz kayıtlı bir Master Script (Kurgu Senaryosu) bulunmuyor.</p>
+              <button
+                type="button"
+                (click)="applyAutoDirectorCompose()"
+                class="px-4 py-2 rounded-xl bg-brand-cyan text-slate-950 font-extrabold text-xs cursor-pointer">
+                ✨ Şimdi Otomatik Kurgu Senaryosu Üret ve Uygula
+              </button>
+            </div>
+
+            <div *ngIf="masterScriptScenes().length > 0" class="space-y-3">
+              <div *ngFor="let sc of masterScriptScenes()" class="p-4 rounded-xl bg-dark-950/80 border border-slate-800 hover:border-slate-700 space-y-2.5 transition-all">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      (click)="seekToScenarioScene(sc.start_sec)"
+                      class="px-2.5 py-0.5 rounded-md bg-brand-cyan/15 hover:bg-brand-cyan text-brand-cyan hover:text-slate-950 text-xs font-extrabold border border-brand-cyan/30 transition-colors cursor-pointer"
+                      title="Videoda bu sahnenin başına git">
+                      ▶ Sahne #{{ sc.scene_id }} ({{ sc.start_sec.toFixed(1) }}s - {{ sc.end_sec.toFixed(1) }}s | TL: {{ formatSecondsToMmSs(getVisTimeFromRawTime(sc.start_sec)) }})
+                    </button>
+                    <span class="text-xs font-bold text-white">{{ sc.title_tr }}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
+                      {{ (sc.end_sec - sc.start_sec).toFixed(0) }}sn
+                    </span>
+                  </div>
+
+                  <div class="flex items-center gap-2">
+                    <ng-container *ngIf="getSceneComplianceStatus(sc) as st">
+                      <span class="px-2 py-0.5 rounded text-[10px] font-bold border"
+                        [ngClass]="st.ok ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border-amber-500/40'">
+                        {{ st.label }}
+                      </span>
+                    </ng-container>
+                    <button
+                      type="button"
+                      [disabled]="isScenarioBusy()"
+                      (click)="quickEnrichSingleScene(sc.scene_id)"
+                      class="px-2 py-0.5 rounded bg-purple-500/20 hover:bg-purple-500 text-purple-300 hover:text-slate-950 border border-purple-500/30 text-[10px] font-bold transition-colors cursor-pointer"
+                      title="Bu sahnenin konuşma metninden otomatik kavramsal başlıklar çıkar ve zenginleştir">
+                      ✨ Sahneyi Zenginleştir
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Sahne Konuşma Metni -->
+                <p class="text-[11px] text-slate-300 italic leading-relaxed bg-dark-900/70 p-2.5 rounded-lg border border-slate-800/80">
+                  "{{ sc.transcript_text }}"
+                </p>
+
+                <!-- Sahnedeki Planlanan Öğeler -->
+                <div class="flex flex-wrap gap-2 pt-1" *ngIf="sc.items?.length; else noItemsInSceneTpl">
+                  <div *ngFor="let it of sc.items"
+                    class="px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-2 transition-all"
+                    [ngClass]="isScenarioItemActiveInTimeline(it) ? 'bg-dark-900 border-slate-700/90' : 'bg-rose-950/30 border-rose-500/50'">
+                    <span [title]="isScenarioItemActiveInTimeline(it) ? 'Timeline üzerinde aktif' : 'Timeline üzerinde eksik — Tekrar Uygula ile eklenir'">
+                      {{ isScenarioItemActiveInTimeline(it) ? '✅' : '❌' }}
+                    </span>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                      {{ it.action_type }}
+                    </span>
+                    <span class="font-bold text-white cursor-pointer hover:text-brand-cyan" (click)="seekToScenarioScene(it.start_sec)">
+                      {{ it.text_primary }}
+                    </span>
+                    <span class="text-[10px] text-slate-400 font-mono">{{ it.start_sec.toFixed(1) }}s-{{ it.end_sec.toFixed(1) }}s</span>
+                    <button
+                      type="button"
+                      [disabled]="isScenarioBusy()"
+                      (click)="quickRemoveScenarioItem(sc.scene_id, it.text_primary)"
+                      class="ml-1 text-slate-500 hover:text-rose-400 text-[11px] font-bold cursor-pointer"
+                      title="Bu öğeyi senaryodan ve editten kaldır">
+                      ✕
+                    </button>
+                  </div>
+                </div>
+                <ng-template #noItemsInSceneTpl>
+                  <div class="p-2 rounded-lg bg-amber-950/20 border border-amber-500/30 flex items-center justify-between">
+                    <span class="text-[11px] text-amber-300">⚠️ Bu sahnede henüz planlanmış bir yazı/görsel öğesi yok.</span>
+                    <button
+                      type="button"
+                      (click)="quickEnrichSingleScene(sc.scene_id)"
+                      class="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer">
+                      ✨ Otomatik Doldur
+                    </button>
+                  </div>
+                </ng-template>
+
+                <!-- Sahneye Hızlı Başlık Ekleme Satırı -->
+                <div class="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    [ngModel]="sceneQuickAddMap[sc.scene_id] || ''"
+                    (ngModelChange)="sceneQuickAddMap[sc.scene_id] = $event"
+                    (keydown.enter)="quickAddScenarioItem(sc.scene_id)"
+                    placeholder="Sahne #{{ sc.scene_id }} için yeni başlık ekle (Örn: HUKUK-U İBAD)..."
+                    class="flex-1 px-2.5 py-1 rounded-lg bg-dark-900 border border-slate-800 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-brand-cyan" />
+                  <button
+                    type="button"
+                    [disabled]="isScenarioBusy() || !(sceneQuickAddMap[sc.scene_id]?.trim())"
+                    (click)="quickAddScenarioItem(sc.scene_id)"
+                    class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-brand-cyan text-slate-200 hover:text-slate-950 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-40">
+                    + Sahneye Ekle
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Modal Alt Çubuk -->
+          <div class="px-6 py-3.5 border-t border-slate-800 bg-dark-950/90 flex items-center justify-between">
+            <span class="text-[11px] text-slate-400">
+              İpucu: Senaryoda yaptığınız her değişiklik kaydedilir; <strong>"Senaryoyu Tekrar Uygula & Editi Yenile"</strong> ile timeline anında senkronize edilir.
+            </span>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="showScenarioModal.set(false)"
+                class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer">
+                Kapat
+              </button>
+              <button
+                type="button"
+                [disabled]="isScenarioBusy()"
+                (click)="reapplyScenarioAndRefreshEdit()"
+                class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer shadow">
+                🔄 Senaryoyu Tekrar Uygula & Editi Yenile
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
       <!-- SAHNE GEÇİŞ EFEKTLERİ (FFMPEG XFADE TRANSITIONS) MODALI -->
       <div 
         *ngIf="showTransitionModal()" 
@@ -4190,6 +4752,7 @@ export interface ContextMenuState {
   `]
 })
 export class EditorComponent implements OnInit, OnDestroy {
+  readonly Math = Math;
   isScrubbing = false;
   private wasDragging = false;
   private scrubSeekPending = false;
@@ -4367,7 +4930,20 @@ export class EditorComponent implements OnInit, OnDestroy {
   readonly studio = inject(StudioEngineService);
   readonly studioEngine = this.studio;
 
-  @ViewChild('videoPlayer') videoRef!: ElementRef<HTMLVideoElement>;
+  @ViewChild('videoPlayerA') videoPlayerARef?: ElementRef<HTMLVideoElement>;
+  @ViewChild('videoPlayerB') videoPlayerBRef?: ElementRef<HTMLVideoElement>;
+  readonly activeVideoSlot = signal<'A' | 'B'>('A');
+  private standbyPreseekTarget: number | null = null;
+  private isSwappingVideoSlot = false;
+
+  get videoRef(): ElementRef<HTMLVideoElement> | undefined {
+    return this.activeVideoSlot() === 'B' ? this.videoPlayerBRef : this.videoPlayerARef;
+  }
+
+  private getStandbyVideoElement(): HTMLVideoElement | null {
+    const standbyRef = this.activeVideoSlot() === 'B' ? this.videoPlayerARef : this.videoPlayerBRef;
+    return standbyRef?.nativeElement ?? null;
+  }
   @ViewChild('transitionSnapshotCanvas') transitionSnapshotCanvasRef?: ElementRef<HTMLCanvasElement>;
   @ViewChild('bgmAudioPlayer') bgmAudioRef?: ElementRef<HTMLAudioElement>;
   @ViewChild('chatMessagesContainer') chatContainer!: ElementRef<HTMLDivElement>;
@@ -4399,7 +4975,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   readonly showSubtitles = signal<boolean>(true);
   readonly subtitlePreset = signal<'tiktok_yellow' | 'cinematic_shadow' | 'opaque_banner' | 'neon_glow' | 'custom'>('tiktok_yellow');
   readonly subtitleFont = signal<string>('Montserrat, Inter, sans-serif');
-  readonly subtitleFontSize = signal<number>(44);
+  readonly subtitleFontSize = signal<number>(34);
   readonly subtitleColor = signal<string>('#FFFFFF');
   readonly subtitleHighlightColor = signal<string>('#FFD700');
   readonly subtitleStrokeColor = signal<string>('#000000');
@@ -4420,6 +4996,10 @@ export class EditorComponent implements OnInit, OnDestroy {
   readonly bgmAutoDucking = signal<boolean>(true);
   readonly bgmDuckingAmount = signal<number>(0.15);
   readonly isBgmSelectorOpen = signal<boolean>(false);
+
+  // Genel Ses Efektleri (Master SFX) Ses Seviyesi & Sessize Alma
+  readonly sfxMasterVolume = signal<number>(0.3);
+  readonly sfxMuted = signal<boolean>(false);
 
   // Profesyonel Stüdyo Sekme & Filtre Durumları (Faz 1-6 & Faz A-E)
   readonly textInspectorTab = signal<'style' | 'presets' | 'effects' | 'anim' | 'transform'>('style');
@@ -4702,8 +5282,10 @@ export class EditorComponent implements OnInit, OnDestroy {
     }).length;
   });
 
-  // Oynatma Hızı (0.5x, 0.75x, 1x, 1.25x, 1.5x, 2x)
+  // Önizleme Oynatma Hızı (Sadece Editör Önizleme — EDL/Render'a Yansımaz)
   readonly playbackSpeed = signal<number>(1.0);
+  readonly showSpeedMenu = signal<boolean>(false);
+  readonly previewSpeedOptions = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0];
 
   // Video Renk Ayarları (Color Grading)
   readonly showColorModal = signal<boolean>(false);
@@ -4789,14 +5371,23 @@ export class EditorComponent implements OnInit, OnDestroy {
   });
 
   readonly shortCuts = computed(() => {
-    return this.autoCuts().filter(c => (c.end - c.start) < 1.0);
+    return this.autoCuts().filter(c => {
+      const bStart = typeof c.baseStart === 'number' ? c.baseStart : (typeof c.origStart === 'number' ? c.origStart : c.start);
+      const bEnd = typeof c.baseEnd === 'number' ? c.baseEnd : (typeof c.origEnd === 'number' ? c.origEnd : c.end);
+      return (bEnd - bStart) < 1.0;
+    });
   });
 
   readonly longCuts = computed(() => {
-    return this.autoCuts().filter(c => (c.end - c.start) >= 1.0);
+    return this.autoCuts().filter(c => {
+      const bStart = typeof c.baseStart === 'number' ? c.baseStart : (typeof c.origStart === 'number' ? c.origStart : c.start);
+      const bEnd = typeof c.baseEnd === 'number' ? c.baseEnd : (typeof c.origEnd === 'number' ? c.origEnd : c.end);
+      return (bEnd - bStart) >= 1.0;
+    });
   });
 
   readonly timelineZoom = signal<number>(1);
+  private lastCtrlWheelZoomAt = 0;
   readonly audioTrackHeight = signal<number>(56);
   isResizingTrack = false;
   resizeStartY = 0;
@@ -5014,6 +5605,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   inspectorData: any = {};
   
   // Drag & Drop State
+  readonly timelineSnapEnabled = signal<boolean>(true);
   isDraggingOverlay = false;
   isResizingOverlay = false;
   resizeEdge: 'left' | 'right' | null = null;
@@ -5022,7 +5614,10 @@ export class EditorComponent implements OnInit, OnDestroy {
   dragOverlayOriginalStart = 0;
   dragOverlayOriginalSeqStart = 0;
   dragOverlayOriginalDuration = 0;
+  dragOverlayOriginalSeqDuration = 0;
   dragOverlayOriginalTrack = 1;
+  dragSfxOriginalSeqStart = 0;
+  dragSfxOriginalSeqDuration = 0;
   
   // Canvas Drag & Drop State
   isCanvasDragging = false;
@@ -5053,9 +5648,12 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   // FAZ A: Katman sürüklenirken veya metin düzenlenirken clips() ve visibleSubtitleSegments()'in
   // gereksiz yere yeniden hesaplanmasını önleyen referans eşitlikli izole sinyaller:
-  readonly activeCuts = computed<CutItem[]>(() => this.activeEdl()?.cuts || [], {
-    equal: (a, b) => a === b
-  });
+  readonly activeCuts = computed<CutItem[]>(
+    () => (this.activeEdl()?.cuts || []).filter(c => !c.suppressedByPadding),
+    {
+      equal: (a, b) => a.length === b.length && a.every((item, idx) => item === b[idx])
+    }
+  );
   readonly activeVideoClips = computed<VideoClipItem[]>(
     () => this.activeEdl()?.videoClips || this.activeEdl()?.settings?.videoClips || [],
     { equal: (a, b) => a === b }
@@ -5128,7 +5726,8 @@ export class EditorComponent implements OnInit, OnDestroy {
     const total = Math.max(0.1, this.totalDuration());
     const cuts = this.activeCuts();
     const customVideoClips = this.activeVideoClips();
-    const splits = [...this.splitMarkers(), total].sort((a,b) => a-b);
+    const persistedSplits = this.activeEdl()?.settings?.splitPoints || [];
+    const splits = [...this.splitMarkers(), ...persistedSplits, total].sort((a,b) => a-b);
     const rAi = this.rippleAi();
     const rMan = this.rippleManual();
     const rRet = this.rippleRetake();
@@ -5181,7 +5780,7 @@ export class EditorComponent implements OnInit, OnDestroy {
           totalVisDur += duration;
         }
         rawClips.push({
-          id: vc.id || `vclip_${i}_${start}`,
+          id: vc.id || `vclip_${Math.round(start * 1000)}_${Math.round(end * 1000)}`,
           start,
           end,
           duration,
@@ -5252,7 +5851,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         }
 
         rawClips.push({
-          id: `clip_${i}_${start}`,
+          id: `clip_${Math.round(start * 1000)}_${Math.round(end * 1000)}`,
           start,
           end,
           duration,
@@ -6103,7 +6702,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.subtitlePreset.set(preset);
     if (preset === 'tiktok_yellow') {
       this.subtitleFont.set('Montserrat, Inter, sans-serif');
-      this.subtitleFontSize.set(48);
+      this.subtitleFontSize.set(36);
       this.subtitleColor.set('#FFFFFF');
       this.subtitleHighlightColor.set('#FFD700');
       this.subtitleStrokeColor.set('#000000');
@@ -6118,7 +6717,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.subtitlePositionY.set(85);
     } else if (preset === 'cinematic_shadow') {
       this.subtitleFont.set('Cinzel, serif');
-      this.subtitleFontSize.set(38);
+      this.subtitleFontSize.set(32);
       this.subtitleColor.set('#F0F0F0');
       this.subtitleHighlightColor.set('#FFCC00');
       this.subtitleStrokeColor.set('#000000');
@@ -6133,7 +6732,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.subtitlePositionY.set(88);
     } else if (preset === 'opaque_banner') {
       this.subtitleFont.set('Inter, sans-serif');
-      this.subtitleFontSize.set(40);
+      this.subtitleFontSize.set(34);
       this.subtitleColor.set('#FFFFFF');
       this.subtitleHighlightColor.set('#38BDF8');
       this.subtitleStrokeColor.set('#000000');
@@ -6148,7 +6747,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.subtitlePositionY.set(82);
     } else if (preset === 'neon_glow') {
       this.subtitleFont.set('Bebas Neue, sans-serif');
-      this.subtitleFontSize.set(52);
+      this.subtitleFontSize.set(38);
       this.subtitleColor.set('#FFFFFF');
       this.subtitleHighlightColor.set('#00FFFF');
       this.subtitleStrokeColor.set('#FF00FF');
@@ -6459,10 +7058,13 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (retakeCuts.length === 0) return;
 
     if (confirm(`Tespit edilen ${retakeCuts.length} adet hatalı tekrar (Retake) kesimi iptal edilecek ve bu sahneler geri yüklenecektir. Onaylıyor musunuz?`)) {
-      const patchPayload = retakeCuts.map(c => ({ id: c.id, start: 0, end: 0, action: 'remove' }));
+      const patchPayload = retakeCuts.map(c => ({ id: c.id, start: 0, end: 0, action: 'remove' as const }));
+      this.applyOptimisticPatch({ cuts: patchPayload });
       this.edlService.patchEdl(this.projectId, { cuts: patchPayload as any }).subscribe({
-        next: () => this.loadEdl(),
-        error: (err) => console.error('Retake kesimleri kaldırılamadı:', err)
+        error: (err) => {
+          console.error('Retake kesimleri kaldırılamadı:', err);
+          this.loadEdl();
+        }
       });
     }
   }
@@ -6479,15 +7081,23 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (uncertainCuts.length === 0) return;
 
     if (confirm(`3-Aşamalı doğrulama sonrasında belirsiz (koyu turuncu) olarak işaretlenen ${uncertainCuts.length} adet kesim iptal edilecek ve bu sahneler videoya geri eklenecektir. Onaylıyor musunuz?`)) {
-      const patchPayload = uncertainCuts.map(c => ({ id: c.id, start: 0, end: 0, action: 'remove' }));
+      const patchPayload = uncertainCuts.map(c => ({ id: c.id, start: 0, end: 0, action: 'remove' as const }));
+      this.applyOptimisticPatch({ cuts: patchPayload });
       this.edlService.patchEdl(this.projectId, { cuts: patchPayload as any }).subscribe({
-        next: () => this.loadEdl(),
-        error: (err) => console.error('Belirsiz retake kesimleri kaldırılamadı:', err)
+        error: (err) => {
+          console.error('Belirsiz retake kesimleri kaldırılamadı:', err);
+          this.loadEdl();
+        }
       });
     }
   }
 
   openCutAdjustModal(): void {
+    const savedPad = this.activeEdl()?.settings?.cutPadding;
+    if (savedPad) {
+      this.cutStartOffsetMs.set(Number(savedPad.startOffsetMs) || 0);
+      this.cutEndOffsetMs.set(Number(savedPad.endOffsetMs) || 0);
+    }
     this.showCutAdjustModal.set(true);
     this.showRestoreDropdown.set(false);
   }
@@ -6537,48 +7147,153 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     this.cutAdjustLoading.set(true);
 
-    const patchPayload: Array<{ id: string; start: number; end: number; action?: string }> = [];
+    const patchPayload: Array<CutItem & { action?: 'add' | 'update' | 'remove' }> = [];
 
     for (const c of targetCuts) {
-      const newStart = Math.max(0, Math.round((c.start + startShiftSec) * 1000) / 1000);
-      const newEnd = Math.min(videoDuration, Math.round((c.end + endShiftSec) * 1000) / 1000);
+      const originStart =
+        typeof c.baseStart === 'number'
+          ? c.baseStart
+          : typeof c.origStart === 'number'
+            ? c.origStart
+            : c.start;
+      const originEnd =
+        typeof c.baseEnd === 'number'
+          ? c.baseEnd
+          : typeof c.origEnd === 'number'
+            ? c.origEnd
+            : c.end;
 
-      // Eğer yeni kesim süresi 60ms'nin altına düşerse veya başlangıç bitişi geçerse kesimi kaldır
-      if (newEnd - newStart < 0.06) {
-        patchPayload.push({ id: c.id, start: 0, end: 0, action: 'remove' });
+      const newStart = Math.max(0, Math.round((originStart + startShiftSec) * 1000) / 1000);
+      const newEnd = Math.min(videoDuration, Math.round((originEnd + endShiftSec) * 1000) / 1000);
+
+      // Süresi 50ms altına düşen kesimleri kalıcı silmek yerine geçici bastır (suppressedByPadding: true)
+      // Böylece 0ms'ye döndürüldüğünde veya pay değiştirildiğinde kayıpsız geri gelir!
+      if (newEnd - newStart < 0.05) {
+        patchPayload.push({
+          ...c,
+          baseStart: originStart,
+          baseEnd: originEnd,
+          start: originStart,
+          end: Math.min(videoDuration, originStart + 0.01),
+          suppressedByPadding: true,
+          action: 'update'
+        });
       } else {
-        patchPayload.push({ id: c.id, start: newStart, end: newEnd });
+        patchPayload.push({
+          ...c,
+          baseStart: originStart,
+          baseEnd: originEnd,
+          start: newStart,
+          end: newEnd,
+          suppressedByPadding: false,
+          action: 'update'
+        });
       }
     }
 
-    this.edlService.patchEdl(this.projectId, { cuts: patchPayload as any }).subscribe({
-      next: () => {
-        this.cutAdjustLoading.set(false);
-        this.showCutAdjustModal.set(false);
-        this.loadEdl();
-      },
+    const patch: EdlPatchDto = {
+      cuts: patchPayload,
+      settings: {
+        cutPadding: {
+          startOffsetMs: this.cutStartOffsetMs(),
+          endOffsetMs: this.cutEndOffsetMs(),
+          scope: scope as any
+        }
+      }
+    };
+
+    this.applyOptimisticPatch(patch);
+    this.cutAdjustLoading.set(false);
+    this.showCutAdjustModal.set(false);
+    this.showEditorToast(
+      `Kesim payı orijinal sınırlara göre uygulandı (Başlangıç: ${this.cutStartOffsetMs()}ms, Bitiş: ${this.cutEndOffsetMs()}ms)`,
+      '✂️'
+    );
+
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
       error: (err) => {
         console.error('Toplu kesim ayarlama hatası:', err);
-        this.cutAdjustLoading.set(false);
-        alert('Kesimler güncellenirken bir hata oluştu.');
+        alert('Kesimler sunucuya kaydedilirken bir hata oluştu.');
+        this.loadEdl();
       }
     });
   }
 
   cyclePlaybackSpeed(): void {
-    const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    const speeds = this.previewSpeedOptions;
     const current = this.playbackSpeed();
     const idx = speeds.indexOf(current);
-    const next = idx === -1 || idx === speeds.length - 1 ? speeds[0] : speeds[idx + 1];
-    this.setPlaybackSpeed(next);
+    const next = idx === -1 || idx === speeds.length - 1 ? 1.0 : speeds[idx + 1];
+    this.setPlaybackSpeed(next, true);
   }
 
-  setPlaybackSpeed(speed: number): void {
-    this.playbackSpeed.set(speed);
+  stepPlaybackSpeed(direction: 1 | -1): void {
+    const speeds = this.previewSpeedOptions;
+    const current = this.playbackSpeed();
+    let idx = speeds.findIndex(s => Math.abs(s - current) < 0.02);
+    if (idx === -1) {
+      idx = speeds.findIndex(s => s >= current);
+      if (idx === -1) idx = speeds.length - 1;
+    }
+    const nextIdx = Math.max(0, Math.min(speeds.length - 1, idx + direction));
+    this.setPlaybackSpeed(speeds[nextIdx], true);
+  }
+
+  setPlaybackSpeed(speed: number, notify = false): void {
+    const clamped = Math.max(0.25, Math.min(8.0, Number(speed) || 1.0));
+    this.playbackSpeed.set(clamped);
     const v = this.videoRef?.nativeElement;
     if (v) {
-      v.playbackRate = speed;
+      const t = v.currentTime;
+      const curClip = this.clips().find(c => t >= c.start && t < c.end);
+      const clipBase = curClip ? (this.clipSpeedMap()[curClip.id] || 1.0) : 1.0;
+      v.playbackRate = Math.max(0.25, Math.min(8.0, clipBase * clamped));
+      (v as any).preservesPitch = true;
+      (v as any).mozPreservesPitch = true;
+      (v as any).webkitPreservesPitch = true;
     }
+    this.syncOverlayVideos(false);
+    if (notify) {
+      const label = clamped === 1.0
+        ? 'Önizleme hızı normal (1x) seviyeye döndü'
+        : `Önizleme Hızı: ${clamped}x (Sadece editör önizlemesi — Render'a yansımaz)`;
+      this.showEditorToast(label, '⚡');
+    }
+  }
+
+  shuttleForward(): void {
+    const v = this.videoRef?.nativeElement;
+    const shuttleSteps = [1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0];
+    if (v && v.paused) {
+      const target = this.playbackSpeed() < 1.0 ? 1.0 : this.playbackSpeed();
+      this.setPlaybackSpeed(target, true);
+      v.play().catch(() => {});
+      return;
+    }
+    const cur = this.playbackSpeed();
+    const next = shuttleSteps.find(s => s > cur + 0.02) ?? 4.0;
+    this.setPlaybackSpeed(next, true);
+    if (v && v.paused) {
+      v.play().catch(() => {});
+    }
+  }
+
+  shuttleStopAndReset(): void {
+    const v = this.videoRef?.nativeElement;
+    if (v && !v.paused) {
+      v.pause();
+    }
+    this.setPlaybackSpeed(1.0, true);
+  }
+
+  shuttleRewindAndPlay(): void {
+    this.skipSeconds(-3);
+    this.setPlaybackSpeed(1.0, false);
+    const v = this.videoRef?.nativeElement;
+    if (v && v.paused) {
+      v.play().catch(() => {});
+    }
+    this.showEditorToast('3sn geri sarıldı • Normal hızda (1x) oynatılıyor', '⏪');
   }
 
   resetColorGrading(): void {
@@ -6737,7 +7452,7 @@ export class EditorComponent implements OnInit, OnDestroy {
           streamUrl = v.streamUrl;
         } else if (v.id) {
           const apiKey = environment.apiKey || 'SUPER_SECRET_OTOEDIT_KEY_123!';
-          streamUrl = `${environment.apiUrl}/videos/${v.id}/stream?apiKey=${apiKey}`;
+          streamUrl = `${environment.apiUrl}/videos/${v.id}/stream?apiKey=${apiKey}&preferProxy=true`;
         }
         
         if (streamUrl) {
@@ -6864,6 +7579,12 @@ export class EditorComponent implements OnInit, OnDestroy {
         if (res.edl.settings?.backgroundMusic) {
           this.initBgmFromSettings(res.edl.settings.backgroundMusic);
         }
+        if (res.edl.settings?.sfxMasterVolume !== undefined && res.edl.settings?.sfxMasterVolume !== null) {
+          this.sfxMasterVolume.set(Math.max(0, Math.min(2.0, Number(res.edl.settings.sfxMasterVolume))));
+        }
+        if (res.edl.settings?.sfxMuted !== undefined) {
+          this.sfxMuted.set(Boolean(res.edl.settings.sfxMuted));
+        }
         if (res.edl.settings?.colorGrading) {
           const cg = res.edl.settings.colorGrading;
           if (cg.brightness !== undefined) this.videoBrightness.set(cg.brightness);
@@ -6891,7 +7612,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         }
         // Eğer eski düşük çözünürlüklü (örn. 1000 noktalı) bir projeyse arka planda otomatik olarak yüksek çözünürlüğe yükselt
         const dur = Math.max(10, res.edl.duration || this.totalDuration() || 60);
-        const minHighResPoints = Math.max(2000, Math.round(dur * 20));
+        const minHighResPoints = Math.min(24000, Math.max(2000, Math.round(dur * 10)));
         if (!res.edl.audioPeaks || res.edl.audioPeaks.length < minHighResPoints) {
           this.ensureHighResWaveform();
         }
@@ -6911,7 +7632,9 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     this.edlService.getHighResWaveform(this.projectId).subscribe({
       next: (peaks) => {
-        if (peaks && peaks.length > (this.audioPeaks()?.length || 0)) {
+        const dur = Math.max(10, this.totalDuration() || 60);
+        const minSafePoints = Math.min(20000, Math.max(1500, Math.round(dur * 8)));
+        if (peaks && peaks.length >= minSafePoints && peaks.length > (this.audioPeaks()?.length || 0)) {
           console.log(`[WAVEFORM:UPGRADE_SUCCESS] Yüksek çözünürlüklü dalga formu yüklendi: ${peaks.length} nokta.`);
           this.audioPeaks.set(peaks);
         }
@@ -6931,9 +7654,14 @@ export class EditorComponent implements OnInit, OnDestroy {
     const video = this.videoRef?.nativeElement;
     if (!video) return;
     if (video.paused) {
+      video.muted = false;
       video.play().then(() => this.isPlaying.set(true)).catch(e => console.warn(e));
     } else {
       video.pause();
+      const standby = this.getStandbyVideoElement();
+      if (standby && !standby.paused) {
+        standby.pause();
+      }
       this.isPlaying.set(false);
     }
   }
@@ -6941,7 +7669,14 @@ export class EditorComponent implements OnInit, OnDestroy {
   skipSeconds(seconds: number): void {
     const video = this.videoRef?.nativeElement;
     if (!video) return;
-    const newTime = Math.max(0, Math.min(this.totalDuration(), video.currentTime + seconds));
+    let newTime: number;
+    if (this.isAnyRippleActive()) {
+      const curVis = this.getVisTimeFromRawTime(video.currentTime);
+      const targetVis = Math.max(0, Math.min(this.visibleDuration(), curVis + seconds));
+      newTime = this.getRawTimeFromVisTime(targetVis, seconds >= 0);
+    } else {
+      newTime = Math.max(0, Math.min(this.totalDuration(), video.currentTime + seconds));
+    }
     video.currentTime = newTime;
     this.currentTime.set(newTime);
   }
@@ -7020,6 +7755,9 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   closeContextMenu(): void {
     this.contextMenu.set(null);
+    if (this.showSpeedMenu()) {
+      this.showSpeedMenu.set(false);
+    }
   }
 
   splitClipAtPlayhead(clip?: any): void {
@@ -7038,6 +7776,35 @@ export class EditorComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // Kliplerin sırası değiştirilmediyse (standart kronolojik timeline), 400 klibi klonlamak yerine
+    // yalnızca hafif splitPoints dizisini güncelle -> O(1) anlık bölme, sıfır timeline yenilenmesi!
+    const customClips = this.activeVideoClips().filter(vc => !vc.sourceUrl);
+    let hasReordered = false;
+    let prevStart = -1;
+    for (const vc of customClips) {
+      if (!vc.isCut) {
+        const s = Number(vc.start) || 0;
+        if (s < prevStart - 0.05) {
+          hasReordered = true;
+          break;
+        }
+        prevStart = s;
+      }
+    }
+
+    if (!hasReordered) {
+      const existingPoints = this.activeEdl()?.settings?.splitPoints || [];
+      if (!existingPoints.some(x => Math.abs(x - t) < 0.08)) {
+        const nextPoints = [...existingPoints, t].sort((a, b) => a - b);
+        const patch: EdlPatchDto = { settings: { splitPoints: nextPoints } };
+        this.applyOptimisticPatch(patch);
+        this.edlService.patchEdl(this.projectId, patch).subscribe();
+      }
+      const rightPartId = `clip_${Math.round(t * 1000)}_${Math.round(clipToSplit.end * 1000)}`;
+      this.selectedClipIds.set([rightPartId]);
+      return;
+    }
+
     const currentSnapshot = this.buildCurrentVideoClipsSnapshot();
     const idx = currentSnapshot.findIndex(c => c.id === clipToSplit.id);
     if (idx === -1) return;
@@ -7049,13 +7816,13 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     const part1: VideoClipItem = {
       ...orig,
-      id: `vclip_${Date.now()}_a`,
+      id: `vclip_${Math.round(orig.start * 1000)}_${Math.round(t * 1000)}`,
       end: t,
       duration: dur1
     };
     const part2: VideoClipItem = {
       ...orig,
-      id: `vclip_${Date.now()}_b`,
+      id: `vclip_${Math.round(t * 1000)}_${Math.round(orig.end * 1000)}`,
       start: t,
       duration: dur2
     };
@@ -7085,27 +7852,27 @@ export class EditorComponent implements OnInit, OnDestroy {
       start: clip.start, 
       end: clip.end, 
       reason: 'Manuel kesim',
-      action: 'add'
+      action: 'add' as const
     };
     this.applyOptimisticPatch({ cuts: [newCut as any] });
     this.selectedClipIds.set([]);
+    this.closeContextMenu();
     this.edlService.patchEdl(this.projectId, {
       cuts: [newCut as any]
-    }).subscribe(() => {
-      this.loadEdl();
-      this.closeContextMenu();
+    }).subscribe({
+      error: () => this.loadEdl()
     });
   }
 
   restoreClip(clip: any): void {
     if (clip.cutObj?.id) {
-      const removeAction = { id: clip.cutObj.id, start: 0, end: 0, action: 'remove' } as any;
+      const removeAction = { id: clip.cutObj.id, start: 0, end: 0, action: 'remove' as const } as any;
       this.applyOptimisticPatch({ cuts: [removeAction] });
+      this.closeContextMenu();
       this.edlService.patchEdl(this.projectId, {
         cuts: [removeAction]
-      }).subscribe(() => {
-        this.loadEdl();
-        this.closeContextMenu();
+      }).subscribe({
+        error: () => this.loadEdl()
       });
     }
   }
@@ -7117,16 +7884,19 @@ export class EditorComponent implements OnInit, OnDestroy {
     
     const newId = `ov_${ov.type}_${Date.now()}`;
     const origSeqStart = this.getOverlaySeqStart(ov);
-    const desiredSeqStart = parseFloat((origSeqStart + (ov.duration || 3.0) + 0.1).toFixed(2));
-    const desiredRawStart = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(desiredSeqStart) : desiredSeqStart;
-    const resolved = this.resolveOverlayPlacement(newId, desiredRawStart, ov.duration || 3.0, Number(ov.trackId) || 1);
+    const seqDur = Math.max(0.2, this.getOverlaySeqDuration(ov) || ov.duration || 3.0);
+    const preferredUpperTrack = (Number(ov.trackId) || 1) + 1;
+    const targetTrack = this.findFirstAvailableTrackAtSeqRange(newId, origSeqStart, seqDur, preferredUpperTrack);
+    const rawProjected = this.projectSeqRangeToRaw(origSeqStart, seqDur);
     
     const duplicated: any = {
       ...ov,
       id: newId,
-      timestamp: resolved.start,
-      seqTimestamp: resolved.seqStart,
-      trackId: resolved.trackId,
+      timestamp: rawProjected.rawStart,
+      seqTimestamp: parseFloat(origSeqStart.toFixed(2)),
+      seqDuration: parseFloat(seqDur.toFixed(2)),
+      duration: rawProjected.rawDuration,
+      trackId: targetTrack,
       content: ov.type === 'text' ? `${ov.content || 'Metin'} (Kopya)` : ov.content,
       action: 'add'
     };
@@ -7261,21 +8031,20 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (this.clipboardItem.kind === 'overlay') {
       const data = this.clipboardItem.data;
       const newOvId = `ov_${data.type || 'text'}_${Date.now()}`;
-      const duration = Math.max(0.2, Number(data.duration) || 3.0);
-      const trackId = Number(data.trackId) || 1;
-      
-      const desiredRawStart = rippleActive 
-        ? this.getRawTimeFromVisTime(playheadSeq, true) 
-        : playheadSeq;
-
-      const resolved = this.resolveOverlayPlacement(newOvId, desiredRawStart, duration, trackId, playheadSeq);
+      const seqDur = Math.max(0.2, Number(data.seqDuration) || this.getOverlaySeqDuration(data) || Number(data.duration) || 3.0);
+      const sourceTrack = Number(data.trackId) || 1;
+      const preferredUpperTrack = sourceTrack + 1;
+      const targetTrack = this.findFirstAvailableTrackAtSeqRange(newOvId, playheadSeq, seqDur, preferredUpperTrack);
+      const rawProjected = this.projectSeqRangeToRaw(playheadSeq, seqDur);
 
       const pastedOverlay: OverlayItem = {
         ...data,
         id: newOvId,
-        timestamp: parseFloat(resolved.start.toFixed(2)),
-        seqTimestamp: parseFloat(resolved.seqStart.toFixed(2)),
-        trackId: resolved.trackId,
+        timestamp: rawProjected.rawStart,
+        seqTimestamp: parseFloat(playheadSeq.toFixed(2)),
+        seqDuration: parseFloat(seqDur.toFixed(2)),
+        duration: rawProjected.rawDuration,
+        trackId: targetTrack,
         action: 'add'
       };
 
@@ -7287,7 +8056,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         error: (err) => console.error('Katman yapıştırılamadı:', err)
       });
 
-      this.showEditorToast(`Katman yapıştırıldı: ${this.clipboardItem.label || 'Katman'}`, '📋');
+      this.showEditorToast(`Katman ${playheadSeq.toFixed(1)}. sn'de T${targetTrack} katmanına yapıştırıldı`, '📋');
       return;
     }
 
@@ -7411,35 +8180,40 @@ export class EditorComponent implements OnInit, OnDestroy {
   splitOverlayAtPlayhead(ov: OverlayItem): void {
     const playheadSeq = this.getPlayheadSeqTime();
     const ovSeqStart = this.getOverlaySeqStart(ov);
-    const ovDur = Math.max(0.4, ov.duration || 3.0);
-    if (playheadSeq <= ovSeqStart + 0.15 || playheadSeq >= (ovSeqStart + ovDur - 0.15)) {
+    const ovSeqDur = Math.max(0.4, this.getOverlaySeqDuration(ov));
+    if (playheadSeq <= ovSeqStart + 0.15 || playheadSeq >= (ovSeqStart + ovSeqDur - 0.15)) {
       alert('Zaman imleci katmanın sınırları içinde olmalıdır.');
       return;
     }
-    const part1Duration = parseFloat((playheadSeq - ovSeqStart).toFixed(2));
-    const part2Duration = parseFloat(((ovSeqStart + ovDur) - playheadSeq).toFixed(2));
-    const part2RawStart = parseFloat(this.currentTime().toFixed(2));
+    const part1SeqDur = parseFloat((playheadSeq - ovSeqStart).toFixed(2));
+    const part2SeqDur = parseFloat(((ovSeqStart + ovSeqDur) - playheadSeq).toFixed(2));
+    const proj1 = this.projectSeqRangeToRaw(ovSeqStart, part1SeqDur);
+    const proj2 = this.projectSeqRangeToRaw(playheadSeq, part2SeqDur);
     
-    const updatedPart1 = {
+    const updatedPart1: OverlayItem = {
       ...ov,
-      seqTimestamp: ovSeqStart,
-      duration: part1Duration,
+      timestamp: proj1.rawStart,
+      seqTimestamp: parseFloat(ovSeqStart.toFixed(2)),
+      seqDuration: part1SeqDur,
+      duration: proj1.rawDuration,
       action: 'update'
     };
-    const newPart2 = {
+    const newPart2: OverlayItem = {
       ...ov,
       id: `ov_${ov.type}_${Date.now()}`,
-      timestamp: part2RawStart,
+      timestamp: proj2.rawStart,
       seqTimestamp: parseFloat(playheadSeq.toFixed(2)),
-      duration: part2Duration,
-      trimStart: ov.type === 'video' ? parseFloat(((ov.trimStart || 0) + part1Duration).toFixed(2)) : ov.trimStart,
+      seqDuration: part2SeqDur,
+      duration: proj2.rawDuration,
+      trimStart: ov.type === 'video' ? parseFloat(((ov.trimStart || 0) + part1SeqDur).toFixed(2)) : ov.trimStart,
       action: 'add'
     };
     
-    this.edlService.patchEdl(this.projectId, {
-      overlays: [updatedPart1 as any, newPart2 as any]
-    }).subscribe(() => {
-      this.loadEdl();
+    const patch: EdlPatchDto = { overlays: [updatedPart1, newPart2] };
+    this.applyOptimisticPatch(patch);
+    this.selectOverlay(newPart2.id);
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
+      error: () => this.loadEdl()
     });
   }
 
@@ -7459,20 +8233,29 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
   }
 
-  // --- MOUSE TEKERLEĞİ İLE ZOOM & SCROLL ---
+  // --- MOUSE TEKERLEĞİ İLE PLAYHEAD ODAKLI ZOOM & KORUMALI SCROLL ---
   onTimelineWheel(event: WheelEvent): void {
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
+      this.lastCtrlWheelZoomAt = performance.now();
+      const cur = this.timelineZoom();
       if (event.deltaY < 0) {
-        this.zoomIn();
-      } else {
-        this.zoomOut();
+        const step = Math.max(0.5, cur * 0.16);
+        this.setTimelineZoomAnchored(cur + step);
+      } else if (event.deltaY > 0) {
+        const step = Math.max(0.5, cur * 0.14);
+        this.setTimelineZoomAnchored(cur - step);
       }
     } else {
       event.preventDefault();
+      // Ctrl + Tekerlek sonrası parmak Ctrl'den çekildiğinde tekerlek ataletinin en başa (00:00) savurmasını önle!
+      if (performance.now() - this.lastCtrlWheelZoomAt < 240) {
+        return;
+      }
       const container = this.timelineScrollContainerRef?.nativeElement;
       if (container) {
-        const scrollAmount = event.shiftKey ? event.deltaY : event.deltaY * 1.5;
+        const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+        const scrollAmount = event.shiftKey ? delta : delta * 1.35;
         container.scrollLeft += scrollAmount;
       }
     }
@@ -7523,6 +8306,10 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
 
     if (event.code === 'Escape') {
+      if (this.showSpeedMenu()) {
+        this.showSpeedMenu.set(false);
+        return;
+      }
       if (this.contextMenu()) {
         this.closeContextMenu();
         return;
@@ -7537,6 +8324,35 @@ export class EditorComponent implements OnInit, OnDestroy {
       }
       if (this.selectedClipIds().length > 0) {
         this.selectedClipIds.set([]);
+        return;
+      }
+    }
+
+    // Profesyonel NLE Önizleme Hızı Kısayolları (J / K / L ve [ / ] — Sadece Önizleme, Render'a Yansımaz)
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.code === 'KeyL') {
+        event.preventDefault();
+        this.shuttleForward();
+        return;
+      }
+      if (event.code === 'KeyK') {
+        event.preventDefault();
+        this.shuttleStopAndReset();
+        return;
+      }
+      if (event.code === 'KeyJ') {
+        event.preventDefault();
+        this.shuttleRewindAndPlay();
+        return;
+      }
+      if (event.code === 'BracketRight' || (event.shiftKey && event.code === 'Period') || event.key === ']') {
+        event.preventDefault();
+        this.stepPlaybackSpeed(1);
+        return;
+      }
+      if (event.code === 'BracketLeft' || (event.shiftKey && event.code === 'Comma') || event.key === '[') {
+        event.preventDefault();
+        this.stepPlaybackSpeed(-1);
         return;
       }
     }
@@ -7868,9 +8684,14 @@ export class EditorComponent implements OnInit, OnDestroy {
       const vol = Math.max(0, Math.min(1, (ov.volume ?? 100) / 100));
       el.volume = vol;
       el.muted = vol <= 0.01;
+      const desiredRate = mainVideo?.playbackRate || this.playbackSpeed() || 1.0;
+      if (Math.abs((el.playbackRate || 1.0) - desiredRate) > 0.03) {
+        el.playbackRate = desiredRate;
+      }
 
+      const driftTolerance = Math.max(0.22, 0.16 * desiredRate);
       const drift = Math.abs((el.currentTime || 0) - targetTime);
-      if (forceSeek || drift > 0.22 || !isMainPlaying) {
+      if (forceSeek || drift > driftTolerance || !isMainPlaying) {
         try {
           el.currentTime = Math.max(0, targetTime);
         } catch {}
@@ -7892,8 +8713,40 @@ export class EditorComponent implements OnInit, OnDestroy {
   private playedSfxIdsInPass = new Set<string>();
   private lastContinuousCheckTime = 0;
 
+  onSlotTimeUpdate(slot: 'A' | 'B'): void {
+    if (slot !== this.activeVideoSlot()) return;
+    this.onTimeUpdate();
+  }
+
+  onSlotVideoSeeked(slot: 'A' | 'B'): void {
+    if (slot !== this.activeVideoSlot()) return;
+    this.onVideoSeeked();
+  }
+
+  onSlotMetadataLoaded(slot: 'A' | 'B'): void {
+    if (slot !== this.activeVideoSlot()) {
+      const standby = slot === 'B' ? this.videoPlayerBRef?.nativeElement : this.videoPlayerARef?.nativeElement;
+      if (standby) standby.muted = true;
+      return;
+    }
+    this.onMetadataLoaded();
+  }
+
+  onSlotVideoPlay(slot: 'A' | 'B'): void {
+    if (slot !== this.activeVideoSlot()) return;
+    this.isPlaying.set(true);
+    this.onVideoPlay();
+  }
+
+  onSlotVideoPause(slot: 'A' | 'B'): void {
+    if (slot !== this.activeVideoSlot() || this.isSwappingVideoSlot) return;
+    this.isPlaying.set(false);
+    this.onVideoPause();
+  }
+
   onVideoSeeked(): void {
     this.isSkippingCut = false;
+    this.standbyPreseekTarget = null;
     this.playedSfxIdsInPass.clear();
     const bgm = this.bgmAudioRef?.nativeElement;
     const video = this.videoRef?.nativeElement;
@@ -7909,6 +8762,16 @@ export class EditorComponent implements OnInit, OnDestroy {
   onVideoPlay(): void {
     const bgm = this.bgmAudioRef?.nativeElement;
     const video = this.videoRef?.nativeElement;
+    if (video) {
+      video.muted = false;
+      const t = video.currentTime;
+      const curClip = this.clips().find(c => t >= c.start && t < c.end);
+      const clipBase = curClip ? (this.clipSpeedMap()[curClip.id] || 1.0) : 1.0;
+      video.playbackRate = Math.max(0.25, Math.min(8.0, clipBase * this.playbackSpeed()));
+      (video as any).preservesPitch = true;
+      (video as any).mozPreservesPitch = true;
+      (video as any).webkitPreservesPitch = true;
+    }
     if (bgm && this.bgmUrl()) {
       bgm.currentTime = (video?.currentTime || 0) % Math.max(1, bgm.duration || 60);
       bgm.volume = (this.edl()?.settings?.bgmVolume ?? 15) / 100;
@@ -7922,10 +8785,11 @@ export class EditorComponent implements OnInit, OnDestroy {
       const v = this.videoRef?.nativeElement;
       if (!v || v.paused || this.isScrubbing) return;
       this.onTimeUpdate();
-    }, 33);
+    }, 16);
   }
 
   onVideoPause(): void {
+    if (this.isSwappingVideoSlot) return;
     if (this.playbackRafTimer) {
       clearInterval(this.playbackRafTimer);
       this.playbackRafTimer = null;
@@ -7935,6 +8799,176 @@ export class EditorComponent implements OnInit, OnDestroy {
       bgm.pause();
     }
     this.syncOverlayVideos(false);
+  }
+
+  /**
+   * Verilen klibin (veya kesim bloğunun) bittiği noktadan sonraki ilk görünür hedef zamanı hesaplar.
+   */
+  private resolveNextVisibleJumpTarget(
+    sortedClips: any[],
+    startClipIdx: number
+  ): { cutEntryStart: number; targetJumpTime: number; nextVisibleClip: any | null } | null {
+    if (startClipIdx < 0 || startClipIdx >= sortedClips.length) return null;
+    const baseClip = sortedClips[startClipIdx];
+    let cutStartIdx = startClipIdx;
+    if (this.isVisible(baseClip)) {
+      if (startClipIdx + 1 >= sortedClips.length) return null;
+      const following = sortedClips[startClipIdx + 1];
+      if (this.isVisible(following)) return null;
+      cutStartIdx = startClipIdx + 1;
+    }
+
+    const firstCut = sortedClips[cutStartIdx];
+    const cutEntryStart = firstCut.start;
+    let targetJumpTime = firstCut.end;
+    let nextVisibleClip: any | null = null;
+
+    for (let i = cutStartIdx + 1; i < sortedClips.length; i++) {
+      const cand = sortedClips[i];
+      if (!this.isVisible(cand) && Math.abs(cand.start - targetJumpTime) < 0.05) {
+        targetJumpTime = cand.end;
+      } else if (this.isVisible(cand)) {
+        nextVisibleClip = cand;
+        targetJumpTime = cand.start;
+        break;
+      } else {
+        break;
+      }
+    }
+
+    return { cutEntryStart, targetJumpTime, nextVisibleClip };
+  }
+
+  /**
+   * Aktif klip oynatılırken yaklaşan kesim sınırından önce yedek <video> yuvasını
+   * sessizce hedef kareye sarar; böylece H.264 GOP çözme işlemi arka planda tamamlanır.
+   */
+  private prepareStandbyVideoForUpcomingCut(
+    sortedClips: any[],
+    currIdx: number,
+    currentTimeSec: number,
+    effectiveRate: number
+  ): void {
+    const standby = this.getStandbyVideoElement();
+    if (!standby) return;
+
+    const currClip = sortedClips[currIdx];
+    if (!currClip || !this.isVisible(currClip)) return;
+
+    const upcoming = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
+    if (!upcoming || upcoming.targetJumpTime >= this.totalDuration() - 0.05) return;
+
+    const timeRemainingInClip = currClip.end - currentTimeSec;
+    const preseekWindowSec = Math.max(1.6, 1.2 * effectiveRate);
+    if (timeRemainingInClip > preseekWindowSec) return;
+
+    const finalJumpTime = Math.min(this.totalDuration(), upcoming.targetJumpTime + 0.02);
+    if (this.standbyPreseekTarget !== null && Math.abs(this.standbyPreseekTarget - finalJumpTime) < 0.08) {
+      return;
+    }
+
+    this.standbyPreseekTarget = finalJumpTime;
+    try {
+      standby.muted = true;
+      if (!standby.paused) {
+        standby.pause();
+      }
+      const nextBaseSpeed = upcoming.nextVisibleClip
+        ? (this.clipSpeedMap()[upcoming.nextVisibleClip.id] || 1.0)
+        : 1.0;
+      const nextRate = Math.max(0.25, Math.min(8.0, nextBaseSpeed * this.playbackSpeed()));
+      standby.playbackRate = nextRate;
+      (standby as any).preservesPitch = true;
+      (standby as any).mozPreservesPitch = true;
+      (standby as any).webkitPreservesPitch = true;
+      standby.currentTime = finalJumpTime;
+    } catch {}
+  }
+
+  /**
+   * Kesim sınırında yedek video hedef kareyi çözmüşse 0ms A/B yuva takası yapar;
+   * henüz hazır değilse güvenli doğrudan atlamaya (fallback) düşer.
+   */
+  private executeInstantCutJump(
+    activeVideo: HTMLVideoElement,
+    cutEntryStart: number,
+    targetJumpTime: number,
+    nextVisibleClip: any | null
+  ): void {
+    const matchedTr =
+      this.getTransitionAtBoundary(targetJumpTime) ||
+      this.getTransitionAtBoundary(cutEntryStart) ||
+      this.clipTransitionBoundaries().find(
+        b => Math.abs(b.boundaryTime - targetJumpTime) < 0.45 || Math.abs(b.prevEnd - cutEntryStart) < 0.45
+      )?.existing;
+
+    if (matchedTr) {
+      this.lastTriggeredTransitionKey = `${matchedTr.id || targetJumpTime.toFixed(2)}`;
+      this.lastTriggeredTransitionAtMs = performance.now();
+      this.captureTransitionSnapshot();
+    }
+
+    const finalJumpTime = Math.min(this.totalDuration(), targetJumpTime + 0.02);
+    if (finalJumpTime >= this.totalDuration() - 0.03) {
+      activeVideo.pause();
+      this.currentTime.set(this.totalDuration());
+      return;
+    }
+
+    const standby = this.getStandbyVideoElement();
+    const standbyReady =
+      !!standby &&
+      !activeVideo.paused &&
+      this.standbyPreseekTarget !== null &&
+      Math.abs(this.standbyPreseekTarget - finalJumpTime) < 0.25 &&
+      !standby.seeking &&
+      standby.readyState >= 2 &&
+      Math.abs(standby.currentTime - finalJumpTime) < 0.35;
+
+    if (standbyReady && standby) {
+      const nextSlot: 'A' | 'B' = this.activeVideoSlot() === 'A' ? 'B' : 'A';
+      const nextBaseSpeed = nextVisibleClip ? (this.clipSpeedMap()[nextVisibleClip.id] || 1.0) : 1.0;
+      const nextRate = Math.max(0.25, Math.min(8.0, nextBaseSpeed * this.playbackSpeed()));
+
+      this.isSwappingVideoSlot = true;
+      standby.playbackRate = nextRate;
+      (standby as any).preservesPitch = true;
+      (standby as any).mozPreservesPitch = true;
+      (standby as any).webkitPreservesPitch = true;
+      standby.volume = activeVideo.volume;
+      standby.muted = false;
+
+      this.activeVideoSlot.set(nextSlot);
+      this.standbyPreseekTarget = null;
+      this.isSkippingCut = false;
+      this.playedSfxIdsInPass.clear();
+
+      standby.play().catch(() => {});
+      activeVideo.muted = true;
+      activeVideo.pause();
+
+      const landedTime = standby.currentTime || finalJumpTime;
+      this.lastContinuousCheckTime = landedTime;
+      this.currentTime.set(landedTime);
+      this.syncOverlayVideos(true);
+      this.isSwappingVideoSlot = false;
+
+      if (matchedTr) {
+        this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true);
+      }
+      return;
+    }
+
+    // Fallback: Kullanıcı imleci doğrudan kesim üstüne bıraktıysa veya çok kısa aralıkta yedek henüz dolmadıysa
+    this.isSkippingCut = true;
+    this.standbyPreseekTarget = null;
+    const safeDirectJump = Math.min(this.totalDuration(), targetJumpTime + 0.04);
+    activeVideo.currentTime = safeDirectJump;
+    this.currentTime.set(safeDirectJump);
+
+    if (matchedTr) {
+      this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true);
+    }
   }
 
   // --- CANLI EDL SİMÜLASYONU (Cut Skip + Çift Katmanlı Sahne Geçişi + B-Roll Video Senkronu + BGM Auto-Ducking + Canlı SFX + Klip Hızı) ---
@@ -7985,69 +9019,56 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
     this.lastContinuousCheckTime = t;
 
-    // 3. Klip Hızı (0.5x - 2.0x) ve Kesilmiş Klipleri Atlama + Çift Katmanlı (A->B) Geçiş Efekti Oynatma
-    const allClips = this.clips();
-    const currentClip = allClips.find(c => t >= c.start && t < c.end);
-    if (currentClip) {
-      const targetSpeed = this.clipSpeedMap()[currentClip.id] || 1.0;
-      if (Math.abs(video.playbackRate - targetSpeed) > 0.05) {
-        video.playbackRate = targetSpeed;
-      }
+    // 3. Klip Hızı * Editör Önizleme Hızı (playbackSpeed YALNIZCA önizlemeyi hızlandırır, EDL/Render'a dokunmaz!)
+    const sortedClips = this.clips().slice().sort((a, b) => a.start - b.start);
+    const currIdx = sortedClips.findIndex(c => t >= c.start && t < c.end);
+    const currentClip = currIdx >= 0 ? sortedClips[currIdx] : undefined;
+    const clipBaseSpeed = currentClip ? (this.clipSpeedMap()[currentClip.id] || 1.0) : 1.0;
+    const targetSpeed = Math.max(0.25, Math.min(8.0, clipBaseSpeed * this.playbackSpeed()));
+    if (Math.abs(video.playbackRate - targetSpeed) > 0.03) {
+      video.playbackRate = targetSpeed;
+      (video as any).preservesPitch = true;
+      (video as any).mozPreservesPitch = true;
+      (video as any).webkitPreservesPitch = true;
     }
-    if (currentClip && !this.isVisible(currentClip)) {
-      // Kesilmiş bir klipteyiz. Bu klibi ve ardışık gelen tüm kesilmiş klipleri birleştirip tek seferde atla!
-      const cutEntryStart = currentClip.start;
-      let targetJumpTime = currentClip.end;
-      const sortedClips = allClips.slice().sort((a, b) => a.start - b.start);
-      const currIdx = sortedClips.findIndex(c => c.id === currentClip.id);
-      if (currIdx !== -1) {
-        for (let i = currIdx + 1; i < sortedClips.length; i++) {
-          const nextClip = sortedClips[i];
-          if (!this.isVisible(nextClip) && Math.abs(nextClip.start - targetJumpTime) < 0.05) {
-            targetJumpTime = nextClip.end;
-          } else {
-            break;
-          }
+
+    // 3A. Görünür klipteyken yaklaşan kesim varsa yedek <video> yuvasını önceden hazırla ve sınırda 0ms takas yap
+    if (currentClip && this.isVisible(currentClip) && !video.paused) {
+      this.prepareStandbyVideoForUpcomingCut(sortedClips, currIdx, t, targetSpeed);
+      const swapLeadSec = Math.min(0.055, 0.018 * targetSpeed);
+      const hasImmediateCut = currIdx + 1 < sortedClips.length && !this.isVisible(sortedClips[currIdx + 1]);
+      if (hasImmediateCut && (currentClip.end - t) <= swapLeadSec) {
+        const upcoming = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
+        if (upcoming) {
+          this.executeInstantCutJump(video, upcoming.cutEntryStart, upcoming.targetJumpTime, upcoming.nextVisibleClip);
+          return;
         }
       }
+    }
 
-      // Bu kesim sınırında tanımlanmış bir sahne geçişi (Transition) varsa Outgoing Karesini (A) yakala ve 60 FPS geçişi tetikle!
-      const matchedTr =
-        this.getTransitionAtBoundary(targetJumpTime) ||
-        this.getTransitionAtBoundary(cutEntryStart) ||
-        this.clipTransitionBoundaries().find(
-          b => Math.abs(b.boundaryTime - targetJumpTime) < 0.45 || Math.abs(b.prevEnd - cutEntryStart) < 0.45
-        )?.existing;
-      if (matchedTr) {
-        this.lastTriggeredTransitionKey = `${matchedTr.id || targetJumpTime.toFixed(2)}`;
-        this.lastTriggeredTransitionAtMs = performance.now();
-        this.captureTransitionSnapshot();
+    if (currentClip && !this.isVisible(currentClip)) {
+      const jumpInfo = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
+      if (jumpInfo) {
+        this.executeInstantCutJump(video, jumpInfo.cutEntryStart, jumpInfo.targetJumpTime, jumpInfo.nextVisibleClip);
+        return;
       }
-
-      this.isSkippingCut = true;
-      // 0.04s (1 video frame) tampon ekleyerek geriye düşme (infinite seek-loop) riskini sıfırla
-      const finalJumpTime = Math.min(this.totalDuration(), targetJumpTime + 0.04);
-      video.currentTime = finalJumpTime;
-      this.currentTime.set(finalJumpTime);
-
-      if (matchedTr) {
-        this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true);
-      }
-      return;
     }
 
     // 4. Canlı SFX Tetikleme (A2 SFX Kanalı — Yalnızca görünür/kesilmemiş kliplerde ve kendi süresince tetiklenir!)
     if (!video.paused) {
       const sfxList = this.sfxClips();
       for (const sfx of sfxList) {
-        const sfxDur = Math.max(0.15, Number(sfx.duration) || 0.5);
-        if (t >= sfx.start - 0.05 && t <= sfx.start + Math.max(0.25, Math.min(0.35, sfxDur))) {
+        const sfxDur = Math.max(0.25, Number(sfx.duration) || 0.5);
+        const triggerWindow = Math.max(0.55, sfxDur);
+        if (t >= sfx.start - 0.06 && t <= sfx.start + triggerWindow) {
           if (!this.playedSfxIdsInPass.has(sfx.id)) {
             this.playedSfxIdsInPass.add(sfx.id);
-            const remainingDur = Math.max(0.1, (sfx.start + sfxDur) - t);
-            this.studioEngine.playSynthesizedSfx(sfx.presetId || sfx.synthPreset || 'whoosh-fast', sfx.volume ?? 0.85, sfx.sourceUrl, remainingDur);
+            const effVol = this.getEffectiveSfxVolume(sfx.volume);
+            if (effVol > 0.001) {
+              this.studioEngine.playSynthesizedSfx(sfx.presetId || sfx.synthPreset || 'whoosh-fast', effVol, sfx.sourceUrl, sfxDur);
+            }
           }
-        } else if (t < sfx.start - 0.1 || t > sfx.start + sfxDur) {
+        } else if (t < sfx.start - 0.12 || t > sfx.start + triggerWindow + 0.15) {
           this.playedSfxIdsInPass.delete(sfx.id);
         }
       }
@@ -8449,12 +9470,56 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
   }
 
+  setTimelineZoomAnchored(rawNextZoom: number): void {
+    const nextZoom = Math.max(1, Math.min(50, parseFloat((Number(rawNextZoom) || 1).toFixed(2))));
+    const prevZoom = this.timelineZoom();
+    if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+    const container = this.timelineScrollContainerRef?.nativeElement;
+    if (!container) {
+      this.timelineZoom.set(nextZoom);
+      return;
+    }
+
+    const clientW = Math.max(1, container.clientWidth);
+    const oldScrollLeft = container.scrollLeft;
+    const oldContentW = Math.max(clientW, clientW * prevZoom);
+
+    // Odak noktası: Bulunulan saniyenin (Playhead) timeline üzerindeki [0..1] normalize konumu
+    const playheadRatio = Math.max(0, Math.min(1, this.getPlayheadPosition() / 100));
+    const playheadOldPx = playheadRatio * oldContentW;
+    const isPlayheadInView =
+      playheadOldPx >= oldScrollLeft - 12 && playheadOldPx <= oldScrollLeft + clientW + 12;
+    const anchorViewportOffsetPx = isPlayheadInView
+      ? playheadOldPx - oldScrollLeft
+      : clientW * 0.5;
+
+    this.timelineZoom.set(nextZoom);
+
+    const applyScrollAnchor = () => {
+      const newContentW = clientW * nextZoom;
+      const maxScroll = Math.max(0, newContentW - clientW);
+      const targetScrollLeft = Math.max(
+        0,
+        Math.min(maxScroll, playheadRatio * newContentW - anchorViewportOffsetPx)
+      );
+      container.scrollLeft = targetScrollLeft;
+    };
+
+    applyScrollAnchor();
+    requestAnimationFrame(() => applyScrollAnchor());
+  }
+
   zoomIn(): void {
-    this.timelineZoom.update(z => Math.min(50, parseFloat((z + 0.5).toFixed(2))));
+    const cur = this.timelineZoom();
+    const step = cur < 4 ? 0.5 : 1.0;
+    this.setTimelineZoomAnchored(cur + step);
   }
 
   zoomOut(): void {
-    this.timelineZoom.update(z => Math.max(1, parseFloat((z - 0.5).toFixed(2))));
+    const cur = this.timelineZoom();
+    const step = cur <= 4 ? 0.5 : 1.0;
+    this.setTimelineZoomAnchored(cur - step);
   }
 
   addSplitMarker(): void {
@@ -8971,6 +10036,7 @@ export class EditorComponent implements OnInit, OnDestroy {
           originalSource: ov.originalSource || ov.source || '',
           timestamp: ov.timestamp ?? 0,
           seqTimestamp: parseFloat(seqStart.toFixed(2)),
+          seqDuration: parseFloat(Math.max(0.2, this.getOverlaySeqDuration(ov)).toFixed(2)),
           duration: ov.duration ?? 3,
           fullScreen: Boolean(ov.fullScreen),
           volume: ov.volume ?? 100,
@@ -9053,12 +10119,22 @@ export class EditorComponent implements OnInit, OnDestroy {
   onInspectorSeqStartChange(): void {
     if (!this.inspectorData) return;
     const seqVal = Math.max(0, Number(this.inspectorData.seqTimestamp) || 0);
+    const seqDur = Math.max(0.2, Number(this.inspectorData.seqDuration) || 3);
     this.inspectorData.seqTimestamp = parseFloat(seqVal.toFixed(2));
-    if (this.isAnyRippleActive()) {
-      this.inspectorData.timestamp = parseFloat(this.getRawTimeFromVisTime(seqVal).toFixed(2));
-    } else {
-      this.inspectorData.timestamp = this.inspectorData.seqTimestamp;
-    }
+    const projected = this.projectSeqRangeToRaw(seqVal, seqDur);
+    this.inspectorData.timestamp = projected.rawStart;
+    this.inspectorData.duration = projected.rawDuration;
+    this.onInspectorChange();
+  }
+
+  onInspectorSeqDurationChange(): void {
+    if (!this.inspectorData) return;
+    const seqStart = Math.max(0, Number(this.inspectorData.seqTimestamp) || 0);
+    const seqDur = Math.max(0.2, Number(this.inspectorData.seqDuration) || 0.2);
+    this.inspectorData.seqDuration = parseFloat(seqDur.toFixed(2));
+    const projected = this.projectSeqRangeToRaw(seqStart, seqDur);
+    this.inspectorData.timestamp = projected.rawStart;
+    this.inspectorData.duration = projected.rawDuration;
     this.onInspectorChange();
   }
 
@@ -9098,6 +10174,9 @@ export class EditorComponent implements OnInit, OnDestroy {
         ov.seqTimestamp = Number(this.inspectorData.seqTimestamp);
       } else {
         ov.seqTimestamp = parseFloat(this.getVisTimeFromRawTime(ov.timestamp).toFixed(2));
+      }
+      if (this.inspectorData.seqDuration !== undefined) {
+        ov.seqDuration = Number(this.inspectorData.seqDuration);
       }
       ov.duration = Number(this.inspectorData.duration);
       ov.trackId = Number(this.inspectorData.trackId) || 1;
@@ -9309,8 +10388,10 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   private _textMeasureCtx: CanvasRenderingContext2D | null = null;
 
-  /** Monitördeki gerçek oynatıcı sahnesinin (container-type: inline-size) piksel genişliği — cqi hesapları için. */
+  /** Monitördeki gerçek oynatıcı sahnesinin piksel genişliği ve yüksekliği — cqi ve 1080p WYSIWYG altyazı ölçeklemesi için. */
   readonly playerWidthPx = signal(818);
+  readonly playerHeightPx = signal(460);
+  readonly subtitleScaleFactor = computed(() => Math.max(0.22, this.playerHeightPx() / 1080));
   /** Web fontları yüklendiğinde metin ölçümlerini yeniden tetiklemek için sayaç. */
   readonly fontsReadyTick = signal(0);
   private playerResizeObserver: ResizeObserver | null = null;
@@ -9321,12 +10402,18 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.playerResizeObserver = null;
     const node = el?.nativeElement;
     if (!node || typeof ResizeObserver === 'undefined') return;
-    const w0 = node.getBoundingClientRect().width;
-    if (w0 > 50) this.playerWidthPx.set(w0);
+    const rect0 = node.getBoundingClientRect();
+    if (rect0.width > 50) this.playerWidthPx.set(rect0.width);
+    if (rect0.height > 50) this.playerHeightPx.set(rect0.height);
     this.playerResizeObserver = new ResizeObserver(entries => {
-      const w = entries[0]?.contentRect?.width || 0;
+      const cr = entries[0]?.contentRect;
+      const w = cr?.width || 0;
+      const h = cr?.height || 0;
       if (w > 50 && Math.abs(w - this.playerWidthPx()) > 0.5) {
         this.playerWidthPx.set(w);
+      }
+      if (h > 50 && Math.abs(h - this.playerHeightPx()) > 0.5) {
+        this.playerHeightPx.set(h);
       }
     });
     this.playerResizeObserver.observe(node);
@@ -9657,15 +10744,89 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   // --- FAZ 3: SES EFEKTLERİ (SFX), CANLI BGM & -14 LUFS METOTLARI ---
+  getEffectiveSfxVolume(baseVolume?: number): number {
+    if (this.sfxMuted()) return 0;
+    const base = baseVolume !== undefined && baseVolume !== null ? Number(baseVolume) : 0.85;
+    return Math.max(0, Math.min(2.5, base * this.sfxMasterVolume()));
+  }
+
+  onSfxMasterVolumePercentInput(rawPercent: number | string): void {
+    const pct = Math.max(0, Math.min(200, Number(rawPercent) || 0));
+    this.sfxMasterVolume.set(parseFloat((pct / 100).toFixed(2)));
+    if (pct > 0 && this.sfxMuted()) {
+      this.sfxMuted.set(false);
+    }
+  }
+
+  toggleSfxMute(event?: MouseEvent): void {
+    event?.stopPropagation();
+    const nextMuted = !this.sfxMuted();
+    this.sfxMuted.set(nextMuted);
+    if (!nextMuted && this.sfxMasterVolume() <= 0.01) {
+      this.sfxMasterVolume.set(0.3);
+    }
+    this.persistSfxMasterSettings();
+  }
+
+  persistSfxMasterSettings(): void {
+    const patch: EdlPatchDto = {
+      settings: {
+        sfxMasterVolume: this.sfxMasterVolume(),
+        sfxMuted: this.sfxMuted()
+      }
+    };
+    this.applyOptimisticPatch(patch);
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
+      error: (err) => console.error('Genel SFX ses ayarı kaydedilemedi:', err)
+    });
+  }
+
+  setSingleSfxVolumeQuick(percent: number): void {
+    this.sfxInspectorData.volumePercent = Math.max(0, Math.min(200, Math.round(percent)));
+    this.onSfxInspectorChange();
+    this.saveSfxInspector();
+    const cur = this.selectedSfx();
+    if (cur && percent > 0) {
+      const sfxDur = Math.max(0.15, Number(cur.duration) || 0.5);
+      this.studioEngine.playSynthesizedSfx(
+        cur.presetId || cur.synthPreset || 'whoosh-fast',
+        this.getEffectiveSfxVolume(cur.volume),
+        cur.sourceUrl,
+        sfxDur
+      );
+    }
+  }
+
+  applyVolumeToAllSfx(percent: number): void {
+    const sfxList = this.activeEdl()?.sfxClips || [];
+    if (!sfxList.length) return;
+    const normVol = parseFloat((Math.max(0, Math.min(200, Number(percent) || 0)) / 100).toFixed(2));
+    const updatedList = sfxList.map(s => ({
+      ...s,
+      volume: normVol,
+      userVolumeEdited: true
+    }));
+    this.edl.update(e => e ? { ...e, sfxClips: updatedList } : null);
+    const patch: EdlPatchDto = {
+      sfxClips: updatedList.map(s => ({ ...s, action: 'update' as const }))
+    };
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
+      error: (err) => console.error('Toplu SFX ses güncelleme hatası:', err)
+    });
+  }
+
   previewSfxItem(sfx: SfxLibraryItem, event?: MouseEvent): void {
     event?.stopPropagation();
     this.activePreviewSfx.set(sfx);
-    this.studioEngine.playSynthesizedSfx(sfx.id, 0.85, sfx.sourceUrl);
+    this.studioEngine.playSynthesizedSfx(sfx.id, this.getEffectiveSfxVolume(0.85), sfx.sourceUrl);
   }
 
   previewSfxClip(sfx: EdlSfxClip): void {
     const sfxDur = Math.max(0.15, Number(sfx.duration) || 0.5);
-    this.studioEngine.playSynthesizedSfx(sfx.presetId || sfx.synthPreset || 'whoosh-fast', sfx.volume ?? 0.85, sfx.sourceUrl, sfxDur);
+    const effVol = this.getEffectiveSfxVolume(sfx.volume);
+    if (effVol > 0.001) {
+      this.studioEngine.playSynthesizedSfx(sfx.presetId || sfx.synthPreset || 'whoosh-fast', effVol, sfx.sourceUrl, sfxDur);
+    }
     if (this.videoRef?.nativeElement) {
       this.videoRef.nativeElement.currentTime = sfx.start;
       this.currentTime.set(sfx.start);
@@ -9735,9 +10896,14 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.selectedClipIds.set([]);
     this.selectedSfxId.set(sfx.id);
     const rawStart = Number(sfx.start) || 0;
-    const seqStart = typeof sfx.seqStart === 'number'
-      ? sfx.seqStart
-      : (this.isAnyRippleActive() ? this.getVisTimeFromRawTime(rawStart) : rawStart);
+    const dur = Math.max(0.15, Number(sfx.duration) || 0.5);
+    let seqStart = rawStart;
+    if (this.isAnyRippleActive()) {
+      const range = this.getVisibleRangeFromRawRange(rawStart, dur);
+      seqStart = range.visible ? range.seqStart : this.getVisTimeFromRawTime(rawStart);
+    } else if (typeof sfx.seqStart === 'number') {
+      seqStart = sfx.seqStart;
+    }
     this.sfxInspectorData = {
       id: sfx.id,
       name: sfx.name || sfx.title || 'SFX',
@@ -9773,7 +10939,11 @@ export class EditorComponent implements OnInit, OnDestroy {
     sfx.title = sfx.name;
     sfx.presetId = this.sfxInspectorData.presetId;
     sfx.synthPreset = this.sfxInspectorData.presetId;
-    sfx.volume = Math.max(0, Math.min(2.0, (Number(this.sfxInspectorData.volumePercent) || 0) / 100));
+    const newVol = parseFloat((Math.max(0, Math.min(200, Number(this.sfxInspectorData.volumePercent) ?? 0)) / 100).toFixed(2));
+    if (Math.abs((sfx.volume ?? 0.85) - newVol) > 0.004) {
+      sfx.userVolumeEdited = true;
+    }
+    sfx.volume = newVol;
     sfx.start = parseFloat(rawStart.toFixed(2));
     sfx.seqStart = parseFloat(seqStart.toFixed(2));
     sfx.duration = Math.max(0.2, parseFloat((Number(this.sfxInspectorData.duration) || 1.0).toFixed(2)));
@@ -9805,7 +10975,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.saveSfxInspector();
     const updated = this.selectedSfx();
     if (updated) {
-      this.studioEngine.playSynthesizedSfx(updated.presetId || presetId, updated.volume ?? 0.85, updated.sourceUrl);
+      this.studioEngine.playSynthesizedSfx(updated.presetId || presetId, this.getEffectiveSfxVolume(updated.volume), updated.sourceUrl);
     }
   }
 
@@ -10506,108 +11676,143 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   }
 
-  // --- TIMELINE ÇAKIŞMA ÖNLEYİCİ (NO-OVERLAP GUARD) & MANYETİK SNAP MOTORU ---
+  /**
+   * Görünür sekans aralığını [seqStart, seqStart + seqDuration] kesim haritasından geçirerek
+   * ham kaynak zamanına (rawStart, rawDuration) 1:1 ters projekte eder.
+   * Böylece ortasında 45 saniyelik kesim olan bir katman bile ekranda fareyi 1:1 piksel takip eder.
+   */
+  projectSeqRangeToRaw(seqStart: number, seqDur: number): { rawStart: number; rawDuration: number } {
+    const safeSeqStart = Math.max(0, seqStart);
+    const safeSeqDur = Math.max(0.15, seqDur);
+    if (!this.isAnyRippleActive() || this.activeCuts().length === 0) {
+      return {
+        rawStart: parseFloat(safeSeqStart.toFixed(3)),
+        rawDuration: parseFloat(safeSeqDur.toFixed(3))
+      };
+    }
+    const rawStart = this.getRawTimeFromVisTime(safeSeqStart, true);
+    const rawEnd = Math.max(rawStart + 0.15, this.getRawTimeFromVisTime(safeSeqStart + safeSeqDur, false));
+    return {
+      rawStart: parseFloat(Math.max(0, rawStart).toFixed(3)),
+      rawDuration: parseFloat(Math.max(0.15, rawEnd - rawStart).toFixed(3))
+    };
+  }
+
+  /**
+   * Verilen görünür sekans aralığında [seqStart, seqStart + seqDur] zamanı ASLA kaydırmadan,
+   * preferredTrack ve üzerindeki ilk boş (ve kilitli olmayan) katman numarasını döndürür.
+   */
+  findFirstAvailableTrackAtSeqRange(
+    movingId: string,
+    seqStart: number,
+    seqDur: number,
+    preferredTrack: number
+  ): number {
+    const startTrack = Math.max(1, Math.round(preferredTrack || 1));
+    const allOverlays = this.allOverlaysSignal().filter(o => o.id !== movingId);
+    const candidateEnd = seqStart + Math.max(0.15, seqDur);
+
+    for (let t = startTrack; t <= startTrack + 25; t++) {
+      if (this.isTrackLocked(t)) continue;
+      const itemsOnTrack = allOverlays.filter(o => (Number(o.trackId) || 1) === t);
+      const hasConflict = itemsOnTrack.some(other => {
+        const oStart = this.getOverlaySeqStart(other);
+        const oEnd = oStart + Math.max(0.15, this.getOverlaySeqDuration(other));
+        return seqStart < (oEnd - 0.015) && candidateEnd > (oStart + 0.015);
+      });
+      if (!hasConflict) {
+        if (t > this.customTrackCount()) {
+          this.customTrackCount.set(t);
+        }
+        return t;
+      }
+    }
+    const fallback = startTrack + 1;
+    if (fallback > this.customTrackCount()) {
+      this.customTrackCount.set(fallback);
+    }
+    return fallback;
+  }
+
+  // --- TIMELINE ÇAKIŞMA ÖNLEYİCİ & KONTROL EDİLEBİLİR MANYETİK SNAP MOTORU ---
   resolveOverlayPlacement(
     movingId: string,
     desiredStart: number,
     duration: number,
     desiredTrack: number,
-    desiredSeqOverride?: number
+    desiredSeqOverride?: number,
+    options?: { allowSnap?: boolean; pixelsPerSec?: number; pushOnOverlap?: boolean }
   ): { start: number; seqStart: number; trackId: number; snappedToEdge: boolean; snapTime: number | null } {
     const allOverlays = this.allOverlaysSignal().filter(
       o => o.id !== movingId && (Number(o.trackId) || 1) === desiredTrack
     );
     const rippleActive = this.isAnyRippleActive();
     const toPos = (rawT: number) => (rippleActive ? this.getVisTimeFromRawTime(rawT) : rawT);
-    const toRaw = (posT: number) => (rippleActive ? this.getRawTimeFromVisTime(posT) : posT);
+    const toRaw = (posT: number) => (rippleActive ? this.getRawTimeFromVisTime(posT, true) : posT);
 
     const maxPosDur = Math.max(2, (rippleActive ? this.visibleDuration() : this.totalDuration()) || 60);
     const desiredPos = desiredSeqOverride !== undefined ? desiredSeqOverride : toPos(desiredStart);
     let candidatePos = Math.max(0, Math.min(maxPosDur - 0.2, desiredPos));
     let snapped = false;
     let snapPos: number | null = null;
-    const SNAP_THRESHOLD_SEC = 0.22;
 
-    // 1. Manyetik Uç Yakalama (Magnetic Edge Snapping) + Playhead Yakalama
-    const playheadPos = this.getPlayheadSeqTime();
-    if (Math.abs(candidatePos - playheadPos) <= SNAP_THRESHOLD_SEC) {
-      candidatePos = playheadPos;
-      snapped = true;
-      snapPos = playheadPos;
-    } else if (Math.abs((candidatePos + duration) - playheadPos) <= SNAP_THRESHOLD_SEC) {
-      candidatePos = Math.max(0, playheadPos - duration);
-      snapped = true;
-      snapPos = playheadPos;
-    }
+    const allowSnap = options?.allowSnap ?? this.timelineSnapEnabled();
+    const snapThresholdSec = options?.pixelsPerSec
+      ? Math.min(0.25, 7.0 / Math.max(1, options.pixelsPerSec))
+      : 0.1;
+    const pushOnOverlap = options?.pushOnOverlap ?? false;
 
     const otherRanges = allOverlays
       .map(o => {
         const s = this.getOverlaySeqStart(o);
-        const d = Math.max(0.2, o.duration || 3);
+        const d = Math.max(0.2, this.getOverlaySeqDuration(o));
         return { id: o.id, start: s, end: s + d };
       })
       .sort((a, b) => a.start - b.start);
 
-    for (const other of otherRanges) {
-      if (Math.abs(candidatePos - other.end) <= SNAP_THRESHOLD_SEC) {
-        candidatePos = other.end;
+    // 1. Manyetik Uç Yakalama (Yalnızca Mıknatıs açıkken ve Alt tuşuna basılmıyorken 7px mesafede çalışır)
+    if (allowSnap) {
+      const playheadPos = this.getPlayheadSeqTime();
+      if (Math.abs(candidatePos - playheadPos) <= snapThresholdSec) {
+        candidatePos = playheadPos;
         snapped = true;
-        snapPos = other.end;
-        break;
-      }
-      if (Math.abs((candidatePos + duration) - other.start) <= SNAP_THRESHOLD_SEC) {
-        candidatePos = Math.max(0, other.start - duration);
+        snapPos = playheadPos;
+      } else if (Math.abs((candidatePos + duration) - playheadPos) <= snapThresholdSec) {
+        candidatePos = Math.max(0, playheadPos - duration);
         snapped = true;
-        snapPos = other.start;
-        break;
+        snapPos = playheadPos;
       }
-    }
 
-    // 2. Sert Çakışma Çözücü (Hard Non-Overlap Clamp in Active Timeline Space)
-    for (const blocker of otherRanges) {
-      const bStart = blocker.start;
-      const bEnd = blocker.end;
-      const cEnd = candidatePos + duration;
-
-      if (candidatePos < bEnd - 0.01 && cEnd > bStart + 0.01) {
-        const pushLeftStart = bStart - duration;
-        const pushRightStart = bEnd;
-
-        const distLeft = pushLeftStart >= 0 ? Math.abs(desiredPos - pushLeftStart) : Infinity;
-        const distRight = Math.abs(desiredPos - pushRightStart);
-
-        if (distLeft <= distRight && pushLeftStart >= 0) {
-          const conflictLeft = otherRanges.some(
-            s => s.id !== blocker.id && pushLeftStart < (s.end - 0.01) && (pushLeftStart + duration) > (s.start + 0.01)
-          );
-          if (!conflictLeft) {
-            candidatePos = pushLeftStart;
+      if (!snapped) {
+        for (const other of otherRanges) {
+          if (Math.abs(candidatePos - other.end) <= snapThresholdSec) {
+            candidatePos = other.end;
             snapped = true;
-            snapPos = bStart;
-          } else {
-            candidatePos = pushRightStart;
-            snapped = true;
-            snapPos = bEnd;
+            snapPos = other.end;
+            break;
           }
-        } else {
-          candidatePos = pushRightStart;
-          snapped = true;
-          snapPos = bEnd;
+          if (Math.abs((candidatePos + duration) - other.start) <= snapThresholdSec) {
+            candidatePos = Math.max(0, other.start - duration);
+            snapped = true;
+            snapPos = other.start;
+            break;
+          }
         }
       }
     }
 
-    // 3. Eğer sağa itildiğinde başka bir blokla tekrar kesişiyorsa ilk boşluğa yerleştir
-    let safetyCounter = 0;
-    while (safetyCounter < 20) {
-      const hit = otherRanges.find(
-        b => candidatePos < (b.end - 0.01) && (candidatePos + duration) > (b.start + 0.01)
-      );
-      if (!hit) break;
-      candidatePos = hit.end;
-      snapped = true;
-      snapPos = candidatePos;
-      safetyCounter++;
+    // 2. Sürükleme sırasında (pushOnOverlap === false) öğe ASLA fırlatılmaz!
+    // Yalnızca açıkça istenen otomatik yerleşim senaryolarında (pushOnOverlap === true) boşluğa kaydırır.
+    if (pushOnOverlap) {
+      let safetyCounter = 0;
+      while (safetyCounter < 20) {
+        const hit = otherRanges.find(
+          b => candidatePos < (b.end - 0.01) && (candidatePos + duration) > (b.start + 0.01)
+        );
+        if (!hit) break;
+        candidatePos = hit.end;
+        safetyCounter++;
+      }
     }
 
     const finalSeqStart = parseFloat(Math.max(0, candidatePos).toFixed(2));
@@ -10615,7 +11820,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     const finalSnapRaw = snapPos !== null ? toRaw(snapPos) : null;
 
     return {
-      start: parseFloat(Math.max(0, finalRawStart).toFixed(2)),
+      start: parseFloat(Math.max(0, finalRawStart).toFixed(3)),
       seqStart: finalSeqStart,
       trackId: desiredTrack,
       snappedToEdge: snapped,
@@ -10674,8 +11879,9 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.dragOverlayOriginalStart = ov.timestamp;
         this.dragOverlayOriginalSeqStart = this.getOverlaySeqStart(ov);
         this.dragOverlayOriginalDuration = ov.duration;
+        this.dragOverlayOriginalSeqDuration = Math.max(0.2, this.getOverlaySeqDuration(ov));
         this.dragOverlayOriginalTrack = Number(ov.trackId) || 1;
-        const origSpan = this.getTimelineSpanStyleForSeqRange(this.dragOverlayOriginalSeqStart, ov.duration);
+        const origSpan = this.getTimelineSpanStyleForSeqRange(this.dragOverlayOriginalSeqStart, this.dragOverlayOriginalSeqDuration);
         this.overlayOriginGhost.set({
           trackId: this.dragOverlayOriginalTrack,
           leftPercent: origSpan.leftPercent,
@@ -10700,6 +11906,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.dragOverlayOriginalStart = ov.timestamp;
         this.dragOverlayOriginalSeqStart = this.getOverlaySeqStart(ov);
         this.dragOverlayOriginalDuration = ov.duration;
+        this.dragOverlayOriginalSeqDuration = Math.max(0.2, this.getOverlaySeqDuration(ov));
         this.dragOverlayOriginalTrack = Number(ov.trackId) || 1;
      }
   }
@@ -10714,6 +11921,14 @@ export class EditorComponent implements OnInit, OnDestroy {
      this.dragStartX = event.clientX;
      this.dragSfxOriginalStart = sfx.start || 0;
      this.dragSfxOriginalDuration = Math.max(0.3, sfx.duration || 1.0);
+     if (this.isAnyRippleActive() && this.activeCuts().length > 0) {
+        const r = this.getVisibleRangeFromRawRange(this.dragSfxOriginalStart, this.dragSfxOriginalDuration);
+        this.dragSfxOriginalSeqStart = r.visible ? r.seqStart : this.getVisTimeFromRawTime(this.dragSfxOriginalStart);
+        this.dragSfxOriginalSeqDuration = r.visible ? Math.max(0.15, r.seqDuration) : this.dragSfxOriginalDuration;
+     } else {
+        this.dragSfxOriginalSeqStart = this.dragSfxOriginalStart;
+        this.dragSfxOriginalSeqDuration = this.dragSfxOriginalDuration;
+     }
   }
 
   onSfxResizeStart(event: MouseEvent, sfx: EdlSfxClip, edge: 'left' | 'right'): void {
@@ -10727,6 +11942,14 @@ export class EditorComponent implements OnInit, OnDestroy {
      this.dragStartX = event.clientX;
      this.dragSfxOriginalStart = sfx.start || 0;
      this.dragSfxOriginalDuration = Math.max(0.2, sfx.duration || 1.0);
+     if (this.isAnyRippleActive() && this.activeCuts().length > 0) {
+        const r = this.getVisibleRangeFromRawRange(this.dragSfxOriginalStart, this.dragSfxOriginalDuration);
+        this.dragSfxOriginalSeqStart = r.visible ? r.seqStart : this.getVisTimeFromRawTime(this.dragSfxOriginalStart);
+        this.dragSfxOriginalSeqDuration = r.visible ? Math.max(0.15, r.seqDuration) : this.dragSfxOriginalDuration;
+     } else {
+        this.dragSfxOriginalSeqStart = this.dragSfxOriginalStart;
+        this.dragSfxOriginalSeqDuration = this.dragSfxOriginalDuration;
+     }
   }
 
   onCanvasResizeStart(event: MouseEvent, overlayId: string): void {
@@ -10891,7 +12114,7 @@ export class EditorComponent implements OnInit, OnDestroy {
          return;
      }
 
-     // SFX Sürükleme, Boyutlandırma & Hayalet Önizleme (A2 Ses Efektleri Katmanı — Çakışma Önleyici & Sequence Time Uyumlu)
+     // SFX Sürükleme, Boyutlandırma & Hayalet Önizleme (A2 Ses Efektleri Katmanı — 1:1 Fare Takipli & Sequence Time Uyumlu)
      if ((this.isDraggingSfx || this.isResizingSfx) && this.dragSfxClipId) {
         const sfxList = this.activeEdl()?.sfxClips || [];
         const sfx = sfxList.find(s => s.id === this.dragSfxClipId);
@@ -10902,116 +12125,110 @@ export class EditorComponent implements OnInit, OnDestroy {
         const rect = track.getBoundingClientRect();
         const rippleActive = this.isAnyRippleActive();
         const activeTimelineDur = Math.max(0.5, rippleActive ? this.visibleDuration() : this.totalDuration());
-        const pixelsPerSec = rect.width / activeTimelineDur;
+        const pixelsPerSec = Math.max(1, rect.width / activeTimelineDur);
         const deltaSec = (event.clientX - this.dragStartX) / pixelsPerSec;
+        const allowSnap = this.timelineSnapEnabled() && !event.altKey;
+        const snapThresholdSec = Math.min(0.22, 7.0 / pixelsPerSec);
 
         const toSeq = (rawT: number) => (rippleActive ? this.getVisTimeFromRawTime(rawT) : rawT);
         const toRaw = (seqT: number) => (rippleActive ? this.getRawTimeFromVisTime(seqT, true) : seqT);
 
-        const origSeqStart = toSeq(this.dragSfxOriginalStart);
-        const origDur = Math.max(0.15, this.dragSfxOriginalDuration);
+        const origSeqStart = this.dragSfxOriginalSeqStart;
+        const origSeqDur = Math.max(0.15, this.dragSfxOriginalSeqDuration);
         const otherSfxRanges = sfxList
           .filter(other => other.id !== sfx.id)
           .map(other => {
-            const s = toSeq(Number(other.start) || 0);
-            const d = Math.max(0.15, Number(other.duration) || 0.5);
-            return { id: other.id, start: s, end: s + d };
+            const oRawStart = Number(other.start) || 0;
+            const oRawDur = Math.max(0.15, Number(other.duration) || 0.5);
+            if (rippleActive && this.activeCuts().length > 0) {
+              const r = this.getVisibleRangeFromRawRange(oRawStart, oRawDur);
+              const s = r.visible ? r.seqStart : toSeq(oRawStart);
+              const d = r.visible ? Math.max(0.15, r.seqDuration) : oRawDur;
+              return { id: other.id, start: s, end: s + d };
+            }
+            return { id: other.id, start: oRawStart, end: oRawStart + oRawDur };
           })
           .sort((a, b) => a.start - b.start);
 
         let snapped = false;
         let snapTime: number | null = null;
+        let dispStart = origSeqStart;
+        let dispDur = origSeqDur;
 
         if (this.isResizingSfx) {
            if (this.sfxResizeEdge === 'left') {
-              const origSeqEnd = origSeqStart + origDur;
+              const origSeqEnd = origSeqStart + origSeqDur;
               let newSeqStart = Math.max(0, Math.min(origSeqEnd - 0.15, origSeqStart + deltaSec));
-              for (const other of otherSfxRanges) {
-                 if (other.end <= origSeqEnd + 0.01 && newSeqStart < other.end) {
-                    newSeqStart = other.end;
+              if (allowSnap) {
+                 const playheadSeq = this.getPlayheadSeqTime();
+                 if (Math.abs(newSeqStart - playheadSeq) <= snapThresholdSec && playheadSeq < origSeqEnd - 0.15) {
+                    newSeqStart = playheadSeq;
+                    snapped = true;
+                    snapTime = toRaw(playheadSeq);
                  }
               }
-              if (newSeqStart >= origSeqEnd - 0.15) {
-                 newSeqStart = origSeqEnd - 0.15;
-              }
-              const newDur = Math.max(0.15, origSeqEnd - newSeqStart);
-              let rawStartCandidate = toRaw(newSeqStart);
-              if (rippleActive) {
-                 const cuts = this.activeCuts();
-                 const activeCut = cuts.find(c => rawStartCandidate >= c.start - 0.05 && rawStartCandidate < c.end);
-                 if (activeCut) rawStartCandidate = activeCut.end;
-              }
-              sfx.start = parseFloat(rawStartCandidate.toFixed(2));
-              sfx.seqStart = parseFloat(newSeqStart.toFixed(2));
-              sfx.duration = parseFloat(newDur.toFixed(2));
+              dispStart = newSeqStart;
+              dispDur = Math.max(0.15, origSeqEnd - newSeqStart);
            } else {
-              const curSeqStart = toSeq(Number(sfx.start) || 0);
-              let newSeqEnd = curSeqStart + Math.max(0.15, Math.min(15.0, origDur + deltaSec));
-              for (const other of otherSfxRanges) {
-                 if (other.start >= curSeqStart - 0.01 && newSeqEnd > other.start) {
-                    newSeqEnd = other.start;
+              dispStart = origSeqStart;
+              let newSeqEnd = dispStart + Math.max(0.15, Math.min(30.0, origSeqDur + deltaSec));
+              if (allowSnap) {
+                 const playheadSeq = this.getPlayheadSeqTime();
+                 if (Math.abs(newSeqEnd - playheadSeq) <= snapThresholdSec && playheadSeq > dispStart + 0.15) {
+                    newSeqEnd = playheadSeq;
+                    snapped = true;
+                    snapTime = toRaw(playheadSeq);
                  }
               }
-              const newDur = Math.max(0.15, newSeqEnd - curSeqStart);
-              sfx.duration = parseFloat(newDur.toFixed(2));
+              dispDur = Math.max(0.15, newSeqEnd - dispStart);
            }
+           const projected = this.projectSeqRangeToRaw(dispStart, dispDur);
+           sfx.start = projected.rawStart;
+           sfx.duration = projected.rawDuration;
+           sfx.seqStart = parseFloat(dispStart.toFixed(2));
+           sfx.seqDuration = parseFloat(dispDur.toFixed(2));
         } else {
            let candidateSeq = Math.max(0, Math.min(activeTimelineDur - 0.15, origSeqStart + deltaSec));
-           const playheadSeq = this.getPlayheadSeqTime();
-
-           // Manyetik yakalama (Playhead veya diğer SFX uçları)
-           if (Math.abs(candidateSeq - playheadSeq) <= 0.22) {
-              candidateSeq = playheadSeq;
-              snapped = true;
-              snapTime = toRaw(playheadSeq);
-           }
-           for (const other of otherSfxRanges) {
-              if (Math.abs(candidateSeq - other.end) <= 0.22) {
-                 candidateSeq = other.end;
+           if (allowSnap) {
+              const playheadSeq = this.getPlayheadSeqTime();
+              if (Math.abs(candidateSeq - playheadSeq) <= snapThresholdSec) {
+                 candidateSeq = playheadSeq;
                  snapped = true;
-                 snapTime = toRaw(other.end);
-                 break;
-              }
-              if (Math.abs((candidateSeq + origDur) - other.start) <= 0.22) {
-                 candidateSeq = Math.max(0, other.start - origDur);
-                 snapped = true;
-                 snapTime = toRaw(other.start);
-                 break;
-              }
-           }
-
-           // Çakışma Önleyici (No-Overlap Guard on A2 Track)
-           for (const blocker of otherSfxRanges) {
-              if (candidateSeq < blocker.end - 0.01 && (candidateSeq + origDur) > blocker.start + 0.01) {
-                 const pushLeft = blocker.start - origDur;
-                 const pushRight = blocker.end;
-                 const distLeft = pushLeft >= 0 ? Math.abs(origSeqStart + deltaSec - pushLeft) : Infinity;
-                 const distRight = Math.abs(origSeqStart + deltaSec - pushRight);
-                 candidateSeq = (distLeft <= distRight && pushLeft >= 0) ? pushLeft : pushRight;
-                 snapped = true;
-                 snapTime = toRaw(candidateSeq);
+                 snapTime = toRaw(playheadSeq);
+              } else {
+                 for (const other of otherSfxRanges) {
+                    if (Math.abs(candidateSeq - other.end) <= snapThresholdSec) {
+                       candidateSeq = other.end;
+                       snapped = true;
+                       snapTime = toRaw(other.end);
+                       break;
+                    }
+                    if (Math.abs((candidateSeq + origSeqDur) - other.start) <= snapThresholdSec) {
+                       candidateSeq = Math.max(0, other.start - origSeqDur);
+                       snapped = true;
+                       snapTime = toRaw(other.start);
+                       break;
+                    }
+                 }
               }
            }
 
-           let rawCandidate = toRaw(candidateSeq);
-           if (rippleActive) {
-              const cuts = this.activeCuts();
-              const activeCut = cuts.find(c => rawCandidate >= c.start - 0.05 && rawCandidate < c.end);
-              if (activeCut) rawCandidate = activeCut.end;
-           }
-           sfx.start = parseFloat(rawCandidate.toFixed(2));
-           sfx.seqStart = parseFloat(candidateSeq.toFixed(2));
+           dispStart = candidateSeq;
+           dispDur = origSeqDur;
+           const projected = this.projectSeqRangeToRaw(dispStart, dispDur);
+           sfx.start = projected.rawStart;
+           sfx.duration = projected.rawDuration;
+           sfx.seqStart = parseFloat(dispStart.toFixed(2));
+           sfx.seqDuration = parseFloat(dispDur.toFixed(2));
         }
 
-        const dispStart = toSeq(sfx.start);
-        const curDur = Math.max(0.15, Number(sfx.duration) || origDur);
         if (this.sfxInspectorData && this.sfxInspectorData.id === sfx.id) {
            this.sfxInspectorData.start = sfx.start;
            this.sfxInspectorData.seqStart = parseFloat(dispStart.toFixed(2));
-           this.sfxInspectorData.duration = curDur;
+           this.sfxInspectorData.duration = parseFloat(dispDur.toFixed(2));
         }
-        const endSec = parseFloat((dispStart + curDur).toFixed(2));
-        const span = this.getTimelineSpanStyleForSeqRange(dispStart, curDur);
+        const endSec = parseFloat((dispStart + dispDur).toFixed(2));
+        const span = this.getTimelineSpanStyleForSeqRange(dispStart, dispDur);
         this.timelineGhostPreview.set({
            kind: 'sfx',
            trackId: -2,
@@ -11085,25 +12302,37 @@ export class EditorComponent implements OnInit, OnDestroy {
      if (!track) return;
      const rect = track.getBoundingClientRect();
      const activeTimelineDur = Math.max(0.5, this.isAnyRippleActive() ? this.visibleDuration() : this.totalDuration());
-     const pixelsPerSec = rect.width / activeTimelineDur;
+     const pixelsPerSec = Math.max(1, rect.width / activeTimelineDur);
      const deltaSec = (event.clientX - this.dragStartX) / pixelsPerSec;
+     const allowSnap = this.timelineSnapEnabled() && !event.altKey;
 
      if (this.isDraggingOverlay) {
         const desiredSeqStart = Math.max(0, this.dragOverlayOriginalSeqStart + deltaSec);
-        const desiredRawStart = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(desiredSeqStart) : desiredSeqStart;
+        const desiredRawStart = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(desiredSeqStart, true) : desiredSeqStart;
+        const seqDur = Math.max(0.2, this.dragOverlayOriginalSeqDuration || this.getOverlaySeqDuration(ov));
         
         const deltaTrack = Math.round((this.dragStartY - event.clientY) / 40);
         const maxTrack = Math.max(3, ...this.overlayTrackNumbers());
         const desiredTrack = Math.max(1, Math.min(maxTrack + 1, this.dragOverlayOriginalTrack + deltaTrack));
 
-        // Çakışma Önleyici (No-Overlap) ve Manyetik Snap Çözümlemesi (Canonical Sequence Time üzerinde)
-        const resolved = this.resolveOverlayPlacement(ov.id, desiredRawStart, ov.duration, desiredTrack, desiredSeqStart);
-        ov.timestamp = resolved.start;
+        // 1:1 Fare Takipli Yerleşim (Sürükleme esnasında zorla fırlatma KAPALI, yalnızca opsiyonel 7px mıknatıs)
+        const resolved = this.resolveOverlayPlacement(
+           ov.id,
+           desiredRawStart,
+           seqDur,
+           desiredTrack,
+           desiredSeqStart,
+           { allowSnap, pixelsPerSec, pushOnOverlap: false }
+        );
+        const projected = this.projectSeqRangeToRaw(resolved.seqStart, seqDur);
+        ov.timestamp = projected.rawStart;
+        ov.duration = projected.rawDuration;
         ov.seqTimestamp = resolved.seqStart;
+        ov.seqDuration = parseFloat(seqDur.toFixed(2));
         ov.trackId = resolved.trackId;
 
-        const endSeqSec = parseFloat((resolved.seqStart + ov.duration).toFixed(2));
-        const span = this.getTimelineSpanStyleForSeqRange(resolved.seqStart, ov.duration);
+        const endSeqSec = parseFloat((resolved.seqStart + seqDur).toFixed(2));
+        const span = this.getTimelineSpanStyleForSeqRange(resolved.seqStart, seqDur);
         this.timelineGhostPreview.set({
            kind: 'overlay',
            trackId: ov.trackId,
@@ -11119,7 +12348,9 @@ export class EditorComponent implements OnInit, OnDestroy {
 
         if (this.inspectorData && this.inspectorData.id === ovId) {
             this.inspectorData.timestamp = ov.timestamp;
+            this.inspectorData.duration = ov.duration;
             this.inspectorData.seqTimestamp = ov.seqTimestamp;
+            this.inspectorData.seqDuration = ov.seqDuration;
             this.inspectorData.trackId = ov.trackId;
         }
         this.edl.update(e => e ? { ...e, overlays: [...overlays] } : null);
@@ -11128,63 +12359,85 @@ export class EditorComponent implements OnInit, OnDestroy {
         const otherOnTrack = this.allOverlaysSignal().filter(
            o => o.id !== ov.id && (Number(o.trackId) || 1) === trackNum
         );
-        
+        const snapThresholdSec = Math.min(0.22, 7.0 / pixelsPerSec);
+        const playheadSeq = this.getPlayheadSeqTime();
+        let snapped = false;
+        let snapRawTime: number | null = null;
+        let newSeqStart = this.dragOverlayOriginalSeqStart;
+        let newSeqDur = Math.max(0.25, this.dragOverlayOriginalSeqDuration);
+
         if (this.resizeEdge === 'left') {
-           // Sol kenar boyutlandırma %100 Sequence Time üzerinde yapılır; böylece timestamp asla kesik içine düşüp sıçramaz!
-           const originalSeqEnd = this.dragOverlayOriginalSeqStart + this.dragOverlayOriginalDuration;
-           let newSeqStart = Math.max(0, this.dragOverlayOriginalSeqStart + deltaSec);
-           // Sol taraftaki komşu katmanın üzerine taşmasını engelle
-           for (const other of otherOnTrack) {
-              const oSeqStart = this.getOverlaySeqStart(other);
-              const oSeqEnd = oSeqStart + (other.duration || 3);
-              if (oSeqEnd <= originalSeqEnd + 0.01 && newSeqStart < oSeqEnd) {
-                 newSeqStart = oSeqEnd;
+           const originalSeqEnd = this.dragOverlayOriginalSeqStart + Math.max(0.25, this.dragOverlayOriginalSeqDuration);
+           newSeqStart = Math.max(0, Math.min(originalSeqEnd - 0.25, this.dragOverlayOriginalSeqStart + deltaSec));
+           if (allowSnap) {
+              if (Math.abs(newSeqStart - playheadSeq) <= snapThresholdSec && playheadSeq < originalSeqEnd - 0.25) {
+                 newSeqStart = playheadSeq;
+                 snapped = true;
+                 snapRawTime = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(playheadSeq, true) : playheadSeq;
+              } else {
+                 for (const other of otherOnTrack) {
+                    const oSeqEnd = this.getOverlaySeqStart(other) + Math.max(0.2, this.getOverlaySeqDuration(other));
+                    if (Math.abs(newSeqStart - oSeqEnd) <= snapThresholdSec && oSeqEnd < originalSeqEnd - 0.25) {
+                       newSeqStart = oSeqEnd;
+                       snapped = true;
+                       snapRawTime = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(oSeqEnd, true) : oSeqEnd;
+                       break;
+                    }
+                 }
               }
            }
-           if (newSeqStart >= originalSeqEnd - 0.3) {
-              newSeqStart = originalSeqEnd - 0.3;
-           }
-           const newDuration = originalSeqEnd - newSeqStart;
-           ov.seqTimestamp = parseFloat(newSeqStart.toFixed(2));
-           ov.timestamp = parseFloat((this.isAnyRippleActive() ? this.getRawTimeFromVisTime(newSeqStart) : newSeqStart).toFixed(2));
-           ov.duration = parseFloat(newDuration.toFixed(2));
-           
-           if (this.inspectorData && this.inspectorData.id === ovId) {
-              this.inspectorData.timestamp = ov.timestamp;
-              this.inspectorData.seqTimestamp = ov.seqTimestamp;
-              this.inspectorData.duration = ov.duration;
-           }
+           newSeqDur = Math.max(0.25, originalSeqEnd - newSeqStart);
         } else if (this.resizeEdge === 'right') {
-           const curSeqStart = this.getOverlaySeqStart(ov);
-           let newSeqEnd = curSeqStart + Math.max(0.3, this.dragOverlayOriginalDuration + deltaSec);
-           // Sağ taraftaki komşu katmanın üzerine taşmasını engelle
-           for (const other of otherOnTrack) {
-              const oSeqStart = this.getOverlaySeqStart(other);
-              if (oSeqStart >= curSeqStart - 0.01 && newSeqEnd > oSeqStart) {
-                 newSeqEnd = oSeqStart;
+           newSeqStart = this.dragOverlayOriginalSeqStart;
+           let newSeqEnd = newSeqStart + Math.max(0.25, this.dragOverlayOriginalSeqDuration + deltaSec);
+           newSeqEnd = Math.min(activeTimelineDur, newSeqEnd);
+           if (allowSnap) {
+              if (Math.abs(newSeqEnd - playheadSeq) <= snapThresholdSec && playheadSeq > newSeqStart + 0.25) {
+                 newSeqEnd = playheadSeq;
+                 snapped = true;
+                 snapRawTime = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(playheadSeq, false) : playheadSeq;
+              } else {
+                 for (const other of otherOnTrack) {
+                    const oSeqStart = this.getOverlaySeqStart(other);
+                    if (Math.abs(newSeqEnd - oSeqStart) <= snapThresholdSec && oSeqStart > newSeqStart + 0.25) {
+                       newSeqEnd = oSeqStart;
+                       snapped = true;
+                       snapRawTime = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(oSeqStart, false) : oSeqStart;
+                       break;
+                    }
+                 }
               }
            }
-           const newDuration = Math.max(0.3, newSeqEnd - curSeqStart);
-           ov.seqTimestamp = parseFloat(curSeqStart.toFixed(2));
-           ov.duration = parseFloat(newDuration.toFixed(2));
-           
-           if (this.inspectorData && this.inspectorData.id === ovId) {
-              this.inspectorData.duration = ov.duration;
-           }
+           newSeqDur = Math.max(0.25, newSeqEnd - newSeqStart);
         }
 
-        const dispSeqStart = this.getOverlaySeqStart(ov);
-        const endSeqSec = parseFloat((dispSeqStart + ov.duration).toFixed(2));
-        const span = this.getTimelineSpanStyleForSeqRange(dispSeqStart, ov.duration);
+        const projected = this.projectSeqRangeToRaw(newSeqStart, newSeqDur);
+        ov.timestamp = projected.rawStart;
+        ov.duration = projected.rawDuration;
+        ov.seqTimestamp = parseFloat(newSeqStart.toFixed(2));
+        ov.seqDuration = parseFloat(newSeqDur.toFixed(2));
+
+        if (this.inspectorData && this.inspectorData.id === ovId) {
+           this.inspectorData.timestamp = ov.timestamp;
+           this.inspectorData.duration = ov.duration;
+           this.inspectorData.seqTimestamp = ov.seqTimestamp;
+           this.inspectorData.seqDuration = ov.seqDuration;
+        }
+
+        const endSeqSec = parseFloat((newSeqStart + newSeqDur).toFixed(2));
+        const span = this.getTimelineSpanStyleForSeqRange(newSeqStart, newSeqDur);
         this.timelineGhostPreview.set({
            kind: 'overlay',
            trackId: trackNum,
            leftPercent: span.leftPercent,
            widthPercent: span.widthPercent,
-           label: `${ov.duration.toFixed(1)}sn`,
-           timeLabel: `${dispSeqStart.toFixed(1)}s - ${endSeqSec.toFixed(1)}s`,
-           snapped: false
+           label: `${newSeqDur.toFixed(1)}sn`,
+           timeLabel: `${newSeqStart.toFixed(1)}s - ${endSeqSec.toFixed(1)}s`,
+           snapped
         });
+        this.activeSnapLinePercent.set(
+           snapRawTime !== null ? this.getTimelinePercentForRawTime(snapRawTime) : null
+        );
         this.edl.update(e => e ? { ...e, overlays: [...overlays] } : null);
      }
   }
@@ -11278,6 +12531,19 @@ export class EditorComponent implements OnInit, OnDestroy {
          if (ovId) {
             const ov = this.activeEdl()?.overlays?.find(o => o.id === ovId);
             if (ov) {
+               // Bırakılan saniyeyi (seqStart) ASLA değiştirmeden, aynı katmanda çakışma varsa ilk boş üst katmana (T+1) terfi ettir!
+               const currentTrack = Number(ov.trackId) || 1;
+               const seqStart = this.getOverlaySeqStart(ov);
+               const seqDur = Math.max(0.2, this.getOverlaySeqDuration(ov));
+               const safeTrack = this.findFirstAvailableTrackAtSeqRange(ov.id, seqStart, seqDur, currentTrack);
+               if (safeTrack !== currentTrack) {
+                  ov.trackId = safeTrack;
+                  if (this.inspectorData && this.inspectorData.id === ov.id) {
+                     this.inspectorData.trackId = safeTrack;
+                  }
+                  this.showEditorToast(`Aynı saniye korunarak T${safeTrack} katmanına yerleştirildi`, '📐');
+               }
+
                this.edl.update(e => e ? { ...e, overlays: [...(e.overlays || [])] } : null);
                this.edlService.patchEdl(this.projectId, {
                   overlays: [{ ...ov, action: 'update' } as any]
@@ -11828,5 +13094,244 @@ export class EditorComponent implements OnInit, OnDestroy {
     const secs = Math.floor(seconds % 60);
     const ms = Math.floor((seconds % 1) * 1000);
     return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}.${ms.toString().padStart(3, '0')}`;
+  }
+
+  // --- KURGU SENARYOSU KONTROLÜ, EDİT-SENARYO UYUM DENETİMİ & REVİZYON SİSTEMİ ---
+  readonly showScenarioModal = signal<boolean>(false);
+  readonly isScenarioBusy = signal<boolean>(false);
+  readonly scenarioBannerMessage = signal<string>('');
+  readonly scenarioAuditReport = signal<{
+    isFullyCompliant: boolean;
+    complianceScore: number;
+    totalScenarioItems: number;
+    matchedItems: number;
+    missingItemsCount: number;
+    sparseScenesCount: number;
+    overlapCount: number;
+    summaryText: string;
+    issues: { message: string; timestamp?: number }[];
+  } | null>(null);
+
+  scenarioRevisionInput = '';
+  sceneQuickAddMap: Record<number, string> = {};
+
+  readonly masterScriptData = computed<any | null>(() => {
+    return this.activeEdl()?.masterScript || null;
+  });
+
+  readonly masterScriptScenes = computed<any[]>(() => {
+    const ms = this.masterScriptData();
+    return Array.isArray(ms?.scenes) ? ms.scenes : [];
+  });
+
+  formatSecondsToMmSs(sec: number): string {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`;
+  }
+
+  openScenarioInspectorModal(): void {
+    this.showScenarioModal.set(true);
+    this.runScenarioComplianceAudit(false);
+  }
+
+  seekToScenarioScene(rawSec: number): void {
+    const targetRaw = Math.max(0, Number(rawSec) || 0);
+    if (this.videoRef?.nativeElement) {
+      this.videoRef.nativeElement.currentTime = targetRaw;
+    }
+    this.currentTime.set(targetRaw);
+  }
+
+  isScenarioItemActiveInTimeline(it: any): boolean {
+    if (!it) return false;
+    const overlays = this.activeEdl()?.overlays || [];
+    const rawId = String(it.item_id || '').trim();
+    const expectedTxtId = rawId.startsWith('ad_txt_') ? rawId : `ad_txt_${rawId}`;
+    const primaryUp = String(it.text_primary || '').trim().toUpperCase();
+    const startSec = Number(it.start_sec) || 0;
+
+    return overlays.some(ov => {
+      if (ov.id === expectedTxtId || ov.id === rawId) return true;
+      const ovTxt = String(ov.content || (ov as any).text || '').trim().toUpperCase();
+      const ovStart = Number((ov as any).start ?? ov.timestamp) || 0;
+      return ovTxt === primaryUp && Math.abs(ovStart - startSec) <= 5.0;
+    });
+  }
+
+  getSceneComplianceStatus(sc: any): { ok: boolean; label: string } {
+    const items = Array.isArray(sc?.items) ? sc.items : [];
+    const span = (Number(sc?.end_sec) || 0) - (Number(sc?.start_sec) || 0);
+    if (items.length === 0) {
+      return { ok: false, label: '⚠️ Boş Sahne (0 Öğe)' };
+    }
+    const matched = items.filter((it: any) => this.isScenarioItemActiveInTimeline(it)).length;
+    if (matched < items.length) {
+      return { ok: false, label: `⚠️ ${matched}/${items.length} Öğe Timeline'da` };
+    }
+    if (span >= 80 && items.length <= 1) {
+      return { ok: false, label: `⚠️ Uzun Sahne / Az Vurgu (${items.length} Öğe)` };
+    }
+    return { ok: true, label: `✅ Uyumlu (${items.length}/${items.length} Öğe)` };
+  }
+
+  runScenarioComplianceAudit(openModal = true): void {
+    if (openModal) {
+      this.showScenarioModal.set(true);
+    }
+
+    const scenes = this.masterScriptScenes();
+    const overlays = this.activeEdl()?.overlays || [];
+    const issues: { message: string; timestamp?: number }[] = [];
+
+    let totalScenarioItems = 0;
+    let matchedItems = 0;
+    let sparseScenesCount = 0;
+
+    for (const sc of scenes) {
+      const items = Array.isArray(sc.items) ? sc.items : [];
+      const span = (Number(sc.end_sec) || 0) - (Number(sc.start_sec) || 0);
+      if (items.length === 0 || (span >= 80 && items.length <= 1)) {
+        sparseScenesCount++;
+        issues.push({
+          message: `Sahne #${sc.scene_id} (${span.toFixed(0)}sn): Sadece ${items.length} öğe var, zenginleştirme önerilir`,
+          timestamp: Number(sc.start_sec) || 0
+        });
+      }
+
+      for (const it of items) {
+        totalScenarioItems++;
+        if (this.isScenarioItemActiveInTimeline(it)) {
+          matchedItems++;
+        } else {
+          issues.push({
+            message: `Sahne #${sc.scene_id}: "${it.text_primary}" senaryoda var ancak timeline'da eksik`,
+            timestamp: Number(it.start_sec) || Number(sc.start_sec) || 0
+          });
+        }
+      }
+    }
+
+    // Dikey yazı çakışması denetimi
+    const textOverlays = overlays.filter(o => o.type === 'text');
+    let overlapCount = 0;
+    for (let i = 0; i < textOverlays.length; i++) {
+      const a = textOverlays[i];
+      const aS = Number((a as any).start ?? a.timestamp) || 0;
+      const aE = Number((a as any).end ?? (aS + (a.duration || 3)));
+      const aX = Number(a.positionX ?? 19);
+      const aY = Number(a.positionY ?? 20);
+      for (let j = i + 1; j < textOverlays.length; j++) {
+        const b = textOverlays[j];
+        const bS = Number((b as any).start ?? b.timestamp) || 0;
+        const bE = Number((b as any).end ?? (bS + (b.duration || 3)));
+        if (Math.min(aE, bE) <= Math.max(aS, bS) + 0.1) continue;
+        const bX = Number(b.positionX ?? 19);
+        const bY = Number(b.positionY ?? 20);
+        if (Math.abs(aX - bX) <= 12 && Math.abs(aY - bY) < 9.5) {
+          overlapCount++;
+          issues.push({
+            message: `Yazı çakışması: "${a.content || (a as any).text}" ile "${b.content || (b as any).text}" üst üste biniyor`,
+            timestamp: aS
+          });
+        }
+      }
+    }
+
+    const missingItemsCount = Math.max(0, totalScenarioItems - matchedItems);
+    const totalChecks = Math.max(1, totalScenarioItems + scenes.length);
+    const penalty = missingItemsCount + sparseScenesCount + overlapCount;
+    const complianceScore = Math.max(0, Math.min(100, Math.round(((totalChecks - penalty) / totalChecks) * 100)));
+    const isFullyCompliant = missingItemsCount === 0 && sparseScenesCount === 0 && overlapCount === 0 && scenes.length > 0;
+
+    const summaryText = isFullyCompliant
+      ? `Tüm ${scenes.length} sahne ve ${totalScenarioItems} senaryo öğesi timeline üzerindeki editle %100 uyumlu, eksik veya çakışan yazı yok.`
+      : `${missingItemsCount} eksik senaryo öğesi, ${sparseScenesCount} az öğeli/boş sahne ve ${overlapCount} yazı çakışması tespit edildi. "Senaryoyu Tekrar Uygula" ile tamamını otomatik onarabilirsiniz.`;
+
+    this.scenarioAuditReport.set({
+      isFullyCompliant,
+      complianceScore,
+      totalScenarioItems,
+      matchedItems,
+      missingItemsCount,
+      sparseScenesCount,
+      overlapCount,
+      summaryText,
+      issues
+    });
+  }
+
+  reapplyScenarioAndRefreshEdit(): void {
+    if (!this.projectId || this.isScenarioBusy()) return;
+    this.isScenarioBusy.set(true);
+    this.onDemandAiStatus.set('🔄 Senaryo timeline üzerine tekrar uygulanıyor...');
+
+    this.edlService.approveScenario(this.projectId).subscribe({
+      next: (dto) => {
+        this.isScenarioBusy.set(false);
+        this.onDemandAiStatus.set('');
+        if (dto?.edl) {
+          this.edl.set(dto.edl);
+        } else {
+          this.loadEdl();
+        }
+        this.scenarioBannerMessage.set('Kurgu senaryosu ve eksik sahneler timeline üzerine başarıyla uygulandı!');
+        setTimeout(() => this.runScenarioComplianceAudit(false), 150);
+      },
+      error: (err) => {
+        this.isScenarioBusy.set(false);
+        this.onDemandAiStatus.set('');
+        console.error('Senaryo tekrar uygulanamadı:', err);
+        alert('Senaryo uygulanırken hata oluştu: ' + (err.error?.detail || err.message));
+      }
+    });
+  }
+
+  submitEditorScenarioRevision(reapplyImmediately = false): void {
+    const fb = this.scenarioRevisionInput.trim();
+    if (!this.projectId || !fb || this.isScenarioBusy()) return;
+
+    this.isScenarioBusy.set(true);
+    this.edlService.reviseScenario(this.projectId, fb).subscribe({
+      next: (dto) => {
+        this.scenarioRevisionInput = '';
+        if (dto?.edl) {
+          this.edl.set(dto.edl);
+        }
+        if (reapplyImmediately) {
+          this.isScenarioBusy.set(false);
+          this.reapplyScenarioAndRefreshEdit();
+        } else {
+          this.isScenarioBusy.set(false);
+          this.scenarioBannerMessage.set(`Revizyon ("${fb}") senaryoya ve edite işlendi!`);
+          setTimeout(() => this.runScenarioComplianceAudit(false), 150);
+        }
+      },
+      error: (err) => {
+        this.isScenarioBusy.set(false);
+        console.error('Senaryo revizyon hatası:', err);
+        alert('Revizyon uygulanamadı: ' + (err.error?.detail || err.message));
+      }
+    });
+  }
+
+  quickAddScenarioItem(sceneId: number): void {
+    const text = (this.sceneQuickAddMap[sceneId] || '').trim();
+    if (!text) return;
+    this.sceneQuickAddMap[sceneId] = '';
+    this.scenarioRevisionInput = `${sceneId}. sahneye '${text}' başlığı ekle`;
+    this.submitEditorScenarioRevision(false);
+  }
+
+  quickRemoveScenarioItem(sceneId: number, primaryText: string): void {
+    if (!primaryText) return;
+    this.scenarioRevisionInput = `${sceneId}. sahnedeki '${primaryText}' yazısını kaldır`;
+    this.submitEditorScenarioRevision(false);
+  }
+
+  quickEnrichSingleScene(sceneId: number): void {
+    this.scenarioRevisionInput = `${sceneId}. sahneyi konuşma metnine göre otomatik zenginleştir`;
+    this.submitEditorScenarioRevision(false);
   }
 }

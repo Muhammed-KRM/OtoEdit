@@ -8,6 +8,11 @@ export interface CutItem {
   /** Jump-Cut ince ayarı uygulanmadan önceki orijinal (AI) sınırlar */
   origStart?: number;
   origEnd?: number;
+  /** Kesim Payı Ayarı için değişmez kök sınırlar (üst üste binmeyi önler) */
+  baseStart?: number;
+  baseEnd?: number;
+  /** Kesim payı daraltıldığında süresi çok kısaldığı için geçici bastırılan kesim */
+  suppressedByPadding?: boolean;
 }
 
 export interface OverlayKeyframe {
@@ -59,8 +64,10 @@ export interface EdlSfxClip {
   synthPreset?: string;
   start: number;
   seqStart?: number;
+  seqDuration?: number;
   duration: number;
   volume?: number;
+  userVolumeEdited?: boolean;
   fadeIn?: number;
   fadeOut?: number;
   peaks?: number[];
@@ -95,6 +102,8 @@ export interface OverlayItem {
   timestamp: number;
   /** Görünür Sekans Zamanı (Ripple Timeline başlangıç saniyesi - 0ms kaymasız hizalama için) */
   seqTimestamp?: number;
+  /** Görünür Sekans Süresi (Ripple Timeline üzerinde kesimlerden etkilenmeyen görünür süre) */
+  seqDuration?: number;
   duration: number;
   /** Video katmanları (type === 'video') için: Tam ekran B-Roll (true) veya PiP (false) */
   fullScreen?: boolean;
@@ -216,6 +225,8 @@ export interface SuggestionItem {
   timestamp: number;
   /** Görünür Sekans Zamanı (Ripple Timeline başlangıç saniyesi - 0ms kaymasız hizalama için) */
   seqTimestamp?: number;
+  /** Görünür Sekans Süresi (Ripple Timeline üzerinde kesimlerden etkilenmeyen görünür süre) */
+  seqDuration?: number;
   duration: number;
   /** Video katmanları (type === 'video') için: Tam ekran B-Roll (true) veya PiP (false) */
   fullScreen?: boolean;
@@ -290,8 +301,20 @@ export interface EdlSettings {
   backgroundMusic?: BackgroundMusicConfig;
   bgmVolume?: number;
   bgmAutoDuck?: boolean;
+  /** Genel Ses Efektleri (SFX) Kanal Çarpanı (0.0 - 2.0, varsayılan: 1.0 = %100) */
+  sfxMasterVolume?: number;
+  /** Genel Ses Efektleri Kanalını Sessize Al */
+  sfxMuted?: boolean;
   colorGrading?: ColorGradingConfig;
   videoClips?: VideoClipItem[];
+  /** Hafif klip bölme noktaları (tüm videoClips dizisini kopyalamadan O(1) bölme için) */
+  splitPoints?: number[];
+  /** Son uygulanan mutlak kesim payı ayarları (ms) */
+  cutPadding?: {
+    startOffsetMs: number;
+    endOffsetMs: number;
+    scope?: 'all' | 'silence' | 'retake';
+  };
 }
 
 export interface EdlTemplate {
@@ -327,6 +350,7 @@ export interface EdlContent {
   suggestions?: SuggestionItem[];
   template?: EdlTemplate;
   audioPeaks?: number[];
+  masterScript?: any;
 }
 
 export interface EdlPatchDto {

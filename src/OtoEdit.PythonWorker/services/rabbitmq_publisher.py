@@ -86,15 +86,31 @@ class RabbitMQPublisher:
                         )
             raise last_error
 
-    def publish_stage_changed(self, project_id: str, video_id: str, asama: str, yuzde: int, mesaj: str = ""):
+    def publish_stage_changed(
+        self,
+        project_id: str,
+        video_id: str,
+        asama: str,
+        yuzde: int,
+        mesaj: str = "",
+        kalan_saniye: int | None = None,
+        tamamlanan_adim: int | None = None,
+        toplam_adim: int | None = None,
+    ):
         """Pipeline aşama ilerleme bildirimini .NET'e gönderir."""
         payload = {
             "projectId": project_id,
             "videoId": video_id,
             "asama": asama,
             "yuzde": yuzde,
-            "mesaj": mesaj
+            "mesaj": mesaj,
         }
+        if kalan_saniye is not None:
+            payload["kalanSaniye"] = max(0, int(kalan_saniye))
+        if tamamlanan_adim is not None:
+            payload["tamamlananAdim"] = int(tamamlanan_adim)
+        if toplam_adim is not None:
+            payload["toplamAdim"] = int(toplam_adim)
         self.publish(RabbitMQConstants.EXCHANGE_STAGE_CHANGED, payload)
 
     def publish_analysis_completed(self, project_id: str, video_id: str, edl_json: dict):
@@ -144,9 +160,27 @@ class RabbitMQPublisher:
         self.publish(RabbitMQConstants.EXCHANGE_RENDER_COMPLETED, payload)
         logger.info(f"RenderCompletedEvent yayınlandı: RenderJobId={render_job_id}")
 
-    def publish_render_progress(self, render_job_id: str, project_id: str, yuzde: int, mesaj: str = ""):
+    def publish_render_progress(
+        self,
+        render_job_id: str,
+        project_id: str,
+        yuzde: int,
+        mesaj: str = "",
+        kalan_saniye: int | None = None,
+        tamamlanan_adim: int | None = None,
+        toplam_adim: int | None = None,
+    ):
         """Render aşama ilerleme bildirimini .NET'e gönderir."""
-        self.publish_stage_changed(project_id, render_job_id, PipelineStage.RENDER, yuzde, mesaj)
+        self.publish_stage_changed(
+            project_id,
+            render_job_id,
+            PipelineStage.RENDER,
+            yuzde,
+            mesaj,
+            kalan_saniye=kalan_saniye,
+            tamamlanan_adim=tamamlanan_adim,
+            toplam_adim=toplam_adim,
+        )
 
     def _close(self):
         try:

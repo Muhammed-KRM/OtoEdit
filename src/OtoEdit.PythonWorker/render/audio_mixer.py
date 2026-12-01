@@ -239,21 +239,33 @@ class AudioMixer:
         if not prepared_clips or max_end_sample <= 0:
             return None
 
-        master_buf = np.zeros((max_end_sample, 2), dtype=np.float32)
-        for dest_start, clip_pcm in prepared_clips:
-            dest_end = dest_start + clip_pcm.shape[0]
-            master_buf[dest_start:dest_end] += clip_pcm
-
-        np.clip(master_buf, -1.0, 1.0, out=master_buf)
-        master_i16 = (master_buf * 32767.0).astype(np.int16)
-
         os.makedirs(temp_dir, exist_ok=True)
         master_wav_path = os.path.join(temp_dir, "sfx_master_premix.wav")
+
+        # Bellek-dostu (Streaming) 10sn pencereli WAV yazımı:
+        # 30-90 dakikalık videolarda 2.5 GB tek parça float/int16 tahsisi yerine yalnızca ~3.5 MB sabit RAM kullanır!
+        chunk_frames = sample_rate * 10
         with wave.open(master_wav_path, "wb") as wf:
             wf.setnchannels(2)
             wf.setsampwidth(2)
             wf.setframerate(sample_rate)
-            wf.writeframes(master_i16.tobytes())
+
+            for chunk_start in range(0, max_end_sample, chunk_frames):
+                chunk_end = min(max_end_sample, chunk_start + chunk_frames)
+                c_len = chunk_end - chunk_start
+                chunk_buf = np.zeros((c_len, 2), dtype=np.float32)
+
+                for dest_start, clip_pcm in prepared_clips:
+                    dest_end = dest_start + clip_pcm.shape[0]
+                    if dest_end <= chunk_start or dest_start >= chunk_end:
+                        continue
+                    ov_s = max(chunk_start, dest_start)
+                    ov_e = min(chunk_end, dest_end)
+                    chunk_buf[ov_s - chunk_start : ov_e - chunk_start] += clip_pcm[ov_s - dest_start : ov_e - dest_start]
+
+                np.clip(chunk_buf, -1.0, 1.0, out=chunk_buf)
+                chunk_buf *= np.float32(32767.0)
+                wf.writeframes(chunk_buf.astype(np.int16).tobytes())
 
         return master_wav_path if os.path.isfile(master_wav_path) else None
 
@@ -262,8 +274,10 @@ class AudioMixer:
         cls,
         speech_audio_stream: Any,
         sfx_clips: List[Dict[str, Any]],
-        temp_dir: str = "/app/temp",
-        resolver_fn: Optional[Callable[..., Optional[str]]] = None
+        temp_dir: str = "/tmp/otoedit_temp",
+        resolver_fn: Optional[Callable[..., Optional[str]]] = None,
+        master_volume: float = 1.0,
+        sfx_muted: bool = False,
     ) -> Any:
         """
         Zaman çizgisindeki çoklu SFX (Whoosh, Pop, Ding vb.) ses kliplerini
@@ -271,6 +285,10 @@ class AudioMixer:
         """
         if not ffmpeg or not sfx_clips:
             return speech_audio_stream
+        if sfx_muted or float(master_volume) <= 0.001:
+            sfx_clips = [c for c in sfx_clips if isinstance(c, dict) and str(c.get("id", "")).startswith("vid_aud_")]
+            if not sfx_clips:
+                return speech_audio_stream
 
         try:
             resolved_specs: List[Dict[str, Any]] = []
@@ -306,14 +324,20 @@ class AudioMixer:
                 duration = float(clip.get("duration") or 0.0)
                 trim_start = max(0.0, float(clip.get("trimStart") or clip.get("trim_start") or 0.0))
                 raw_vol = float(clip.get("volume") if clip.get("volume") is not None else 0.8)
-                # Eğer volume 0..100 yüzdelik olarak geldiyse (örn. video overlay volume=100) 0.0..1.0 aralığına çevir
-                volume = (raw_vol / 100.0) if raw_vol > 1.5 else raw_vol
-                # SFX ses efektlerinin konuşma sesleri altında ezilmemesi için net duyulabilir seviyeye yükselt
-                if 0.01 <= volume <= 0.40:
-                    volume = min(1.0, volume * 3.5)
-                elif 0.40 < volume < 0.70:
-                    volume = min(1.0, volume * 1.5)
-                if volume <= 0.005:
+                # Eğer volume 0..100 yüzdelik olarak geldiyse (örn. video overlay volume=100) 0.0..1.0 aralığına çevir (> 2.5 eşiği ile %100-%200 SFX boost korunur!)
+                volume = (raw_vol / 100.0) if raw_vol > 2.5 else raw_vol
+                user_edited = bool(clip.get("userVolumeEdited", False))
+                # Yalnızca otomatik yönetmenin varsayılan düşük (0.18-0.22) değerlerinde konuşma altı duyulabilirlik dengelemesi uygula;
+                # kullanıcı tekil sesi elle ayarladıysa seçtiği oranı birebir koru!
+                if not user_edited and not str(clip.get("id", "")).startswith("vid_aud_"):
+                    if 0.01 <= volume <= 0.30:
+                        volume = min(1.0, volume * 2.5)
+                    elif 0.30 < volume < 0.60:
+                        volume = min(1.0, volume * 1.35)
+                is_vid_aud = str(clip.get("id", "")).startswith("vid_aud_")
+                master_gain = float(clip.get("masterGain", 1.0)) * (1.0 if is_vid_aud else float(master_volume))
+                volume = max(0.0, min(2.5, volume * master_gain))
+                if volume <= 0.003:
                     continue
                 fade_in = float(clip.get("fadeIn") or 0.0)
                 fade_out = float(clip.get("fadeOut") or 0.0)
@@ -437,3 +461,135 @@ class AudioMixer:
         except Exception as ex:
             logger.error(f"Loudnorm uygulama hatası: {ex}")
             return audio_stream
+
+    @classmethod
+    def detect_single_ear_pan_filter(cls, media_path: str) -> Optional[str]:
+        """
+        Kablosuz yaka mikrofonlarının (DJI Mic, Rode Wireless vb.) 'Split / Tek Vericili Stereo'
+        modunda kaydettiği (bir kanal konuşma dolu, diğer kanal tamamen boş/-70 dB) videoları
+        otomatik tespit eder ve aktif kanalı her iki kulağa (FL + FR) ortalayan FFmpeg `pan`
+        filtresini döner. Gerçek stereo kayıtlarda `None` döner ve orijinal sahneyi korur.
+        """
+        if not media_path:
+            return None
+        is_remote = media_path.startswith(("http://", "https://"))
+        if not is_remote and not os.path.isfile(media_path):
+            return None
+
+        try:
+            probe_cmd = [
+                "ffprobe", "-v", "error",
+                "-select_streams", "a:0",
+                "-show_entries", "stream=channels:format=duration",
+                "-of", "default=noprint_wrappers=1",
+                media_path,
+            ]
+            pr = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=15)
+            if pr.returncode != 0 or not pr.stdout.strip():
+                return None
+
+            channels = 0
+            duration = 0.0
+            for raw_line in pr.stdout.splitlines():
+                line = raw_line.strip()
+                if line.startswith("channels="):
+                    try:
+                        channels = int(line.split("=", 1)[1])
+                    except ValueError:
+                        pass
+                elif line.startswith("duration="):
+                    try:
+                        duration = float(line.split("=", 1)[1])
+                    except ValueError:
+                        pass
+
+            if channels != 2:
+                return None
+
+            if duration > 45.0:
+                sample_Windows = [
+                    (round(min(5.0, duration * 0.08), 2), 15.0),
+                    (round(duration * 0.42, 2), 15.0),
+                    (round(duration * 0.76, 2), 15.0),
+                ]
+            else:
+                sample_Windows = [(0.0, 30.0)]
+
+            def _parse_db(val_str: str) -> float:
+                cleaned = val_str.strip().split()[0].lower()
+                if cleaned in ("-inf", "-infinity", "nan", ""):
+                    return -120.0
+                try:
+                    return float(cleaned)
+                except ValueError:
+                    return -120.0
+
+            active_slices: List[Tuple[float, float, float, float]] = []
+            for ss, win_dur in sample_Windows:
+                cmd = [
+                    "ffmpeg", "-hide_banner", "-nostats",
+                    "-ss", f"{ss:.2f}", "-t", f"{win_dur:.2f}",
+                    "-i", media_path,
+                    "-vn", "-sn", "-dn",
+                    "-af", "astats=metadata=0:reset=0",
+                    "-f", "null", "-",
+                ]
+                st = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+                cur_ch = 0
+                ch_rms: Dict[int, float] = {}
+                ch_peak: Dict[int, float] = {}
+                for raw_line in (st.stderr or "").splitlines():
+                    if "Channel: 1" in raw_line:
+                        cur_ch = 1
+                    elif "Channel: 2" in raw_line:
+                        cur_ch = 2
+                    elif "Overall" in raw_line:
+                        cur_ch = 0
+                    elif cur_ch in (1, 2):
+                        if "RMS level dB:" in raw_line:
+                            ch_rms[cur_ch] = _parse_db(raw_line.split("RMS level dB:", 1)[1])
+                        elif "Peak level dB:" in raw_line:
+                            ch_peak[cur_ch] = _parse_db(raw_line.split("Peak level dB:", 1)[1])
+
+                if 1 in ch_rms and 2 in ch_rms:
+                    r1, r2 = ch_rms[1], ch_rms[2]
+                    p1, p2 = ch_peak.get(1, r1), ch_peak.get(2, r2)
+                    if max(r1, r2) > -46.0:
+                        active_slices.append((r1, r2, p1, p2))
+
+            if not active_slices:
+                return None
+
+            avg_r1 = sum(x[0] for x in active_slices) / len(active_slices)
+            avg_r2 = sum(x[1] for x in active_slices) / len(active_slices)
+
+            left_only = (
+                avg_r1 > -46.0
+                and avg_r2 < -48.0
+                and (avg_r1 - avg_r2) >= 22.0
+                and all((r1 - r2) >= 18.0 for r1, r2, _, _ in active_slices)
+            )
+            if left_only:
+                logger.info(
+                    f"🎧 Tek kulak (Sol/FL) mikrofon kaydı tespit edildi "
+                    f"(FL={avg_r1:.1f} dB, FR={avg_r2:.1f} dB) -> Her iki kulağa ortalanıyor (Dual-Mono)."
+                )
+                return "pan=stereo|c0=c0|c1=c0"
+
+            right_only = (
+                avg_r2 > -46.0
+                and avg_r1 < -48.0
+                and (avg_r2 - avg_r1) >= 22.0
+                and all((r2 - r1) >= 18.0 for r1, r2, _, _ in active_slices)
+            )
+            if right_only:
+                logger.info(
+                    f"🎧 Tek kulak (Sağ/FR) mikrofon kaydı tespit edildi "
+                    f"(FL={avg_r1:.1f} dB, FR={avg_r2:.1f} dB) -> Her iki kulağa ortalanıyor (Dual-Mono)."
+                )
+                return "pan=stereo|c0=c1|c1=c1"
+
+            return None
+        except Exception as ex:
+            logger.warning(f"Ses kanalı simetri kontrolü atlandı ({media_path}): {ex}")
+            return None

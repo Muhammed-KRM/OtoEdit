@@ -907,6 +907,33 @@ class TakeAligner:
                     i = nxt_i
                     continue
 
+            # 4A-2. Tek bağlaç köprülü anlık yeniden başlama ('DİJİTAL Peki dijital sistemler' -> ilk 'DİJİTAL' kesilir)
+            if nxt_i + 1 < len(words):
+                nxt2_i = nxt_i + 1
+                while nxt2_i < len(words) and words[nxt2_i].index in cut_word_indices:
+                    nxt2_i += 1
+                if nxt2_i < len(words):
+                    w3_conn = words[nxt2_i]
+                    nw3_conn = self.normalize_word(w3_conn.word)
+                    if (
+                        len(nw1) >= 4
+                        and nw2 in self.SINGLE_ORPHAN_CONNECTORS
+                        and self.is_word_match(w1.word, w3_conn.word)
+                        and not w1.word.strip().endswith(('.', '!', '?'))
+                        and (w3_conn.start - w1.end) <= 3.5
+                    ):
+                        _register_cut(
+                            start_w_idx=w1.index,
+                            end_w_idx=w1.index,
+                            reason="smart_retake",
+                            command=f"Bağlaçlı Anlık Yeniden Başlama: '{w1.word}' -> '{w2.word} {w3_conn.word}'",
+                            kept_start_w_idx=w2.index,
+                            kept_end_w_idx=w3_conn.index,
+                            confidence=0.95,
+                        )
+                        i = nxt_i
+                        continue
+
             # 4B. Ardışık tek kelime tekrarı veya fonetik dil sürçmesi (arada >= 0.18s duraklama ile)
             is_exact_dup = (nw1 == nw2 and len(nw1) >= 2 and gap >= 0.22)
             is_slip_dup = (
@@ -1018,6 +1045,75 @@ class TakeAligner:
                         kept_end_w_idx=nxt_alive[min(len(nxt_alive) - 1, 3)].index,
                         confidence=0.95 if (is_repeat or is_acoustic_repeat) else 0.90,
                     )
+
+        # 4D. ÇİFT-TARAFLI GERÇEK HAM SESSİZLİKLE YALITILMIŞ ÖN-TELAFFUZ PROVASI VE TEKRARLANAN TEKİL KELİMELER
+        # ÖNEMLİ SIFIR-REGRESYON KURALI: Boşluklar kesilmiş kelimelerin üzerinden atlanarak DEĞİL, doğrudan ham
+        # komşu kelimelere göre ölçülür; böylece Mid-Sentence Stitch önekleri ('George || Orwell') veya cümle sonu
+        # kelimeleri ('...hesaplamak için', 'Diyerek') ASLA yanlışlıkla yalıtılmış ada sanılmaz!
+        rehearsal_chunks = self.split_into_chunks(words, gap_threshold=1.60)
+        for rc_idx in range(len(rehearsal_chunks) - 1):
+            cur_rc = rehearsal_chunks[rc_idx]
+            nxt_rc = rehearsal_chunks[rc_idx + 1]
+            # Adanın tamamı kesilmemiş olmalı (kısmen kesilmiş stitch öneklerine dokunma!)
+            if any(w.index in cut_word_indices for w in cur_rc.words):
+                continue
+            cur_alive = cur_rc.words
+            nxt_alive = [w for w in nxt_rc.words if w.index not in cut_word_indices]
+            if not cur_alive or not nxt_alive or len(cur_alive) > 4:
+                continue
+
+            first_raw_idx = cur_alive[0].index
+            last_raw_idx = cur_alive[-1].index
+            raw_prev_gap = cur_alive[0].start - (words[first_raw_idx - 1].end if first_raw_idx > 0 else 0.0)
+            raw_next_gap = (words[last_raw_idx + 1].start - cur_alive[-1].end) if (last_raw_idx + 1 < len(words)) else 0.0
+            if raw_prev_gap < 1.8 or raw_next_gap < 1.8:
+                continue
+
+            cur_norms = [self.normalize_word(w.word) for w in cur_alive if self.normalize_word(w.word)]
+            if not cur_norms or cur_norms[0] in self.CONNECTORS:
+                continue
+
+            nxt_window = [
+                w for w in words[nxt_alive[0].index : min(len(words), nxt_alive[0].index + 20)]
+                if w.index not in cut_word_indices
+            ]
+            prev_window = [
+                w for w in words[max(0, first_raw_idx - 12) : first_raw_idx]
+                if w.index not in cut_word_indices
+            ]
+
+            # 1) Ön-Telaffuz Provası: Yalıtılmış 1-4 kelimelik adadaki içerik kelimelerinin tamamı sonraki cümlede geçiyorsa
+            content_cur = [cw for cw in cur_norms if cw not in self.CONNECTORS and len(cw) >= 4]
+            all_rehearsed_in_next = bool(
+                content_cur
+                and all(
+                    any(self.is_word_match(cw, nw.word) for nw in nxt_window)
+                    for cw in content_cur
+                )
+                and not cur_alive[-1].word.strip().endswith(('.', '!', '?'))
+            )
+
+            # 2) Önceki cümlenin ilk kelimesini tekrarlayıp vazgeçilen yalıtılmış tek kelime ('Gerçekten ...? || Gerçekten || [6.5s]')
+            is_echoed_abandoned_single = bool(
+                len(cur_alive) == 1
+                and raw_next_gap >= 2.5
+                and len(cur_norms[0]) >= 5
+                and not cur_alive[0].word.strip().endswith(('.', '!', '?'))
+                and cur_norms[0] not in STANDALONE_VALID_SINGLE_WORDS
+                and any(self.is_word_match(cur_norms[0], pw.word) for pw in prev_window)
+            )
+
+            if all_rehearsed_in_next or is_echoed_abandoned_single:
+                label_4d = "Ön-Telaffuz Provası" if all_rehearsed_in_next else "Yankı Tereddüt Kelimesi"
+                _register_cut(
+                    start_w_idx=cur_alive[0].index,
+                    end_w_idx=cur_alive[-1].index,
+                    reason="smart_retake",
+                    command=f"{label_4d}: {' '.join(w.word for w in cur_alive)}",
+                    kept_start_w_idx=nxt_alive[0].index,
+                    kept_end_w_idx=nxt_alive[min(len(nxt_alive) - 1, 5)].index,
+                    confidence=0.94,
+                )
 
         cuts.sort(key=lambda c: c.start)
         merged_cuts: List[RetakeCut] = []

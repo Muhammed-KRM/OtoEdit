@@ -194,7 +194,7 @@ class EdlBuilder:
                 if isinstance(composed.get("master_script"), dict):
                     master_script_dict = composed.get("master_script")
             except Exception as ad_err:
-                logger.warning(f"LlmDirector uyarısı: {ad_err}")
+                logger.warning(f"LlmDirector uyarısı: {ad_err}", exc_info=True)
 
         # 4. Otonom Yönetmen (ProactiveDirector) önerilerini üret
         proactive_sugs = []
@@ -221,6 +221,7 @@ class EdlBuilder:
                 faceTrackingEnabled=(target_format_str in ("9:16", "1:1")),
                 gestureCommandsEnabled=len(commands) > 0,
                 subtitlesEnabled=bool(subtitles_enabled),
+                sfxMasterVolume=0.30,
             ),
             transcript=transcript_dict,
             cuts=sorted_cuts,

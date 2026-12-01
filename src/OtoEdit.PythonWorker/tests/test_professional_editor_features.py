@@ -423,6 +423,67 @@ def test_audio_mixer_sfx_and_loudnorm(tmp_path):
         assert norm_stream is not None
 
 
+def test_audio_mixer_master_volume_mute_and_user_volume_override(tmp_path):
+    """Verify individual userVolumeEdited (no forced 3.5x boost, >100% boost preserved) and master_volume / sfx_muted."""
+    dummy_sfx = str(tmp_path / "pop.wav")
+    with open(dummy_sfx, "wb") as f:
+        f.write(b"RIFF0000WAVEfmt ")
+
+    mock_speech = MagicMock(name="speech_stream")
+
+    # 1. Global mute bypasses mixing completely
+    muted_out = AudioMixer.mix_sfx_clips(
+        mock_speech,
+        [{"id": "sfx_1", "sourceUrl": dummy_sfx, "start": 0.5, "duration": 1.0, "volume": 0.9}],
+        temp_dir=str(tmp_path),
+        master_volume=1.0,
+        sfx_muted=True,
+    )
+    assert muted_out is mock_speech
+
+    # 2. User-edited low volume (0.20) is NOT boosted 3.5x, and master_volume (0.5) scales both low & >1.0 clips
+    with patch("render.audio_mixer.ffmpeg") as mock_ffmpeg:
+        s1_audio = MagicMock()
+        s1_audio.filter.return_value = s1_audio
+        s2_audio = MagicMock()
+        s2_audio.filter.return_value = s2_audio
+        in1, in2 = MagicMock(), MagicMock()
+        in1.audio = s1_audio
+        in2.audio = s2_audio
+        mock_ffmpeg.input.side_effect = [in1, in2]
+        mock_ffmpeg.filter.return_value = MagicMock(name="mixed_audio")
+
+        sfx_clips = [
+            {
+                "id": "sfx_quiet",
+                "sourceUrl": dummy_sfx,
+                "start": 1.0,
+                "duration": 1.0,
+                "volume": 0.20,
+                "userVolumeEdited": True,
+            },
+            {
+                "id": "sfx_boosted",
+                "sourceUrl": dummy_sfx,
+                "start": 2.0,
+                "duration": 1.0,
+                "volume": 1.60,
+                "userVolumeEdited": True,
+            },
+        ]
+        AudioMixer.mix_sfx_clips(
+            mock_speech,
+            sfx_clips,
+            temp_dir=str(tmp_path),
+            master_volume=0.5,
+            sfx_muted=False,
+        )
+        s1_vols = [c[0][1] for c in s1_audio.filter.call_args_list if c[0][0] == "volume"]
+        s2_vols = [c[0][1] for c in s2_audio.filter.call_args_list if c[0][0] == "volume"]
+        assert len(s1_vols) == 1 and abs(s1_vols[0] - 0.10) < 1e-6
+        assert len(s2_vols) == 1 and abs(s2_vols[0] - 0.80) < 1e-6
+
+
 # ==============================================================================
 # 5. VideoRenderer — Color Grading, Transitions & Styled Text Routing Tests
 # ==============================================================================
@@ -714,6 +775,7 @@ def test_video_renderer_cut_ordered_video_clips(tmp_path):
         playback_speed=1.0,
         segment_speeds=None,
         segment_zooms=None,
+        progress_callback=None,
     ):
         parsed = renderer._parse_concat_file(concat_txt_path)
         captured_segments.extend(parsed)

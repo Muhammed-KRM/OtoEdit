@@ -70,17 +70,16 @@ class MasterPlanValidator:
         edited_duration = max(5.0, raw_to_seq(safe_duration))
 
         def clamp_or_drop_overlay_against_cuts(
-            r_start: float, r_end: float, is_group_member: bool = False, is_sem: bool = False
+            r_start: float, r_end: float, is_group_member: bool = False, is_sem: bool = False, is_stack_item: bool = False
         ) -> Optional[Tuple[float, float]]:
             """
             Kesim (Retake / Silence) sınırlarına göre katman zamanlamasını onarır (PROB-3.4):
             1. Katman kesim içinde başlıyorsa kesim sonuna (+0.04s) öteler.
             2. Katman bir kesimden hemen önce (< 0.35s "kırmızı bölge") başlıyorsa, yarım saniyelik
                milisaniye parlamasını (flash) önlemek için başlangıcı kesim sonrasına öteler.
-            3. Tekil katman kesim sınırına taşıyorsa ve kesim öncesi >= 1.35s görünür süresi varsa
-               bitişi kesim başına (-0.04s) kırpar.
-            4. Kurgulanmış görünür sekans süresi (`seq_dur`) tekil katmanda >= 1.35s (kelime-kilitli
-               semantik terimlerde >= 1.15s), grup öğesinde >= 0.65s olacak şekilde garanti altına alınır.
+            3. Tekil katman kesim sınırına taşıyorsa ve kesim öncesi >= 2.1s görünür süresi varsa
+               bitişi kesim başına (-0.04s) kırpar; aksi halde kesim sonrasındaki konuşmaya uzatarak
+               editörde en az ~2.4s okunabilir kalmasını sağlar.
             """
             st = max(0.2, min(safe_duration - 0.6, r_start))
             en = min(safe_duration - 0.1, max(st + 0.45, r_end))
@@ -96,25 +95,33 @@ class MasterPlanValidator:
                 elif 0.0 < (cs - st) < 0.35:
                     shift_delta = (ce + 0.04) - st
                     st = round(ce + 0.04, 2)
-                    if not is_group_member:
+                    if not is_stack_item:
                         en = round(min(safe_duration - 0.1, en + shift_delta), 2)
 
-            if not is_group_member:
+            if not is_stack_item:
                 for cs, ce in merged_cuts:
                     if st < cs < en:
-                        if (cs - st) >= 1.35:
+                        if (cs - st) >= 2.20:
                             en = round(cs - 0.04, 2)
                             break
 
-            min_seq_dur = 0.65 if is_group_member else (1.15 if is_sem else 1.35)
+            min_seq_dur = 0.85 if is_stack_item else (2.40 if is_sem else 2.20)
             seq_st = raw_to_seq(st)
             seq_en = raw_to_seq(en)
-            if (seq_en - seq_st) < min_seq_dur:
-                needed = 1.35 - (seq_en - seq_st)
-                en = round(min(safe_duration - 0.1, en + max(needed + 0.15, 0.85)), 2)
+            guard_iters = 0
+            while (seq_en - seq_st) < min_seq_dur and en < safe_duration - 0.2 and guard_iters < 4:
+                needed = min_seq_dur - (seq_en - seq_st)
+                en = round(min(safe_duration - 0.1, en + max(needed + 0.35, 1.2)), 2)
+                # Eğer yeni bitiş tam kesim ortasına düştüyse kesim sonrasına taşı ki görünür süre gerçekten artsın
+                for cs, ce in merged_cuts:
+                    if cs < en < ce:
+                        en = round(min(safe_duration - 0.1, ce + needed + 0.2), 2)
+                        break
                 seq_en = raw_to_seq(en)
-                if (seq_en - seq_st) < 0.55:
-                    return None
+                guard_iters += 1
+
+            if (seq_en - seq_st) < 0.55:
+                return None
 
             return round(st, 2), round(en, 2)
 
@@ -144,10 +151,13 @@ class MasterPlanValidator:
             raw_end = float(ov.get("end") if ov.get("end") is not None else (raw_start + raw_dur))
 
             paired_group = str(ov.get("pairedGroupId") or ov.get("groupId") or "")
-            is_group_member = bool(ov.get("stackSlot") is not None or paired_group)
+            is_stack_item = ov.get("stackSlot") is not None
+            is_group_member = bool(is_stack_item or paired_group)
             is_sem = bool(ov.get("semanticPriority")) or is_group_member
 
-            clamped = clamp_or_drop_overlay_against_cuts(raw_start, raw_end, is_group_member=is_group_member, is_sem=is_sem)
+            clamped = clamp_or_drop_overlay_against_cuts(
+                raw_start, raw_end, is_group_member=is_group_member, is_sem=is_sem, is_stack_item=is_stack_item
+            )
             if clamped is None:
                 continue
             start, end = clamped
@@ -261,8 +271,35 @@ class MasterPlanValidator:
                     grouped_stack_map.setdefault(p_grp, []).append(ov_item)
 
         for p_grp, grp_items in grouped_stack_map.items():
-            grp_items.sort(key=lambda x: (float(x.get("start", 0.0)), int(x.get("stackSlot", 0))))
+            # Kümülatif listelerde ('1. ...', '2. ...', '3. ...') orijinal stackSlot sırasını ASLA bozma;
+            # aksi halde erken zamanlı 3. madde 1. satıra çıkıp görsel sıra tersine döner!
+            grp_items.sort(key=lambda x: (int(x.get("stackSlot", 0)), float(x.get("start", 0.0))))
             st_cnt = len(grp_items)
+
+            # EĞER 2 maddeli kıyaslamada (PAIRED_TERMS) 1. madde ile 2. madde arasında >9.0sn görünür konuşma varsa
+            # ('ÖN BEYİN' -> 25sn açıklama -> 'KERTENKELE BEYNİ'), 1. başlığın 25 saniye ekranda donup kalmaması için
+            # ortak bitişi çöz ve her birini maks 4.8sn görünür süreli bağımsız başlık yap!
+            if st_cnt == 2:
+                seq_gap_pair = raw_to_seq(float(grp_items[1].get("start", 0.0))) - raw_to_seq(float(grp_items[0].get("start", 0.0)))
+                if seq_gap_pair > 9.0:
+                    for indep_ov in grp_items:
+                        indep_ov["stackSlot"] = None
+                        indep_ov["stackCount"] = 1
+                        indep_ov["pairedGroupId"] = None
+                        indep_ov["groupId"] = None
+                        indep_ov["positionY"] = 24.0
+                        indep_ov["trackId"] = 2
+                        indep_ov["track_id"] = 2
+                    continue
+
+            prev_st_guard = -1.0
+            for g_it in grp_items:
+                cur_st = float(g_it.get("start", 0.0))
+                if prev_st_guard >= 0.0 and cur_st < prev_st_guard + 0.35:
+                    cur_st = round(min(safe_duration - 0.8, prev_st_guard + 0.45), 2)
+                    g_it["start"] = cur_st
+                    g_it["timestamp"] = cur_st
+                prev_st_guard = cur_st
             # Grubun ortak bitişini, gruptan sonra gelen ilk yabancı katmanın başlangıcına (-0.08s) göre senkronla
             grp_max_start = max(float(x.get("start", 0.0)) for x in grp_items)
             grp_shared_end = max(float(x.get("end", grp_max_start + 1.2)) for x in grp_items)
@@ -333,17 +370,86 @@ class MasterPlanValidator:
                 if max(st_a, st_b) < min(en_a, en_b) - 0.05:
                     xa, xb = float(img_a.get("positionX", 80.9)), float(img_b.get("positionX", 80.9))
                     ya, yb = float(img_a.get("positionY", 24.0)), float(img_b.get("positionY", 24.0))
-                    if abs(xa - xb) < 22.0 and abs(ya - yb) < 24.0:
-                        # Eğer farklı sayfadaysa veya tekil görseller çakıştıysa ya dikey ayır (23% / 52%) ya da zamanını kırp
+                    if abs(xa - xb) < 22.0 and abs(ya - yb) < 34.0:
+                        # Eğer farklı sayfadaysa veya tekil görseller çakıştıysa (örn. Harari Y=23% + Homo Deus Y=52%):
+                        # Hem dikey ayır (23% / 52%), hem ölçekleri küçült (<=0.58 ki dikey kitap kapağı üst portreye binmesin!),
+                        # hem de ortak bitiş saniyesine kilitle ki ikisi aynı anda kaybolsun!
                         if ya <= 30.0:
                             img_a["positionY"] = 23.0
                             img_b["positionY"] = 52.0
+                            img_a["scale"] = min(float(img_a.get("scale", 0.58)), 0.58)
+                            img_b["scale"] = min(float(img_b.get("scale", 0.58)), 0.58)
+                            shared_img_end = round(max(en_a, en_b), 2)
+                            img_a["end"] = shared_img_end
+                            img_a["duration"] = round(shared_img_end - st_a, 2)
+                            img_b["end"] = shared_img_end
+                            img_b["duration"] = round(shared_img_end - st_b, 2)
+                            # Eşleşen kişi/eser yazılarını da aynı ortak bitişe kilitle ve alt alta diz
+                            grp_a = str(img_a.get("pairedGroupId") or img_a.get("groupId") or "")
+                            grp_b = str(img_b.get("pairedGroupId") or img_b.get("groupId") or "")
+                            for tx_ov in repaired_overlays:
+                                if str(tx_ov.get("type", "")) == "text":
+                                    tg = str(tx_ov.get("pairedGroupId") or tx_ov.get("groupId") or "")
+                                    if grp_a and tg == grp_a:
+                                        tx_ov["positionY"] = 22.0
+                                        tx_ov["end"] = shared_img_end
+                                        tx_ov["duration"] = round(shared_img_end - float(tx_ov["start"]), 2)
+                                    elif grp_b and tg == grp_b:
+                                        tx_ov["positionY"] = 37.0
+                                        tx_ov["trackId"] = 1
+                                        tx_ov["track_id"] = 1
+                                        tx_ov["end"] = shared_img_end
+                                        tx_ov["duration"] = round(shared_img_end - float(tx_ov["start"]), 2)
                             if int(img_b.get("trackId", 3)) == int(img_a.get("trackId", 3)):
                                 img_b["trackId"] = int(img_a.get("trackId", 3)) + 1
                                 img_b["track_id"] = img_b["trackId"]
                         elif st_b - st_a >= 0.8:
                             img_a["end"] = round(st_b - 0.08, 2)
                             img_a["duration"] = round(img_a["end"] - st_a, 2)
+
+        # 3) Tekil Katman Görünür Süre Tavanı (Max 5.8sn görünür süre) & Sonradan Oluşan Yazı-Yazı / Yazı-Görsel Çakışma Kırpıcısı
+        for ov_cap in repaired_overlays:
+            if ov_cap.get("stackSlot") is None:
+                st_c = float(ov_cap.get("start", 0.0))
+                en_c = float(ov_cap.get("end", st_c + 3.0))
+                if raw_to_seq(en_c) - raw_to_seq(st_c) > 5.8:
+                    # Görünür süre 5.8sn olacak şekilde bitişi geri çek
+                    target_seq_end = raw_to_seq(st_c) + 5.2
+                    probe_t = st_c + 2.5
+                    while probe_t < en_c and raw_to_seq(probe_t) < target_seq_end:
+                        probe_t += 0.15
+                    ov_cap["end"] = round(min(en_c, max(st_c + 2.2, probe_t)), 2)
+                    ov_cap["duration"] = round(ov_cap["end"] - st_c, 2)
+
+        repaired_overlays.sort(key=lambda x: (float(x.get("start", 0.0)), int(x.get("stackSlot") or 0)))
+        for i_o, ov_a in enumerate(repaired_overlays):
+            for ov_b in repaired_overlays[i_o + 1 :]:
+                if str(ov_a.get("type", "")) == "image" and str(ov_b.get("type", "")) == "image":
+                    continue
+                grp_a = str(ov_a.get("pairedGroupId") or ov_a.get("groupId") or "")
+                grp_b = str(ov_b.get("pairedGroupId") or ov_b.get("groupId") or "")
+                if grp_a and grp_a == grp_b:
+                    continue
+                st_a, en_a = float(ov_a.get("start", 0.0)), float(ov_a.get("end", 0.0))
+                st_b, en_b = float(ov_b.get("start", 0.0)), float(ov_b.get("end", 0.0))
+                if min(raw_to_seq(en_a), raw_to_seq(en_b)) - max(raw_to_seq(st_a), raw_to_seq(st_b)) > 0.04:
+                    xa, ya = float(ov_a.get("positionX", 50.0)), float(ov_a.get("positionY", 24.0))
+                    xb, yb = float(ov_b.get("positionX", 50.0)), float(ov_b.get("positionY", 24.0))
+                    min_dy = 11.0 if (ov_a.get("type") == "text" and ov_b.get("type") == "text") else 22.0
+                    if abs(xa - xb) < 25.0 and abs(ya - yb) < min_dy:
+                        if st_b > st_a + 0.60:
+                            ov_a["end"] = round(st_b - 0.08, 2)
+                            ov_a["duration"] = round(max(0.65, ov_a["end"] - st_a), 2)
+                            # Eğer ov_a'nın eşli görseli/yazısı varsa onun bitişini de aynı anda kapat!
+                            if grp_a:
+                                for peer in repaired_overlays:
+                                    if peer is not ov_a and str(peer.get("pairedGroupId") or peer.get("groupId") or "") == grp_a and peer.get("stackSlot") is None:
+                                        p_st = float(peer.get("start", 0.0))
+                                        if st_b > p_st + 0.60:
+                                            peer["end"] = ov_a["end"]
+                                            peer["duration"] = round(max(0.65, peer["end"] - p_st), 2)
+                        else:
+                            ov_b["positionY"] = 38.0 if ya < 30.0 else 16.0
 
         # Kural 5: Geçiş (Transitions) Denetimi ve Kesim Sınırına Mikro-Mıknatıslama (PROB-6.4)
         # Eski 3.5s jump-cut mıknatısı cümle sonundaki geçişleri cümle ortası nefes kesimlerine çekiyordu;

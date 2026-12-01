@@ -70,11 +70,12 @@ public class VideosController : ControllerBase
 
     /// <summary>
     /// Videoyu doğrudan akış (streaming) olarak istemciye iletir.
+    /// preferProxy=true ise düşük GOP aralıklı önizleme vekil videosunu (mevcutsa) döner.
     /// </summary>
     [HttpGet("api/videos/{videoId:guid}/stream")]
-    public async Task<IActionResult> StreamVideo(Guid videoId, CancellationToken cancellationToken)
+    public async Task<IActionResult> StreamVideo(Guid videoId, [FromQuery] bool preferProxy = false, CancellationToken cancellationToken = default)
     {
-        var url = await _videoService.GetVideoUrlAsync(videoId, cancellationToken);
+        var url = await _videoService.GetVideoUrlAsync(videoId, cancellationToken, preferProxy);
         return Redirect(url);
     }
 

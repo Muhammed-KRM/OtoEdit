@@ -28,7 +28,7 @@ class ImageOverlay:
     def __init__(self, minio_client: Optional[MinioClient] = None):
         self.minio = minio_client or MinioClient()
 
-    def resolve_image_path(self, source: str, temp_dir: str = "/app/temp") -> Optional[str]:
+    def resolve_image_path(self, source: str, temp_dir: str = "/tmp/otoedit_temp") -> Optional[str]:
         """
         Görsel veya ses kaynağını (MinIO s3://, yerel dosya veya HTTP URL) yerel dosya yoluna indirir/çözer.
         """
@@ -42,6 +42,16 @@ class ImageOverlay:
         os.makedirs(temp_dir, exist_ok=True)
 
         # DÜZELTME 1: data:image/... Base64 çıkartmalarını ve görsellerini dosyaya çöz
+        if os.path.isfile(source):
+            return source
+
+        if source.startswith("/assets/") or source.startswith("assets/"):
+            rel_asset = source.lstrip("/")
+            for base_dir in ("/app", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))):
+                cand_asset = os.path.join(base_dir, rel_asset)
+                if os.path.isfile(cand_asset):
+                    return cand_asset
+
         if source.startswith("data:image/"):
             try:
                 header, b64_data = source.split(",", 1)
@@ -130,7 +140,7 @@ class ImageOverlay:
         self,
         base_stream: Any,
         overlays: List[Dict[str, Any]],
-        temp_dir: str = "/app/temp",
+        temp_dir: str = "/tmp/otoedit_temp",
         base_w: int = 1920,
         base_h: int = 1080
     ) -> Any:

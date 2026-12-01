@@ -104,7 +104,7 @@ class RenderConsumer:
         heartbeat.start()
 
         try:
-            self._publish_progress(render_job_id, project_id, 10, "Kaynak video indiriliyor...")
+            self._publish_progress(render_job_id, project_id, 5, "Kaynak video indiriliyor...")
 
             # 1. Kaynak videoyu MinIO'dan indir
             source_url = edl_json.get("sourceVideoUrl", "")
@@ -118,16 +118,25 @@ class RenderConsumer:
             local_output_path = os.path.join(temp_dir, output_filename)
 
             # 3. FFmpeg ile Render İşlemini Başlat
-            self._publish_progress(render_job_id, project_id, 30, "Video render ediliyor (kesimler, kadraj ve kaplamalar)...")
+            self._publish_progress(render_job_id, project_id, 10, "Render motoru hazırlanıyor...")
             self.renderer.render(
                 edl_json=edl_json,
                 video_path=local_video_path,
                 output_path=local_output_path,
-                temp_dir=temp_dir
+                temp_dir=temp_dir,
+                progress_callback=lambda pct, msg_txt, eta=None, cur_step=None, tot_step=None: self._publish_progress(
+                    render_job_id,
+                    project_id,
+                    pct,
+                    msg_txt,
+                    kalan_saniye=eta,
+                    tamamlanan_adim=cur_step,
+                    toplam_adim=tot_step,
+                ),
             )
 
             # 4. Render Edilen Videoyu MinIO'ya Yükle
-            self._publish_progress(render_job_id, project_id, 85, "Render çıktısı bulut depolamaya yükleniyor...")
+            self._publish_progress(render_job_id, project_id, 96, "Render çıktısı bulut depolamaya yükleniyor...", kalan_saniye=8)
             uploaded_key = self.minio.upload_render_output(project_id, render_job_id, local_output_path)
 
             # 5. Tamamlanma Event'ini .NET API'ye Gönder
@@ -136,7 +145,7 @@ class RenderConsumer:
                 project_id=project_id,
                 indirme_url=uploaded_key
             )
-            self._publish_progress(render_job_id, project_id, 100, "Render işlemi başarıyla tamamlandı!")
+            self._publish_progress(render_job_id, project_id, 100, "Render işlemi başarıyla tamamlandı!", kalan_saniye=0)
 
             logger.info(f"🎉 Render görevi başarıyla tamamlandı: RenderJobId={render_job_id}, Key={uploaded_key}")
             ch.basic_ack(delivery_tag=method.delivery_tag)
@@ -167,8 +176,25 @@ class RenderConsumer:
 
         return self.minio.download_video(project_id, video_id)
 
-    def _publish_progress(self, render_job_id: str, project_id: str, yuzde: int, mesaj: str):
+    def _publish_progress(
+        self,
+        render_job_id: str,
+        project_id: str,
+        yuzde: int,
+        mesaj: str,
+        kalan_saniye: int | None = None,
+        tamamlanan_adim: int | None = None,
+        toplam_adim: int | None = None,
+    ):
         try:
-            self.publisher.publish_render_progress(render_job_id, project_id, yuzde, mesaj)
+            self.publisher.publish_render_progress(
+                render_job_id,
+                project_id,
+                yuzde,
+                mesaj,
+                kalan_saniye=kalan_saniye,
+                tamamlanan_adim=tamamlanan_adim,
+                toplam_adim=toplam_adim,
+            )
         except Exception as ex:
             logger.warning(f"Render ilerleme bildirimi gönderilemedi: {ex}")

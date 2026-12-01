@@ -100,6 +100,22 @@ public class MinioFileStorageService : IFileStorageService
         }
     }
 
+    public async Task<bool> FileExistsAsync(string objectKey, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var statArgs = new StatObjectArgs()
+                .WithBucket(_bucketName)
+                .WithObject(objectKey);
+            var stat = await _minioClient.StatObjectAsync(statArgs, cancellationToken);
+            return stat != null && stat.Size > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task DeleteFileAsync(string objectKey, CancellationToken cancellationToken = default)
     {
         try

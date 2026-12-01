@@ -13,4 +13,7 @@ public record PipelineStageChangedEvent
     public PipelineAsamasi Asama { get; init; }
     public int Yuzde { get; init; }
     public string? Mesaj { get; init; }
+    public int? KalanSaniye { get; init; }
+    public int? TamamlananAdim { get; init; }
+    public int? ToplamAdim { get; init; }
 }

@@ -40,33 +40,94 @@ class MinioClient:
             logger.warning(f"MinIO bucket kontrolünde uyarı: {e}")
 
     def download_file(self, object_key: str, local_path: str | None = None) -> str:
-        """MinIO'dan belirtilen nesneyi yerel geçici dizine indirir."""
+        """MinIO'dan belirtilen nesneyi düşük bellek iziyle (streaming + page-cache tahliyesi) yerel geçici dizine indirir."""
         Config.ensure_directories()
         if not local_path:
             filename = Path(object_key).name
             local_path = str(Config.TEMP_DIR / filename)
 
-        if os.path.exists(local_path) and os.path.getsize(local_path) > 1024 * 1024:
-            logger.info(f"⚡ Dosya zaten yerel diskte mevcut, MinIO indirme atlandı: {local_path}")
-            return local_path
+        os.makedirs(os.path.dirname(os.path.abspath(local_path)), exist_ok=True)
 
+        remote_size: int | None = None
         try:
-            logger.info(f"MinIO indirme başlıyor: {object_key} -> {local_path}")
-            self.client.fget_object(self.bucket_name, object_key, local_path)
-            logger.info(f"MinIO indirme tamamlandı: {local_path}")
+            st = self.client.stat_object(self.bucket_name, object_key)
+            remote_size = getattr(st, "size", None)
+        except Exception:
+            remote_size = None
+
+        if os.path.exists(local_path):
+            local_size = os.path.getsize(local_path)
+            if (remote_size is not None and local_size == remote_size and local_size > 0) or (
+                remote_size is None and local_size > 1024 * 1024
+            ):
+                logger.info(f"⚡ Dosya zaten yerel diskte tam boyutta mevcut ({local_size / (1024*1024):.1f} MB), indirme atlandı: {local_path}")
+                return local_path
+
+        part_path = f"{local_path}.part"
+        resp = None
+        try:
+            logger.info(f"MinIO akışlı indirme başlıyor: {object_key} -> {local_path}")
+            resp = self.client.get_object(self.bucket_name, object_key)
+            chunk_size = 4 * 1024 * 1024  # 4 MB sabit bellek penceresi
+            written = 0
+            fadv_flag = getattr(os, "POSIX_FADV_DONTNEED", None)
+            posix_fadvise = getattr(os, "posix_fadvise", None)
+
+            with open(part_path, "wb") as out_f:
+                fd = out_f.fileno()
+                while True:
+                    chunk = resp.read(chunk_size)
+                    if not chunk:
+                        break
+                    out_f.write(chunk)
+                    written += len(chunk)
+                    # Her 32 MB'ta işletim sistemi sayfa önbelleğini boşalt (7-10 GB videolarda ENOMEM önlemi)
+                    if posix_fadvise is not None and fadv_flag is not None and (written % (32 * 1024 * 1024) < chunk_size):
+                        out_f.flush()
+                        try:
+                            posix_fadvise(fd, 0, 0, fadv_flag)
+                        except Exception:
+                            pass
+                out_f.flush()
+                if posix_fadvise is not None and fadv_flag is not None:
+                    try:
+                        posix_fadvise(fd, 0, 0, fadv_flag)
+                    except Exception:
+                        pass
+
+            os.replace(part_path, local_path)
+            logger.info(f"MinIO indirme tamamlandı ({written / (1024*1024):.1f} MB): {local_path}")
             return local_path
-        except S3Error as e:
+        except Exception as e:
+            if os.path.exists(part_path):
+                try:
+                    os.remove(part_path)
+                except Exception:
+                    pass
             logger.error(f"MinIO indirme hatası ({object_key}): {e}")
             raise
+        finally:
+            if resp is not None:
+                try:
+                    resp.close()
+                    resp.release_conn()
+                except Exception:
+                    pass
 
     def download_video(self, project_id: str, video_id: str, object_key: str | None = None) -> str:
         """Video dosyasını indirir (uzantı .mp4, .mov, .mkv vb. ne olursa olsun MinIO'dan otomatik bulur)."""
         if not object_key:
             prefix = f"videos/{project_id}/{video_id}" if video_id else f"videos/{project_id}/"
             try:
-                objs = list(self.client.list_objects(self.bucket_name, prefix=prefix))
+                objs = [
+                    o for o in self.client.list_objects(self.bucket_name, prefix=prefix)
+                    if not str(o.object_name).endswith("_proxy.mp4")
+                ]
                 if not objs and video_id:
-                    objs = list(self.client.list_objects(self.bucket_name, prefix=f"videos/{project_id}/"))
+                    objs = [
+                        o for o in self.client.list_objects(self.bucket_name, prefix=f"videos/{project_id}/")
+                        if not str(o.object_name).endswith("_proxy.mp4")
+                    ]
                 if objs:
                     object_key = objs[0].object_name
                     logger.info(f"MinIO'da kaynak video nesnesi bulundu: {object_key}")
@@ -106,3 +167,8 @@ class MinioClient:
         """Render edilen nihai video dosyasını yükler."""
         object_key = f"renders/{project_id}/{render_job_id}.mp4"
         return self.upload_file(local_video_path, object_key, content_type="video/mp4")
+
+    def upload_preview_proxy(self, project_id: str, video_id: str, local_proxy_path: str) -> str:
+        """Editör anlık sarma (fast-seek GOP=12) önizleme vekil videosunu yükler."""
+        object_key = f"videos/{project_id}/{video_id}_proxy.mp4"
+        return self.upload_file(local_proxy_path, object_key, content_type="video/mp4")
