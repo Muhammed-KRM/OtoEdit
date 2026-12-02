@@ -18,6 +18,7 @@ import { CutItem, EdlContent, EdlDto, EdlPatchDto, OverlayItem, OverlayKeyframe,
 import { ChatMessageDto, FormFieldDto } from '../../core/models/chat.model';
 import { ProjectAssetDto } from '../../core/models/asset.model';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
+import { YoutubePackageModalComponent } from '../../shared/components/youtube-package-modal/youtube-package-modal.component';
 import { DurationPipe } from '../../shared/pipes/duration.pipe';
 import { ClipWaveformDirective } from './clip-waveform.directive';
 import { StudioEngineService, StudioFontOption, FontOption, TextTemplatePreset, SfxLibraryItem, StickerLibraryItem, TransitionLibraryItem } from './studio-engine.service';
@@ -37,7 +38,7 @@ export interface ContextMenuState {
 @Component({
   selector: 'app-editor',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, DurationPipe, ClipWaveformDirective],
+  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, YoutubePackageModalComponent, DurationPipe, ClipWaveformDirective],
   template: `
     <app-navbar [projectTitle]="project()?.ad"></app-navbar>
 
@@ -159,6 +160,16 @@ export interface ContextMenuState {
               <div class="flex justify-between"><span class="text-slate-400">Bağlam Menüsü:</span> <span class="text-brand-yellow font-medium">Sağ Tık</span></div>
             </div>
           </div>
+
+          <!-- YouTube Yayın Paketi (Açıklama, Etiket & Saniyeli Bölümler) Butonu -->
+          <button
+            type="button"
+            (click)="showYoutubePackageModal.set(true)"
+            class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500/20 via-amber-500/20 to-purple-500/20 hover:from-rose-500 hover:to-amber-500 text-rose-200 hover:text-slate-950 border border-rose-400/40 font-extrabold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+            title="Videoya özel YouTube Açıklaması (<= 5000 karakter), Etiketler ve Kesim Sonrası Saniyeli Bölümler (Chapters) üret">
+            <span>📦</span>
+            <span class="text-[11px]">YouTube Paketi</span>
+          </button>
 
           <!-- Render / Dışa Aktar Butonu -->
           <button 
@@ -4714,6 +4725,18 @@ export interface ContextMenuState {
         <span class="text-base">{{ toast.icon || '📋' }}</span>
         <span>{{ toast.message }}</span>
       </div>
+
+      <!-- YouTube Yayın Paketi Stüdyosu Modalı (Aşama 1: Açıklama & Bölümler + Aşama 2: 8 Katmanlı Kapak Stüdyosu) -->
+      <app-youtube-package-modal
+        [isOpen]="showYoutubePackageModal()"
+        [projectId]="projectId"
+        [projectTitle]="project()?.ad || ''"
+        [canSeekInEditor]="true"
+        [currentEditorTime]="currentTime()"
+        [videoDuration]="edl()?.duration || 1200"
+        (closed)="showYoutubePackageModal.set(false)"
+        (seekToSourceTime)="seekToTranscript($event)">
+      </app-youtube-package-modal>
     </main>
   `,
   styles: [`
@@ -4753,6 +4776,7 @@ export interface ContextMenuState {
 })
 export class EditorComponent implements OnInit, OnDestroy {
   readonly Math = Math;
+  readonly showYoutubePackageModal = signal(false);
   isScrubbing = false;
   private wasDragging = false;
   private scrubSeekPending = false;
@@ -4899,7 +4923,13 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.wasDragging = false;
     this.scrubMoveLogCounter = 0;
     const v = this.videoRef?.nativeElement;
-    if (v && !v.paused) {
+    if (this.isHoldingTransition) {
+      this.wasPlayingBeforeScrub = this.isPlaying();
+      this.cancelTransitionHold();
+      if (v && !v.paused) {
+        v.pause();
+      }
+    } else if (v && !v.paused) {
       this.wasPlayingBeforeScrub = true;
       v.pause();
     } else {
@@ -6082,7 +6112,25 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
   }
 
-  triggerLiveTransitionPreview(type: string, duration = 0.5, snapshotAlreadyCaptured = false): void {
+  /** Render ile aynı davranış: geçişte video `duration` sn donar (B'nin ilk karesi), konuşma kaybolmaz. */
+  private isHoldingTransition = false;
+
+  private cancelTransitionHold(): void {
+    if (this.liveTransitionTimer) {
+      clearInterval(this.liveTransitionTimer);
+      this.liveTransitionTimer = null;
+    }
+    this.isHoldingTransition = false;
+    this.liveTransitionPreview.set(null);
+    this.hasTransitionSnapshot.set(false);
+    const v = this.videoRef?.nativeElement;
+    if (v) {
+      v.muted = false;
+    }
+  }
+
+  triggerLiveTransitionPreview(type: string, duration = 0.5, snapshotAlreadyCaptured = false, hold = false): void {
+    const alreadyHolding = this.isHoldingTransition;
     if (this.liveTransitionTimer) {
       clearInterval(this.liveTransitionTimer);
       this.liveTransitionTimer = null;
@@ -6092,8 +6140,38 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
     const trMeta = this.studio.transitionLibrary.find(x => x.type === type);
     const badge = trMeta?.name || type;
-    const totalMs = Math.max(250, Math.min(2500, Math.round((duration || 0.5) * 1000)));
+    const totalMs = hold
+      ? Math.round(Math.max(0.2, Math.min(1.0, duration || 0.5)) * 1000)   // render bridge ile aynı sınır
+      : Math.max(250, Math.min(2500, Math.round((duration || 0.5) * 1000)));
     const startMs = performance.now();
+
+    const holdVideo = hold ? this.videoRef?.nativeElement : undefined;
+    if (!hold && alreadyHolding) {
+      this.isHoldingTransition = false;
+      const curVideo = this.videoRef?.nativeElement;
+      if (curVideo) {
+        curVideo.muted = false;
+      }
+    }
+    const wasPlaying = hold && (alreadyHolding || (!!holdVideo && !holdVideo.paused));
+    if (holdVideo && wasPlaying) {
+      this.isHoldingTransition = true;
+      holdVideo.muted = true;
+      if (!holdVideo.paused) {
+        holdVideo.pause();
+      }
+      this.bgmAudioRef?.nativeElement?.pause();
+    }
+    const endHold = () => {
+      if (!this.isHoldingTransition) return;
+      this.isHoldingTransition = false;
+      const v = this.videoRef?.nativeElement;
+      if (v && wasPlaying && this.isPlaying()) {
+        v.muted = false;
+        this.lastContinuousCheckTime = v.currentTime;
+        v.play().catch(() => {});
+      }
+    };
 
     this.liveTransitionPreview.set({ type, progress: 0.02, badge });
     this.liveTransitionTimer = setInterval(() => {
@@ -6104,6 +6182,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.hasTransitionSnapshot.set(false);
         clearInterval(this.liveTransitionTimer);
         this.liveTransitionTimer = null;
+        endHold();
         return;
       }
       this.liveTransitionPreview.set({ type, progress: Math.max(0, Math.min(1, p)), badge });
@@ -7427,6 +7506,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       clearInterval(this.liveTransitionTimer);
       this.liveTransitionTimer = null;
     }
+    this.isHoldingTransition = false;
     if (this.playbackRafTimer) {
       clearInterval(this.playbackRafTimer);
       this.playbackRafTimer = null;
@@ -7653,6 +7733,14 @@ export class EditorComponent implements OnInit, OnDestroy {
   togglePlayPause(): void {
     const video = this.videoRef?.nativeElement;
     if (!video) return;
+    if (this.isHoldingTransition) {
+      this.cancelTransitionHold();
+      video.pause();
+      const standby = this.getStandbyVideoElement();
+      if (standby && !standby.paused) standby.pause();
+      this.isPlaying.set(false);
+      return;
+    }
     if (video.paused) {
       video.muted = false;
       video.play().then(() => this.isPlaying.set(true)).catch(e => console.warn(e));
@@ -7669,6 +7757,10 @@ export class EditorComponent implements OnInit, OnDestroy {
   skipSeconds(seconds: number): void {
     const video = this.videoRef?.nativeElement;
     if (!video) return;
+    const shouldResume = this.isHoldingTransition && this.isPlaying();
+    if (this.isHoldingTransition) {
+      this.cancelTransitionHold();
+    }
     let newTime: number;
     if (this.isAnyRippleActive()) {
       const curVis = this.getVisTimeFromRawTime(video.currentTime);
@@ -7679,6 +7771,9 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
     video.currentTime = newTime;
     this.currentTime.set(newTime);
+    if (shouldResume) {
+      video.play().catch(() => {});
+    }
   }
 
   toggleFullscreen(): void {
@@ -7693,8 +7788,15 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   seekToTranscript(time: number): void {
     console.log(`[TRANSCRIPT:SEEK] Transkript üzerinden süreye atlandı: ${time.toFixed(2)}s`);
+    const shouldResume = this.isHoldingTransition && this.isPlaying();
+    if (this.isHoldingTransition) {
+      this.cancelTransitionHold();
+    }
     if (this.videoRef?.nativeElement) {
       this.videoRef.nativeElement.currentTime = time;
+      if (shouldResume) {
+        this.videoRef.nativeElement.play().catch(() => {});
+      }
     }
     this.currentTime.set(time);
   }
@@ -8739,7 +8841,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   onSlotVideoPause(slot: 'A' | 'B'): void {
-    if (slot !== this.activeVideoSlot() || this.isSwappingVideoSlot) return;
+    if (slot !== this.activeVideoSlot() || this.isSwappingVideoSlot || this.isHoldingTransition) return;
     this.isPlaying.set(false);
     this.onVideoPause();
   }
@@ -8954,7 +9056,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.isSwappingVideoSlot = false;
 
       if (matchedTr) {
-        this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true);
+        this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true, true);
       }
       return;
     }
@@ -8967,13 +9069,13 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.currentTime.set(safeDirectJump);
 
     if (matchedTr) {
-      this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true);
+      this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true, true);
     }
   }
 
   // --- CANLI EDL SİMÜLASYONU (Cut Skip + Çift Katmanlı Sahne Geçişi + B-Roll Video Senkronu + BGM Auto-Ducking + Canlı SFX + Klip Hızı) ---
   onTimeUpdate(): void {
-    if (this.isScrubbing) return;
+    if (this.isScrubbing || this.isHoldingTransition) return;
     
     const video = this.videoRef?.nativeElement;
     if (!video) return;
@@ -9012,7 +9114,7 @@ export class EditorComponent implements OnInit, OnDestroy {
           this.lastTriggeredTransitionKey = trKey;
           this.lastTriggeredTransitionAtMs = nowMs;
           this.captureTransitionSnapshot();
-          this.triggerLiveTransitionPreview(tr.type, tr.duration || 0.5, true);
+          this.triggerLiveTransitionPreview(tr.type, tr.duration || 0.5, true, true);
           break;
         }
       }

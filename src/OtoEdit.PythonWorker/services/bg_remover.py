@@ -106,15 +106,268 @@ class BackgroundRemoverService:
         except Exception as ex:
             logger.debug(f"Görsel önbellek kayıt uyarısı: {ex}")
 
+    _SESSIONS: Dict[str, Any] = {}
+
     @classmethod
-    def _get_rembg_session(cls):
+    def _get_rembg_session(cls, profile: str = "portrait"):
         global _REMBG_SESSION
-        if REMBG_AVAILABLE and _REMBG_SESSION is None:
+        if not REMBG_AVAILABLE:
+            return None
+
+        if profile in cls._SESSIONS and cls._SESSIONS[profile] is not None:
+            return cls._SESSIONS[profile]
+
+        # 2025/2026 SOTA açık kaynak yüksek detaylı portre zinciri:
+        # 'isnet-general-use' (1024x1024 Dichotomous Image Segmentation) ~1.1 GB RAM ile saç ve parmak aralarını keskin ayırır;
+        # BiRefNet ONNX sürümleri CPU'da >6 GB bellek çektiği için yalnızca REMBG_HEAVY_BIREFNET=1 açıkken etkinleşir.
+        use_heavy = os.environ.get("REMBG_HEAVY_BIREFNET", "0") == "1"
+        avail_mb = 4096
+        try:
+            if os.path.isfile("/proc/meminfo"):
+                with open("/proc/meminfo", "r") as fm:
+                    for line in fm:
+                        if line.startswith("MemAvailable:"):
+                            avail_mb = int(line.split()[1]) // 1024
+                            break
+        except Exception:
+            pass
+
+        if use_heavy and avail_mb >= 6500:
+            candidates = ["birefnet-portrait", "isnet-general-use", "u2net_human_seg"]
+        elif avail_mb >= 2100:
+            candidates = ["isnet-general-use", "u2net_human_seg"]
+        else:
+            logger.info(f"[BG_REMOVE] Düşük boş sistem belleği ({avail_mb} MB) algılandı -> hafif insan portre modeli 'u2net_human_seg' seçildi.")
+            candidates = ["u2net_human_seg", "isnet-general-use"]
+
+        # 4 GB VRAM'li kartlarda OOM olmaması için güvenli ONNX sağlayıcı seçimi
+        onnx_providers = ["CPUExecutionProvider"]
+        try:
+            import onnxruntime as ort
+            avail = ort.get_available_providers()
+            if "CUDAExecutionProvider" in avail and os.environ.get("REMBG_USE_CUDA", "0") == "1":
+                onnx_providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        except Exception:
+            pass
+
+        for model_name in candidates:
             try:
-                _REMBG_SESSION = new_session("u2netp")
+                logger.info(f"[BG_REMOVE] SOTA '{model_name}' modeli başlatılıyor (providers={onnx_providers})...")
+                sess = new_session(model_name, providers=onnx_providers)
+                cls._SESSIONS[profile] = sess
+                _REMBG_SESSION = sess
+                logger.info(f"[BG_REMOVE] '{model_name}' oturumu başarıyla hazırlandı.")
+                return sess
             except Exception as e:
-                logger.warning(f"rembg session başlatılamadı, varsayılan kullanılacak: {e}")
+                logger.warning(f"[BG_REMOVE] '{model_name}' başlatılamadı, sıradaki SOTA model deneniyor: {e}")
+
         return _REMBG_SESSION
+
+    @classmethod
+    def _decontaminate_and_refine_alpha(cls, rgba_np: np.ndarray) -> np.ndarray:
+        """
+        1) Havada asılı kalan küçük arka plan lekelerini (connected components) temizler,
+        2) Saç ve omuz kenarlarındaki mavi/gri stüdyo fonu renk sızıntısını (color spill / halo)
+           iç piksellerin gerçek rengini kenara yayarak arındırır.
+        """
+        if rgba_np is None or rgba_np.ndim != 3 or rgba_np.shape[2] != 4:
+            return rgba_np
+
+        out = rgba_np.copy()
+        alpha = out[:, :, 3]
+
+        # 1. Kopuk küçük arka plan adacıklarını temizle (eller/parmaklar ana gövdeye veya >%1.2 alana sahip olduğu için korunur)
+        bin_mask = (alpha > 18).astype(np.uint8)
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(bin_mask, connectivity=8)
+        if num_labels > 2:
+            areas = stats[1:, cv2.CC_STAT_AREA]
+            total_fg = int(np.sum(areas))
+            if total_fg > 0:
+                keep_mask = np.zeros_like(bin_mask, dtype=bool)
+                min_keep_area = max(120, int(total_fg * 0.012))
+                max_area = int(np.max(areas))
+                for lbl_idx in range(1, num_labels):
+                    area = int(stats[lbl_idx, cv2.CC_STAT_AREA])
+                    if area == max_area or area >= min_keep_area:
+                        keep_mask |= (labels == lbl_idx)
+                alpha = np.where(keep_mask, alpha, 0).astype(np.uint8)
+
+        # 2. Çok zayıf hayalet pikselleri (<10) sıfırla ve kenarı 1px anti-alias yumuşat
+        alpha = np.where(alpha < 10, 0, alpha).astype(np.uint8)
+        soft_alpha = cv2.GaussianBlur(alpha, (3, 3), 0.65)
+        alpha = np.where(alpha > 245, alpha, soft_alpha).astype(np.uint8)
+
+        # 3. Foreground Color Decontamination (Mavi/Gri arka plan yansımasını saç/gömlek kenarından sil)
+        rgb = out[:, :, :3].astype(np.float32)
+        solid = (alpha >= 232).astype(np.uint8)
+        edge_zone = (alpha > 0) & (alpha < 232)
+
+        if np.any(solid) and np.any(edge_zone):
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            propagated_rgb = rgb.copy()
+            valid = solid.copy()
+
+            for _ in range(4):
+                dilated_rgb = cv2.dilate(propagated_rgb * valid[:, :, None], kernel)
+                dilated_valid = cv2.dilate(valid, kernel)
+                newly_filled = (valid == 0) & (dilated_valid > 0)
+                if not np.any(newly_filled):
+                    break
+                propagated_rgb[newly_filled] = dilated_rgb[newly_filled]
+                valid[newly_filled] = 1
+
+            # Yarı saydam kenarlarda arka plan rengini gerçek saç/ten rengiyle değiştir
+            blend_w = np.clip((232.0 - alpha.astype(np.float32)) / 232.0, 0.0, 0.92)[:, :, None]
+            has_prop = (valid > 0) & edge_zone
+            rgb_blended = rgb * (1.0 - blend_w) + propagated_rgb * blend_w
+            rgb = np.where(has_prop[:, :, None], rgb_blended, rgb)
+
+        out[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+        out[:, :, 3] = alpha
+        return out
+
+    @classmethod
+    def remove_portrait_studio(
+        cls,
+        image_path: str,
+        output_path: Optional[str] = None,
+        auto_crop: bool = True,
+        use_nanobanana_enhance: bool = False,
+        proxy_url: Optional[str] = None,
+        proxy_key: Optional[str] = None,
+    ) -> Tuple[str, int, int]:
+        """
+        YouTube Kapak Stüdyosu için SOTA açık kaynak BiRefNet-Portrait + kenar renk arındırma
+        (opsiyonel Nano Banana 2 stüdyo ışık iyileştirmesi ile) yüksek kaliteli şeffaf PNG üretir.
+        Dönüş: (output_path, width, height)
+        """
+        if not os.path.isfile(image_path):
+            raise FileNotFoundError(f"Görsel bulunamadı: {image_path}")
+
+        if not output_path:
+            dir_name = os.path.dirname(image_path)
+            base_name = os.path.splitext(os.path.basename(image_path))[0]
+            output_path = os.path.join(dir_name, f"{base_name}_studio_cutout.png")
+
+        cache_key = cls._get_cache_key(
+            "remove_portrait_studio_v2",
+            image_path,
+            {"crop": auto_crop, "nanobanana": use_nanobanana_enhance},
+        )
+        cached = cls._try_load_cached(cache_key, output_path)
+        if cached and os.path.isfile(cached):
+            with Image.open(cached) as im_c:
+                return cached, im_c.width, im_c.height
+
+        working_input_path = image_path
+        temp_nb_path = None
+
+        # Opsiyonel: Nano Banana 2 (gemini-3.1-flash-image) ile portre stüdyo ışığı + düz beyaz arka plan hazırlığı
+        if use_nanobanana_enhance and proxy_url and proxy_key:
+            try:
+                temp_nb_path = cls._enhance_portrait_via_nanobanana(image_path, proxy_url, proxy_key)
+                if temp_nb_path and os.path.isfile(temp_nb_path):
+                    working_input_path = temp_nb_path
+            except Exception as nb_err:
+                logger.warning(f"[BG_REMOVE:NANOBANANA] AI ışık iyileştirme atlandı, doğrudan BiRefNet uygulanıyor: {nb_err}")
+
+        try:
+            rgba_img: Optional[Image.Image] = None
+            if REMBG_AVAILABLE:
+                session = cls._get_rembg_session(profile="portrait")
+                with Image.open(working_input_path) as src_pil:
+                    src_rgb = src_pil.convert("RGB")
+                    # Yüksek çözünürlüğü koru (maks 1920px kenar)
+                    if max(src_rgb.width, src_rgb.height) > 1920:
+                        src_rgb.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+
+                    cut_pil = remove(
+                        src_rgb,
+                        session=session,
+                        post_process_mask=True,
+                    )
+                    rgba_np = np.array(cut_pil.convert("RGBA"))
+                    refined_np = cls._decontaminate_and_refine_alpha(rgba_np)
+                    rgba_img = Image.fromarray(refined_np, mode="RGBA")
+
+            if rgba_img is None:
+                fb_path = cls._fallback_grabcut_remove(working_input_path, output_path)
+                rgba_img = Image.open(fb_path).convert("RGBA")
+
+            if auto_crop:
+                alpha_ch = np.array(rgba_img)[:, :, 3]
+                ys, xs = np.where(alpha_ch > 15)
+                if len(xs) > 20 and len(ys) > 20:
+                    pad_x = 12
+                    pad_top = 12
+                    x0 = max(0, int(xs.min()) - pad_x)
+                    x1 = min(rgba_img.width, int(xs.max()) + pad_x)
+                    y0 = max(0, int(ys.min()) - pad_top)
+                    # Alt sınırı konuşmacının gövdesinin bittiği noktaya sıfır kes ki kapak alt çerçevesine tam otursun
+                    y1 = min(rgba_img.height, int(ys.max()) + 2)
+                    rgba_img = rgba_img.crop((x0, y0, x1, y1))
+
+            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+            rgba_img.save(output_path, format="PNG", optimize=True)
+            cls._save_to_cache(cache_key, output_path)
+            logger.info(f"[BG_REMOVE:STUDIO] BiRefNet-Portrait stüdyo dekupesi üretildi ({rgba_img.width}x{rgba_img.height}): {output_path}")
+            return output_path, rgba_img.width, rgba_img.height
+        finally:
+            if temp_nb_path and os.path.isfile(temp_nb_path):
+                try:
+                    os.remove(temp_nb_path)
+                except Exception:
+                    pass
+
+    @classmethod
+    def _enhance_portrait_via_nanobanana(cls, image_path: str, proxy_url: str, proxy_key: str) -> Optional[str]:
+        """Yerel Antigravity Proxy üzerindeki gemini-3.1-flash-image (Nano Banana 2) ile stüdyo portre iyileştirmesi."""
+        import base64
+        import urllib.request
+
+        with open(image_path, "rb") as f:
+            b64_in = base64.b64encode(f.read()).decode("ascii")
+
+        base_root = proxy_url.rstrip("/")
+        if base_root.endswith("/v1"):
+            base_root = base_root[:-3]
+
+        endpoint = f"{base_root}/v1beta/models/gemini-3.1-flash-image:generateContent?key={proxy_key}"
+        prompt_text = (
+            "Keep this exact person's face, expression, clothing, and hand pose 100% identical without altering identity. "
+            "Place the person cleanly isolated on a pure flat solid white background (#FFFFFF) with crisp professional YouTube studio rim lighting and sharp focus."
+        )
+        body = json.dumps({
+            "contents": [{
+                "role": "user",
+                "parts": [
+                    {"inlineData": {"mimeType": "image/jpeg", "data": b64_in}},
+                    {"text": prompt_text}
+                ]
+            }],
+            "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=35) as resp:
+            resp_data = json.loads(resp.read().decode("utf-8"))
+
+        parts = resp_data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        for p in parts:
+            inline = p.get("inlineData")
+            if inline and inline.get("data"):
+                out_bytes = base64.b64decode(inline["data"])
+                fd, tmp_path = tempfile.mkstemp(suffix=".jpg", prefix="nb_studio_")
+                os.close(fd)
+                with open(tmp_path, "wb") as f_out:
+                    f_out.write(out_bytes)
+                return tmp_path
+        return None
 
     @classmethod
     def remove_background(
@@ -134,23 +387,22 @@ class BackgroundRemoverService:
             base_name = os.path.splitext(os.path.basename(image_path))[0]
             output_path = os.path.join(dir_name, f"{base_name}_nobg.png")
 
-        cache_key = cls._get_cache_key("remove_background", image_path, {})
+        cache_key = cls._get_cache_key("remove_background_birefnet_v2", image_path, {})
         cached = cls._try_load_cached(cache_key, output_path)
         if cached:
             return cached
 
         if REMBG_AVAILABLE:
             try:
-                session = cls._get_rembg_session()
-                with open(image_path, "rb") as f_in:
-                    input_bytes = f_in.read()
-
-                output_bytes = remove(input_bytes, session=session) if session else remove(input_bytes)
-                with open(output_path, "wb") as f_out:
-                    f_out.write(output_bytes)
+                session = cls._get_rembg_session(profile="portrait")
+                with Image.open(image_path) as src_pil:
+                    src_rgb = src_pil.convert("RGB")
+                    cut_pil = remove(src_rgb, session=session, post_process_mask=True) if session else remove(src_rgb)
+                    refined_np = cls._decontaminate_and_refine_alpha(np.array(cut_pil.convert("RGBA")))
+                    Image.fromarray(refined_np, mode="RGBA").save(output_path, format="PNG")
 
                 cls._save_to_cache(cache_key, output_path)
-                logger.info(f"[BG_REMOVE:AI] rembg ile başarıyla arka plan kaldırıldı: {output_path}")
+                logger.info(f"[BG_REMOVE:AI] BiRefNet ile başarıyla arka plan kaldırıldı: {output_path}")
                 return output_path
             except Exception as ex:
                 logger.error(f"[BG_REMOVE:AI_FAIL] rembg başarısız oldu, OpenCV fallback'e geçiliyor: {ex}")

@@ -4,15 +4,18 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import { RenderService } from '../../core/services/render.service';
 import { SignalrService } from '../../core/services/signalr.service';
+import { YoutubePackageService } from '../../core/services/youtube-package.service';
+import { YoutubeDescriptionData } from '../../core/models/youtube-package.model';
 import { RenderDurumu, RenderStatusDto } from '../../core/models/render.model';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
+import { YoutubePackageModalComponent } from '../../shared/components/youtube-package-modal/youtube-package-modal.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { ProgressBarComponent } from '../../shared/components/progress-bar/progress-bar.component';
 
 @Component({
   selector: 'app-render-result',
   standalone: true,
-  imports: [CommonModule, RouterLink, NavbarComponent, StatusBadgeComponent, ProgressBarComponent],
+  imports: [CommonModule, RouterLink, NavbarComponent, YoutubePackageModalComponent, StatusBadgeComponent, ProgressBarComponent],
   template: `
     <app-navbar></app-navbar>
 
@@ -103,6 +106,59 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
           </video>
         </div>
 
+        <!-- YouTube Yayın Paketi Kartı (Açıklama, Etiketler & Kesim Sonrası Bölümler) -->
+        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-rose-600 via-amber-500 to-purple-600 text-white flex items-center justify-center text-base">
+                📦
+              </span>
+              <div>
+                <h4 class="text-sm font-extrabold text-white">YouTube Açıklaması, Etiketler & Bölümler</h4>
+                <p class="text-xs text-slate-400">
+                  <ng-container *ngIf="youtubeDescription() as desc; else noDescSub">
+                    {{ desc.charCount }} / 5.000 karakter • {{ desc.chapters.length || 0 }} kesim sonrası bölüm hazır
+                  </ng-container>
+                  <ng-template #noDescSub>
+                    Videonuza özel (&lt;= 5.000 karakter) SEO açıklaması ve 0:00 başlangıçlı bölüm dakikalarını üretin.
+                  </ng-template>
+                </p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button
+                *ngIf="youtubeDescription()?.renderedText"
+                type="button"
+                (click)="copyYoutubeDescription()"
+                class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                <span>{{ copiedDesc() ? '✓' : '📋' }}</span>
+                <span [ngClass]="copiedDesc() ? 'text-emerald-400' : ''">{{ copiedDesc() ? 'Kopyalandı!' : 'Açıklamayı Kopyala' }}</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="openYoutubeStudio('description')"
+                class="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-cyan to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-extrabold text-xs shadow-sm cursor-pointer flex items-center gap-1.5">
+                <span>📝</span>
+                <span>{{ youtubeDescription()?.renderedText ? 'Açıklamayı Düzenle' : 'Açıklama Üret' }}</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="openYoutubeStudio('cover')"
+                class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-rose-500 hover:from-purple-400 hover:to-rose-400 text-white font-extrabold text-xs shadow-sm cursor-pointer flex items-center gap-1.5">
+                <span>🎨</span>
+                <span>Kapak (Thumbnail) Tasarla</span>
+              </button>
+            </div>
+          </div>
+
+          <pre
+            *ngIf="youtubeDescription()?.renderedText as txt"
+            class="max-h-56 overflow-y-auto p-3.5 rounded-xl bg-dark-950 border border-slate-800 text-xs text-slate-200 whitespace-pre-wrap font-sans leading-relaxed">{{ txt }}</pre>
+        </div>
+
         <!-- Eylemler -->
         <div class="flex items-center justify-between pt-4">
           <a [routerLink]="['/project', projectId, 'editor']" class="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition-colors">
@@ -126,6 +182,15 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
           Yeniden Dene
         </button>
       </div>
+
+      <app-youtube-package-modal
+        [isOpen]="showYoutubeModal()"
+        [projectId]="projectId"
+        [initialTab]="youtubeModalTab()"
+        [canSeekInEditor]="false"
+        (closed)="showYoutubeModal.set(false)"
+        (descriptionUpdated)="youtubeDescription.set($event)">
+      </app-youtube-package-modal>
     </main>
   `
 })
@@ -133,9 +198,20 @@ export class RenderResultComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private renderService = inject(RenderService);
   private signalr = inject(SignalrService);
+  private youtubePackageService = inject(YoutubePackageService);
 
   projectId = '';
   renderJobId = '';
+
+  readonly showYoutubeModal = signal(false);
+  readonly youtubeModalTab = signal<'description' | 'cover'>('description');
+  readonly youtubeDescription = signal<YoutubeDescriptionData | null>(null);
+  readonly copiedDesc = signal(false);
+
+  openYoutubeStudio(tab: 'description' | 'cover'): void {
+    this.youtubeModalTab.set(tab);
+    this.showYoutubeModal.set(true);
+  }
 
   readonly renderStatus = signal<RenderStatusDto | null>(null);
   readonly renderPercentage = signal<number>(5);
@@ -267,6 +343,24 @@ export class RenderResultComponent implements OnInit, OnDestroy {
     this.renderService.getDownloadUrl(this.projectId, this.renderJobId).subscribe({
       next: (res) => this.downloadUrl.set(res.downloadUrl),
       error: (err) => console.error('İndirme bağlantısı alınamadı:', err)
+    });
+
+    this.youtubePackageService.getPackage(this.projectId).subscribe({
+      next: (pkg) => {
+        if (pkg?.description) {
+          this.youtubeDescription.set(pkg.description);
+        }
+      },
+      error: () => {}
+    });
+  }
+
+  copyYoutubeDescription(): void {
+    const txt = this.youtubeDescription()?.renderedText;
+    if (!txt) return;
+    navigator.clipboard.writeText(txt).then(() => {
+      this.copiedDesc.set(true);
+      setTimeout(() => this.copiedDesc.set(false), 2000);
     });
   }
 

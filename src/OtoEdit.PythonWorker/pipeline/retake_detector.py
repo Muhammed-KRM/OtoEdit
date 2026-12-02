@@ -96,8 +96,8 @@ class RetakeDetector:
             c_end = rc.end
 
             if analysis is not None:
-                c_start = analysis.find_energy_minimum(c_start, search_window_sec=0.025, direction="backward_only")
-                c_end = analysis.find_energy_minimum(c_end, search_window_sec=0.025, direction="forward_only")
+                c_start = analysis.find_energy_minimum(c_start, search_window_sec=0.025, direction="forward_only")
+                c_end = analysis.find_energy_minimum(c_end, search_window_sec=0.025, direction="backward_only")
 
             if (c_end - c_start) >= 0.02:
                 cut_items.append(CutItem(

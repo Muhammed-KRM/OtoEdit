@@ -61,6 +61,7 @@ public static class DependencyInjection
         services.AddScoped<IRenderService, RenderManager>();
         services.AddScoped<IAssetService, AssetManager>();
         services.AddScoped<ITemplateService, TemplateManager>();
+        services.AddScoped<IYoutubePackageService, YoutubePackageManager>();
         services.AddHttpClient<IPexelsService, PexelsService>()
             .AddStandardResilienceHandler();
 

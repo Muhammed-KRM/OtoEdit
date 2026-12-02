@@ -357,10 +357,39 @@ class VideoRenderer:
             for i in range(len(segment_files))
         ]
         per_seg_effective_durations: List[float] = list(orig_durations)
-        head_trims: Dict[int, float] = {}
-        tail_trims: Dict[int, float] = {}
         bridge_files_map: Dict[int, str] = {}
         cleanup_files: List[str] = list(segment_files)
+
+        # DURAKLATMALI GEÇİŞ (Hold Transition):
+        # Geçiş, klipleri üst üste bindirip konuşmadan içerik YEMEZ. A klibi tamamen çalınır, ardından
+        # A'nın son karesi ile B'nin ilk karesi (dondurulmuş) arasında trans_dur saniyelik xfade geçişi
+        # (sessiz) eklenir, sonra B klibi tamamen çalınır. Konuşma kısılmaz, tekrarlanmaz, kesilmez.
+        # Not: concat inpoint/outpoint KULLANILMAZ (GOP anahtar karesine geri sarıp sesi tekrar çalıyordu).
+        def _probe_fps(path: str) -> float:
+            try:
+                r = subprocess.run(
+                    ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                     "stream=r_frame_rate", "-of", "default=nw=1:nk=1", path],
+                    capture_output=True, text=True, timeout=20,
+                )
+                txt = (r.stdout or "").strip().splitlines()[0]
+                if "/" in txt:
+                    n, d = txt.split("/")
+                    return max(1.0, float(n) / max(1.0, float(d)))
+                return max(1.0, float(txt))
+            except Exception:
+                return 30.0
+
+        def _probe_dur(path: str, fallback: float) -> float:
+            try:
+                r = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                     "-of", "default=noprint_wrappers=1:nokey=1", path],
+                    capture_output=True, text=True, timeout=20,
+                )
+                return float((r.stdout or "").strip())
+            except Exception:
+                return fallback
 
         for b_idx in range(len(segment_files) - 1):
             tr = boundary_transitions.get(b_idx)
@@ -369,66 +398,67 @@ class VideoRenderer:
 
             cur_file = segment_files[b_idx]
             next_file = segment_files[b_idx + 1]
-            cur_dur = orig_durations[b_idx] - head_trims.get(b_idx, 0.0)
-            next_dur = orig_durations[b_idx + 1]
-            min_seg_dur = min(cur_dur, next_dur)
-            if min_seg_dur < 0.55:
+            if orig_durations[b_idx] < 0.12 or orig_durations[b_idx + 1] < 0.12:
                 continue
 
             raw_type = str(tr.get("type") or tr.get("transitionType") or "fade").lower().strip()
             xfade_name = XFADE_TRANSITION_MAP.get(raw_type, "fade")
             req_dur = float(tr.get("duration") or 0.5)
-            trans_dur = max(0.1, min(req_dur, cur_dur * 0.35, next_dur * 0.35))
+            trans_dur = max(0.2, min(req_dur, 1.0))
 
-            # Hızlı Mikro-Köprü (Micro-Bridge) Splicing:
-            # Adaptif win_sec (PROB-6.5): Kısa kliplerde (0.55s - 1.5s) pencereyi klip süresine göre
-            # ölçekleyerek geçişin sessizce düşürülmesini engelle.
-            win_sec = min(1.0, max(trans_dur + 0.12, min(0.75, min_seg_dur * 0.44)))
-            if cur_dur < (win_sec * 1.15) or next_dur < (win_sec * 1.15):
-                continue
+            frame_a = os.path.join(temp_dir, f"hold_a_{b_idx:04d}.png")
+            frame_b = os.path.join(temp_dir, f"hold_b_{b_idx:04d}.png")
+            bridge_seg = os.path.join(temp_dir, f"hold_bridge_{b_idx:04d}.mkv")
+            fps = _probe_fps(cur_file)
 
-            tail_start = max(0.0, orig_durations[b_idx] - win_sec)
-            offset = max(0.05, win_sec - trans_dur)
-            bridge_seg = os.path.join(temp_dir, f"xfade_bridge_{b_idx:04d}.mkv")
-
-            filter_complex = (
-                f"[0:v][1:v]xfade=transition={xfade_name}:duration={trans_dur:.3f}:offset={offset:.3f}[v];"
-                f"[0:a][1:a]acrossfade=d={trans_dur:.3f}:c1=tri:c2=tri[a]"
-            )
-            cmd = [
-                "ffmpeg", "-y",
-                "-ss", f"{tail_start:.3f}", "-t", f"{win_sec:.3f}", "-i", cur_file,
-                "-ss", "0.000", "-t", f"{win_sec:.3f}", "-i", next_file,
-                "-filter_complex", filter_complex,
-                "-map", "[v]", "-map", "[a]",
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p",
-                "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
-                bridge_seg,
-            ]
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                ra = subprocess.run(
+                    ["ffmpeg", "-y", "-ss", f"{max(0.0, orig_durations[b_idx] - 0.1):.3f}", "-i", cur_file,
+                     "-frames:v", "1", frame_a],
+                    capture_output=True, text=True, timeout=30,
+                )
+                rb = subprocess.run(
+                    ["ffmpeg", "-y", "-i", next_file, "-frames:v", "1", frame_b],
+                    capture_output=True, text=True, timeout=30,
+                )
+                if ra.returncode != 0 or rb.returncode != 0 or not os.path.isfile(frame_a) or not os.path.isfile(frame_b):
+                    logger.warning(f"Geçiş {b_idx}: dondurulmuş kare çıkarılamadı, düz birleştirmeye dönülüyor.")
+                    continue
+
+                filter_complex = (
+                    "[0:v]format=yuv420p[a];[1:v]format=yuv420p[b];"
+                    f"[a][b]xfade=transition={xfade_name}:duration={trans_dur:.3f}:offset=0[v]"
+                )
+                cmd = [
+                    "ffmpeg", "-y",
+                    "-loop", "1", "-framerate", f"{fps:.3f}", "-t", f"{trans_dur:.3f}", "-i", frame_a,
+                    "-loop", "1", "-framerate", f"{fps:.3f}", "-t", f"{trans_dur:.3f}", "-i", frame_b,
+                    "-f", "lavfi", "-t", f"{trans_dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo",
+                    "-filter_complex", filter_complex,
+                    "-map", "[v]", "-map", "2:a",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p",
+                    "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+                    "-t", f"{trans_dur:.3f}",
+                    bridge_seg,
+                ]
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
                 if res.returncode == 0 and os.path.isfile(bridge_seg) and os.path.getsize(bridge_seg) > 500:
-                    tail_trims[b_idx] = win_sec
-                    head_trims[b_idx + 1] = win_sec
+                    bridge_dur = _probe_dur(bridge_seg, trans_dur)
                     bridge_files_map[b_idx] = bridge_seg
-                    cleanup_files.append(bridge_seg)
-                    per_seg_effective_durations[b_idx] = round(max(0.1, per_seg_effective_durations[b_idx] - trans_dur), 3)
-                    logger.info(f"✨ Sahne geçişi köprüsü üretildi ({xfade_name}, {trans_dur:.2f}s) -> {bridge_seg}")
+                    cleanup_files.extend([bridge_seg, frame_a, frame_b])
+                    # Bekleme (hold) süresi A klibinin sonuna eklenir: sonraki içerik bu kadar ötelenir
+                    per_seg_effective_durations[b_idx] = round(orig_durations[b_idx] + bridge_dur, 3)
+                    logger.info(f"✨ Duraklatmalı geçiş üretildi ({xfade_name}, +{bridge_dur:.2f}s, konuşma kaybı yok) -> {bridge_seg}")
                 else:
-                    logger.warning(f"xfade geçişi başarısız oldu, düz birleştirmeye dönülüyor: {res.stderr[-200:] if res.stderr else ''}")
+                    logger.warning(f"Geçiş {b_idx} üretilemedi, düz birleştirmeye dönülüyor: {res.stderr[-200:] if res.stderr else ''}")
             except Exception as ex:
-                logger.warning(f"xfade yürütme hatası ({ex}), düz birleştirmeye dönülüyor.")
+                logger.warning(f"Geçiş {b_idx} yürütme hatası ({ex}), düz birleştirmeye dönülüyor.")
 
         with open(merge_concat_path, "w", encoding="utf-8") as f:
             f.write("ffconcat version 1.0\n")
             for idx, seg_file in enumerate(segment_files):
                 clean_seg = os.path.abspath(seg_file).replace(chr(92), "/")
-                in_pt = head_trims.get(idx, 0.0)
-                out_pt = max(in_pt + 0.05, orig_durations[idx] - tail_trims.get(idx, 0.0))
                 f.write(f"file '{clean_seg}'\n")
-                if in_pt > 0.001 or idx in tail_trims:
-                    f.write(f"inpoint {in_pt:.3f}\n")
-                    f.write(f"outpoint {out_pt:.3f}\n")
                 if idx in bridge_files_map:
                     clean_bridge = os.path.abspath(bridge_files_map[idx]).replace(chr(92), "/")
                     f.write(f"file '{clean_bridge}'\n")

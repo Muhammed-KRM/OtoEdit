@@ -34,6 +34,14 @@ def run_render_consumer():
         logger.error(f"RenderConsumer hatası: {ex}", exc_info=True)
 
 
+def run_vision_server():
+    try:
+        from services.vision_http_server import run_vision_http_server
+        run_vision_http_server()
+    except Exception as ex:
+        logger.error(f"VisionHttpServer hatası: {ex}", exc_info=True)
+
+
 def main():
     logger.info("==================================================")
     logger.info("🎬 OtoEdit Python Worker Başlatılıyor...")
@@ -59,12 +67,14 @@ def main():
         logger.warning(f"Janitor başlatılamadı: {je}")
 
     try:
-        # İki tüketiciyi ayrı arka plan iş parçacıklarında başlat
+        # Tüketicileri ve Kapak Vision HTTP sunucusunu ayrı arka plan iş parçacıklarında başlat
         t_analysis = threading.Thread(target=run_analysis_consumer, name="AnalysisConsumerThread", daemon=True)
         t_render = threading.Thread(target=run_render_consumer, name="RenderConsumerThread", daemon=True)
+        t_vision = threading.Thread(target=run_vision_server, name="VisionHttpServerThread", daemon=True)
 
         t_analysis.start()
         t_render.start()
+        t_vision.start()
 
         logger.info("Tüm consumer iş parçacıkları başarıyla başlatıldı.")
 

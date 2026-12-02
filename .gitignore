@@ -65,3 +65,6 @@ out-tsc/
 appsettings.Production.json
 appsettings.Development.json
 docker-compose.override.yml
+
+# Cached rembg ONNX models
+src/OtoEdit.PythonWorker/assets/models/

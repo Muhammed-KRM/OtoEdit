@@ -57,6 +57,8 @@ services:
       context: src/OtoEdit.PythonWorker
       dockerfile: Dockerfile
     container_name: otoedit-dev-worker
+    ports:
+      - "8090:8090"
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -97,6 +99,7 @@ services:
       - INTERNAL_API_KEY=${ADMIN_API_KEY:-SUPER_SECRET_OTOEDIT_KEY_123!}
       - TEMP_RETENTION=${TEMP_RETENTION:-after_job}
       - PEXELS_API_KEY=${PEXELS_API_KEY:-}
+      - U2NET_HOME=/app/assets/models/rembg
       - NVIDIA_DRIVER_CAPABILITIES=all
       - LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib
     volumes:

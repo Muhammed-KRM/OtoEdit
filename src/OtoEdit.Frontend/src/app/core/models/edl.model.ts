@@ -1,3 +1,5 @@
+import { YoutubePackageData } from './youtube-package.model';
+
 export interface CutItem {
   id: string;
   start: number;
@@ -351,6 +353,7 @@ export interface EdlContent {
   template?: EdlTemplate;
   audioPeaks?: number[];
   masterScript?: any;
+  youtubePackage?: YoutubePackageData;
 }
 
 export interface EdlPatchDto {

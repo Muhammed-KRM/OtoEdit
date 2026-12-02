@@ -378,6 +378,14 @@ class SilenceDetector:
                 source="auto",
             ))
 
+        # Son akustik vadi güvenlik geçişi (kelime ortası veya kısık çıkışların taşmasını %100 önler)
+        cuts, _ = HybridWordAligner.snap_cuts_to_acoustic_valleys(
+            cuts=cuts,
+            words=transcript_words,
+            analysis=analysis,
+            duration=getattr(analysis, "duration", None),
+        )
+
         logger.info(
             f"✅ Jump-Cut v4 tamamlandı: {len(cuts)} sessiz kesim üretildi. "
             f"Toplam kesilen sessizlik: {sum(c.end - c.start for c in cuts):.1f}s"

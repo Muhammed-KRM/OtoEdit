@@ -228,13 +228,15 @@ public class EdlManager : IEdlService
                     }
                 }
             }
-            else if (propName.Equals("settings", StringComparison.OrdinalIgnoreCase) &&
-                     patchValueNode is JsonObject patchSettings &&
-                     rootNode["settings"] is JsonObject targetSettings)
+            else if ((propName.Equals("settings", StringComparison.OrdinalIgnoreCase) ||
+                      propName.Equals("youtubePackage", StringComparison.OrdinalIgnoreCase) ||
+                      propName.Equals("youtube_package", StringComparison.OrdinalIgnoreCase)) &&
+                     patchValueNode is JsonObject patchSubObj &&
+                     rootNode[propName] is JsonObject targetSubObj)
             {
-                foreach (var settingProp in patchSettings)
+                foreach (var settingProp in patchSubObj)
                 {
-                    targetSettings[settingProp.Key] = settingProp.Value?.DeepClone();
+                    targetSubObj[settingProp.Key] = settingProp.Value?.DeepClone();
                 }
             }
             else
