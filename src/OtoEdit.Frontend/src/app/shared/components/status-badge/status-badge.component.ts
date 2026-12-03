@@ -37,6 +37,7 @@ export class StatusBadgeComponent {
       case ProjectDurumu.RenderEdiliyor: return 'Render Ediliyor';
       case ProjectDurumu.Tamamlandi: return 'Tamamlandı';
       case ProjectDurumu.SenaryoOnayiBekliyor: return 'Senaryo Onayı Bekliyor';
+      case ProjectDurumu.VideolarBirlestiriliyor: return 'Videolar Birleştiriliyor';
       case ProjectDurumu.Hata: return 'Hata';
       default: return 'Bilinmiyor';
     }
@@ -46,7 +47,7 @@ export class StatusBadgeComponent {
     if (this.status === ProjectDurumu.Tamamlandi || (this.isRender && this.status === RenderDurumu.Tamamlandi)) {
       return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
     }
-    if (this.status === ProjectDurumu.AnalizEdiliyor || this.status === ProjectDurumu.RenderEdiliyor) {
+    if (this.status === ProjectDurumu.AnalizEdiliyor || this.status === ProjectDurumu.RenderEdiliyor || this.status === ProjectDurumu.VideolarBirlestiriliyor) {
       return 'bg-blue-500/10 text-blue-400 border border-blue-500/20';
     }
     if (this.status === ProjectDurumu.AnalizTamamlandi) {
@@ -65,7 +66,7 @@ export class StatusBadgeComponent {
     if (this.status === ProjectDurumu.Tamamlandi || (this.isRender && this.status === RenderDurumu.Tamamlandi)) {
       return 'bg-emerald-400';
     }
-    if (this.status === ProjectDurumu.AnalizEdiliyor || this.status === ProjectDurumu.RenderEdiliyor) {
+    if (this.status === ProjectDurumu.AnalizEdiliyor || this.status === ProjectDurumu.RenderEdiliyor || this.status === ProjectDurumu.VideolarBirlestiriliyor) {
       return 'bg-blue-400';
     }
     if (this.status === ProjectDurumu.AnalizTamamlandi) {

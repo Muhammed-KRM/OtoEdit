@@ -33,10 +33,11 @@ export interface ContextMenuState {
   visible: boolean;
   x: number;
   y: number;
-  type: 'clip' | 'overlay' | 'timeline' | 'sfx';
+  type: 'clip' | 'overlay' | 'timeline' | 'sfx' | 'subtitle' | 'bgm';
   targetClip?: any;
   targetOverlay?: OverlayItem;
   targetSfx?: EdlSfxClip;
+  targetSubtitle?: any;
   seekTime?: number;
 }
 
@@ -147,6 +148,7 @@ export interface ContextMenuState {
               <div class="flex justify-between"><span class="text-slate-400">Oynat / Duraklat:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Space</kbd></div>
               <div class="flex justify-between"><span class="text-slate-400">İmleçten Böl:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">B</kbd></div>
               <div class="flex justify-between"><span class="text-amber-300 font-semibold">Soldakini Kırp & Birleştir:</span> <kbd class="px-1 bg-dark-800 border border-amber-400/50 text-amber-300 rounded font-mono font-bold">X</kbd></div>
+              <div class="flex justify-between"><span class="text-amber-300 font-semibold">Sağdakini Kırp & Birleştir:</span> <kbd class="px-1 bg-dark-800 border border-amber-400/50 text-amber-300 rounded font-mono font-bold">N</kbd></div>
               <div class="flex justify-between"><span class="text-brand-cyan font-semibold">Öğeyi Kopyala:</span> <kbd class="px-1 bg-dark-800 border border-brand-cyan/50 text-brand-cyan rounded font-mono font-bold">Ctrl+C</kbd></div>
               <div class="flex justify-between"><span class="text-emerald-300 font-semibold">İmlece Yapıştır:</span> <kbd class="px-1 bg-dark-800 border border-emerald-400/50 text-emerald-300 rounded font-mono font-bold">Ctrl+V</kbd></div>
               <div class="flex justify-between"><span class="text-slate-400">Sil (Klip / Katman):</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Del</kbd></div>
@@ -306,10 +308,14 @@ export interface ContextMenuState {
                   class="bg-dark-900 border border-slate-700/80 rounded-lg overflow-hidden flex flex-col hover:border-brand-cyan transition-all shadow">
                   <div class="aspect-video relative bg-dark-950 overflow-hidden">
                     <img *ngIf="isImageAsset(asset)" [src]="asset.url" [alt]="asset.dosyaAdi" class="w-full h-full object-cover" />
-                    <video *ngIf="isVideoAsset(asset)" [src]="asset.url" muted preload="metadata" class="w-full h-full object-cover"></video>
+                    <video *ngIf="isVideoAsset(asset)" [src]="asset.url" muted preload="metadata" (loadedmetadata)="onMediaAssetMetadataLoaded(asset, $event)" class="w-full h-full object-cover"></video>
                     <div *ngIf="!isImageAsset(asset) && !isVideoAsset(asset)" class="w-full h-full flex flex-col items-center justify-center bg-dark-800 p-1 text-center">
                       <span class="text-lg">🎵</span>
                     </div>
+                    <span *ngIf="isVideoAsset(asset) && getAssetDurationSec(asset) as durSec"
+                          class="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/80 text-cyan-300 font-mono font-bold text-[8px] border border-cyan-500/40 pointer-events-none">
+                      {{ formatAssetDuration(durSec) }}
+                    </span>
                     <button
                       type="button"
                       (click)="$event.stopPropagation(); deleteAsset(asset.id)"
@@ -324,22 +330,31 @@ export interface ContextMenuState {
 
                   <!-- Her Zaman Görünür Hızlı Ekleme Butonları -->
                   <div class="p-1 bg-dark-900 border-t border-slate-800 flex flex-col gap-1">
-                    <div *ngIf="isVideoAsset(asset)" class="grid grid-cols-2 gap-1">
+                    <ng-container *ngIf="isVideoAsset(asset)">
+                      <div class="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          (click)="$event.stopPropagation(); addAssetOverlay(asset, getAssetDurationSec(asset) ?? undefined, true)"
+                          class="py-1 px-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[8px] rounded cursor-pointer truncate"
+                          title="İmlecin olduğu saniyeye Tam Ekran B-Roll video katmanı olarak ekle">
+                          🎬 B-Roll
+                        </button>
+                        <button
+                          type="button"
+                          (click)="$event.stopPropagation(); addAssetOverlay(asset, getAssetDurationSec(asset) ?? undefined, false)"
+                          class="py-1 px-1 bg-brand-cyan hover:bg-cyan-400 text-slate-950 font-extrabold text-[8px] rounded cursor-pointer truncate"
+                          title="İmlecin olduğu saniyeye PiP video katmanı olarak ekle">
+                          🖼️ PiP
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        (click)="$event.stopPropagation(); addAssetOverlay(asset, undefined, true)"
-                        class="py-1 px-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[8px] rounded cursor-pointer truncate"
-                        title="İmlecin olduğu saniyeye Tam Ekran B-Roll video katmanı olarak ekle">
-                        🎬 B-Roll Ekle
+                        (click)="$event.stopPropagation(); appendAssetVideoToMainTrack(asset, 'end', getAssetDurationSec(asset) ?? undefined)"
+                        class="py-1 px-1 bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-[8px] rounded w-full cursor-pointer truncate"
+                        title="Videoyu ana kanala (V1) ayrı klip olarak birleştir">
+                        ➕ Ana Kanala (V1) Ekle
                       </button>
-                      <button
-                        type="button"
-                        (click)="$event.stopPropagation(); addAssetOverlay(asset, undefined, false)"
-                        class="py-1 px-1 bg-brand-cyan hover:bg-cyan-400 text-slate-950 font-extrabold text-[8px] rounded cursor-pointer truncate"
-                        title="İmlecin olduğu saniyeye PiP video katmanı olarak ekle">
-                        🖼️ PiP Katman
-                      </button>
-                    </div>
+                    </ng-container>
                     <button
                       *ngIf="isImageAsset(asset)"
                       type="button"
@@ -1037,11 +1052,13 @@ export interface ContextMenuState {
 
               <!-- V1'e Eklenen Harici Video Klibi Canlı Oynatıcısı (External V1 Clip Monitor) -->
               <video
+                #extV1Player
                 *ngIf="activeExternalV1Clip() as extClip"
                 [src]="extClip.sourceUrl"
-                autoplay
                 playsinline
                 [muted]="false"
+                (loadedmetadata)="onExternalV1LoadedMetadata($event)"
+                (timeupdate)="onExternalV1TimeUpdate()"
                 [style.filter]="videoPreviewCombinedFilter()"
                 [style.clipPath]="videoPreviewClipPath()"
                 [style.transform]="videoPreviewTransform()"
@@ -1081,7 +1098,7 @@ export interface ContextMenuState {
                 [style.mixBlendMode]="ov.blendMode || 'normal'"
                 class="absolute transition-none hover:ring-2 hover:ring-brand-cyan rounded select-none"
                 [ngClass]="[
-                   (ov.type === 'video' && ov.fullScreen) ? 'inset-0 p-0 translate-x-0 translate-y-0 cursor-pointer' : 'p-1 -translate-x-1/2 -translate-y-1/2 cursor-move',
+                   (ov.type === 'video' && ov.fullScreen) ? 'inset-0 p-0 translate-x-0 translate-y-0 cursor-move' : 'p-1 -translate-x-1/2 -translate-y-1/2 cursor-move',
                    selectedOverlayId() === ov.id ? 'ring-2 ring-brand-cyan shadow-glow-sm' : ''
                 ]"
                 [style.color]="ov.color || '#FFFFFF'"
@@ -1191,12 +1208,19 @@ export interface ContextMenuState {
                   ◆ {{ ov.keyframes.length }} KF
                 </span>
 
-                <!-- Canvas Resize Handle -->
-                <div *ngIf="selectedOverlayId() === ov.id"
-                     (mousedown)="onCanvasResizeStart($event, ov.id)"
-                     class="absolute -bottom-2 -right-2 w-5 h-5 bg-white border-2 border-brand-cyan rounded-full cursor-nwse-resize z-30 shadow-md hover:scale-125 transition-transform flex items-center justify-center">
-                     <span class="text-[8px] text-brand-cyan font-bold">⤡</span>
-                </div>
+                <!-- Canvas 4 İç Köşe Boyutlandırma Tutamaçları (Stage overflow-hidden tarafından kesilmez!) -->
+                <ng-container *ngIf="selectedOverlayId() === ov.id">
+                  <div (mousedown)="onCanvasResizeStart($event, ov.id, 'nw')"
+                       class="absolute top-1.5 left-1.5 w-3.5 h-3.5 bg-white border-2 border-brand-cyan rounded-full cursor-nwse-resize z-40 shadow-md hover:scale-125 transition-transform"></div>
+                  <div (mousedown)="onCanvasResizeStart($event, ov.id, 'ne')"
+                       class="absolute top-1.5 right-1.5 w-3.5 h-3.5 bg-white border-2 border-brand-cyan rounded-full cursor-nesw-resize z-40 shadow-md hover:scale-125 transition-transform"></div>
+                  <div (mousedown)="onCanvasResizeStart($event, ov.id, 'sw')"
+                       class="absolute bottom-1.5 left-1.5 w-3.5 h-3.5 bg-white border-2 border-brand-cyan rounded-full cursor-nesw-resize z-40 shadow-md hover:scale-125 transition-transform"></div>
+                  <div (mousedown)="onCanvasResizeStart($event, ov.id, 'se')"
+                       class="absolute bottom-1.5 right-1.5 w-4 h-4 bg-white border-2 border-brand-cyan rounded-full cursor-nwse-resize z-40 shadow-md hover:scale-125 transition-transform flex items-center justify-center">
+                    <span class="text-[7px] text-brand-cyan font-black leading-none">⤡</span>
+                  </div>
+                </ng-container>
               </div>
 
               <!-- Canlı Taslak (Ghost Layer) -->
@@ -1950,11 +1974,11 @@ export interface ContextMenuState {
                 <div class="grid grid-cols-2 gap-2 text-[9px] text-slate-400">
                   <div>
                     <div class="flex justify-between"><span>Ölçek (Scale)</span><span class="text-brand-cyan font-mono">{{ inspectorData.scale || 1.0 }}x</span></div>
-                    <input type="range" min="0.2" max="3.0" step="0.05" [(ngModel)]="inspectorData.scale" (ngModelChange)="onInspectorChange()" class="w-full accent-brand-cyan" />
+                    <input type="range" min="0.2" max="4.5" step="0.05" [(ngModel)]="inspectorData.scale" (ngModelChange)="exitFullscreenForTransform(); onInspectorChange()" class="w-full accent-brand-cyan" />
                   </div>
                   <div>
                     <div class="flex justify-between"><span>Döndür</span><span class="text-brand-cyan font-mono">{{ inspectorData.rotation || 0 }}°</span></div>
-                    <input type="range" min="-180" max="180" step="5" [(ngModel)]="inspectorData.rotation" (ngModelChange)="onInspectorChange()" class="w-full accent-brand-cyan" />
+                    <input type="range" min="-180" max="180" step="5" [(ngModel)]="inspectorData.rotation" (ngModelChange)="exitFullscreenForTransform(); onInspectorChange()" class="w-full accent-brand-cyan" />
                   </div>
                 </div>
 
@@ -1982,11 +2006,11 @@ export interface ContextMenuState {
                 <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/60">
                   <div class="space-y-0.5">
                     <label class="text-[9px] text-slate-400 uppercase font-semibold">X Konum (%)</label>
-                    <input type="number" step="0.5" [(ngModel)]="inspectorData.positionX" (ngModelChange)="onInspectorChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-xs text-white font-mono" />
+                    <input type="number" step="0.5" [(ngModel)]="inspectorData.positionX" (ngModelChange)="exitFullscreenForTransform(); onInspectorChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-xs text-white font-mono" />
                   </div>
                   <div class="space-y-0.5">
                     <label class="text-[9px] text-slate-400 uppercase font-semibold">Y Konum (%)</label>
-                    <input type="number" step="0.5" [(ngModel)]="inspectorData.positionY" (ngModelChange)="onInspectorChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-xs text-white font-mono" />
+                    <input type="number" step="0.5" [(ngModel)]="inspectorData.positionY" (ngModelChange)="exitFullscreenForTransform(); onInspectorChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-xs text-white font-mono" />
                   </div>
                 </div>
               </div>
@@ -2667,6 +2691,9 @@ export interface ContextMenuState {
               <button (click)="triggerAssetUpload('broll')" class="w-full py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
                 <span>🎬</span> + B-Roll / Katman Video Ekle
               </button>
+              <button (click)="triggerAssetUpload('v1')" class="w-full py-2 rounded-lg bg-sky-600 text-white font-bold text-xs hover:bg-sky-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+                <span>🎞️</span> + Ana Kanala (V1) Klip Birleştir
+              </button>
             </div>
 
             <div class="pt-3 border-t border-slate-800/80 text-left space-y-1.5 text-[10px] text-slate-400">
@@ -2693,6 +2720,10 @@ export interface ContextMenuState {
             <button (click)="rippleDeleteLeft()" class="px-2.5 py-1 rounded bg-dark-800 text-amber-300 hover:text-amber-200 hover:bg-slate-700 border border-amber-400/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer" title="Soldakini Kırp & Birleştir (X)">
               <span>⏪</span>
               <span>Kırp (X)</span>
+            </button>
+            <button (click)="rippleDeleteRight()" class="px-2.5 py-1 rounded bg-dark-800 text-amber-300 hover:text-amber-200 hover:bg-slate-700 border border-amber-400/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer" title="Sağdakini Kırp & Birleştir (N)">
+              <span>Sağ Kırp (N)</span>
+              <span>⏩</span>
             </button>
             <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
             <button (click)="copySelectedItem()" [disabled]="!canCopySelected()" [class.opacity-40]="!canCopySelected()" class="px-2.5 py-1 rounded bg-dark-800 text-slate-300 hover:text-brand-cyan hover:bg-slate-700 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed" title="Seçili Öğeyi Kopyala (Ctrl+C)">
@@ -2853,18 +2884,18 @@ export interface ContextMenuState {
             </button>
 
             <div class="flex items-center gap-1.5 bg-dark-800 px-2 py-0.5 rounded-lg border border-slate-700">
-              <button (click)="zoomOut()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer">🔍-</button>
+              <button (click)="zoomOut()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer" title="Uzaklaştır">🔍-</button>
               <input 
                 type="range" 
-                min="1" 
-                max="50" 
+                min="0" 
+                max="100" 
                 step="0.5" 
-                [ngModel]="timelineZoom()" 
-                (ngModelChange)="setTimelineZoomAnchored($event)" 
-                class="w-20 h-1 accent-brand-cyan cursor-pointer" 
-                title="Bulunduğunuz saniyeye odaklanarak yakınlaşır (Ctrl + Tekerlek)" />
-              <button (click)="zoomIn()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer">🔍+</button>
-              <span class="text-[10px] font-mono text-slate-400 ml-1">{{ timelineZoom().toFixed(1) }}x</span>
+                [ngModel]="zoomSliderValue()" 
+                (ngModelChange)="onZoomSliderChange($event)" 
+                class="w-24 h-1 accent-brand-cyan cursor-pointer" 
+                title="Kare düzeyine kadar yakınlaşır (Ctrl + Tekerlek imleç odaklı)" />
+              <button (click)="zoomIn()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer" title="Yakınlaştır">🔍+</button>
+              <span class="text-[10px] font-mono text-slate-300 ml-1 min-w-[34px] text-right">{{ timelineZoom() >= 10 ? timelineZoom().toFixed(0) : timelineZoom().toFixed(1) }}x</span>
             </div>
 
             <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
@@ -2885,16 +2916,20 @@ export interface ContextMenuState {
               <span>🎬</span>
               <span>+ Video</span>
             </button>
+            <button (click)="triggerAssetUpload('v1')" class="px-2.5 py-1 rounded bg-sky-600 text-white font-bold hover:bg-sky-500 border border-sky-400 shadow-glow-sm text-xs flex items-center gap-1 transition-all cursor-pointer" title="Ana video kanalına (V1) ayrı klip yükleyip birleştir">
+              <span>➕</span>
+              <span>V1 Klip</span>
+            </button>
           </div>
         </div>
 
         <!-- Çok Kanallı Zaman Çizelgesi Gövdesi (Sol Sabit Başlıklar + Sağ Kaydırılabilir Alan) -->
         <div class="flex-1 flex overflow-hidden relative">
           
-          <!-- 1. SOL SABİT KATMAN BAŞLIKLARI (Track Headers Panel) -->
-          <div class="w-32 md:w-36 shrink-0 bg-dark-900 border-r border-slate-800 flex flex-col z-30 select-none shadow-lg">
+          <!-- 1. SOL SABİT KATMAN BAŞLIKLARI (Track Headers Panel - Dikey Scroll & Yükseklik Sağ Tarafla %100 Senkron) -->
+          <div class="w-32 md:w-36 shrink-0 bg-dark-900 border-r border-slate-800 flex flex-col z-30 select-none shadow-lg overflow-hidden">
             <!-- Cetvel Köşesi -->
-            <div class="h-7 border-b border-slate-800/90 px-2.5 flex items-center justify-between bg-dark-950 text-[10px] font-mono text-slate-400">
+            <div class="h-7 shrink-0 border-b border-slate-800/90 px-2.5 flex items-center justify-between bg-dark-950 text-[10px] font-mono text-slate-400">
               <span class="font-bold text-slate-300 flex items-center gap-1">
                 <span>🎬</span> KANALLAR
               </span>
@@ -2905,142 +2940,167 @@ export interface ContextMenuState {
               </div>
             </div>
 
-            <!-- Altyazı Kanalı Başlığı -->
-            <div class="h-10 border-b border-slate-800/70 px-2 flex items-center justify-between text-xs bg-dark-900/40 hover:bg-dark-800/60 transition-colors shadow-md z-10">
-              <span class="text-[10px] font-bold text-amber-400">💬 Altyazı</span>
-              <button 
-                type="button"
-                (click)="toggleSubtitles()" 
-                [title]="showSubtitles() ? 'Altyazıyı Devre Dışı Bırak (Renderda Çıkmaz)' : 'Altyazıyı Etkinleştir (Renderda Çıkar)'"
-                class="px-1.5 py-0.5 rounded text-[9px] font-bold transition-all cursor-pointer border"
-                [ngClass]="showSubtitles() ? 'text-amber-300 bg-amber-400/20 border-amber-400/40 hover:bg-amber-400/30' : 'text-slate-500 bg-dark-800 border-slate-700 hover:text-slate-300'">
-                {{ showSubtitles() ? 'Açık' : 'Kapalı' }}
-              </button>
-            </div>
-
-            <!-- Overlay Katman Başlıkları (T3, T2, T1) - CapCut Stili Kontroller -->
-            <div 
-              *ngFor="let trackNum of overlayTrackNumbers()" 
-              class="h-10 border-b border-slate-800/70 px-2 flex items-center justify-between text-xs bg-dark-900/90 hover:bg-dark-800/60 transition-colors group">
-              <div class="flex items-center gap-1 min-w-0">
-                <span class="w-4 h-4 rounded flex items-center justify-center text-[9px] font-black shrink-0 bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                  T{{ trackNum }}
-                </span>
-                <span class="text-[10px] font-semibold text-slate-300 truncate" [title]="'Katman #' + trackNum">
-                  Katman {{ trackNum }}
-                </span>
-              </div>
-
-              <!-- CapCut Stili Kontroller: Göz (Gizle/Göster), Kilit, Hedefli Sil -->
-              <div class="flex items-center gap-0.5 shrink-0">
-                <!-- Göz / Görünürlük Butonu -->
+            <div #leftTrackHeadersBody class="flex-1 overflow-hidden flex flex-col pb-3">
+              <!-- Altyazı Kanalı Başlığı -->
+              <div
+                [style.height.px]="trackHeights().subtitle"
+                (dblclick)="toggleTrackHeight('subtitle')"
+                class="relative shrink-0 border-b border-slate-800/70 px-2 flex items-center justify-between text-xs bg-dark-900/40 hover:bg-dark-800/60 transition-colors shadow-md z-10"
+                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
+                <span class="text-[10px] font-bold text-amber-400">💬 Altyazı</span>
                 <button 
                   type="button"
-                  (click)="toggleTrackVisibility(trackNum)"
-                  [title]="isTrackHidden(trackNum) ? 'Katmanı Göster' : 'Katmanı Gizle'"
-                  class="w-5 h-5 rounded flex items-center justify-center text-[10px] transition-colors cursor-pointer"
-                  [ngClass]="isTrackHidden(trackNum) ? 'text-rose-400 bg-rose-950/40 border border-rose-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-700/50'">
-                  <span>{{ isTrackHidden(trackNum) ? '🚫' : '👁️' }}</span>
+                  (click)="toggleSubtitles()" 
+                  [title]="showSubtitles() ? 'Altyazıyı Devre Dışı Bırak (Renderda Çıkmaz)' : 'Altyazıyı Etkinleştir (Renderda Çıkar)'"
+                  class="px-1.5 py-0.5 rounded text-[9px] font-bold transition-colors cursor-pointer border"
+                  [ngClass]="showSubtitles() ? 'text-amber-300 bg-amber-400/20 border-amber-400/40 hover:bg-amber-400/30' : 'text-slate-500 bg-dark-800 border-slate-700 hover:text-slate-300'">
+                  {{ showSubtitles() ? 'Açık' : 'Kapalı' }}
                 </button>
-
-                <!-- Kilit Butonu -->
-                <button 
-                  type="button"
-                  (click)="toggleTrackLock(trackNum)"
-                  [title]="isTrackLocked(trackNum) ? 'Kilidi Aç' : 'Katmanı Kilitle'"
-                  class="w-5 h-5 rounded flex items-center justify-center text-[10px] transition-colors cursor-pointer"
-                  [ngClass]="isTrackLocked(trackNum) ? 'text-amber-400 bg-amber-950/40 border border-amber-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-700/50'">
-                  <span>{{ isTrackLocked(trackNum) ? '🔒' : '🔓' }}</span>
-                </button>
-
-                <!-- Hedefli Katman Silme Butonu (A6 Çözümü) -->
-                <button 
-                  type="button"
-                  (click)="deleteTrackLane(trackNum)"
-                  [title]="'Katman #' + trackNum + ' Kanalını Sil'"
-                  class="w-5 h-5 rounded flex items-center justify-center text-[10px] text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer opacity-70 group-hover:opacity-100">
-                  <span>✕</span>
-                </button>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'subtitle')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
-            </div>
 
-            <!-- Video Kanalı Başlığı (V1) -->
-            <div class="h-14 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-t border-slate-800">
-              <div class="flex items-center gap-1.5">
-                <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  V1
-                </span>
-                <div class="flex flex-col">
-                  <span class="text-[11px] font-bold text-emerald-400">Ana Video</span>
-                  <span class="text-[9px] text-slate-500 font-mono">{{ clips().length }} Klip</span>
-                </div>
-              </div>
-              <span class="text-xs text-emerald-500/70" title="Ses Dalga Formu Aktif">🔊</span>
-            </div>
-
-            <!-- Arka Plan Müziği Kanalı Başlığı (A1) (B5) -->
-            <div class="h-12 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-t border-slate-800 group">
-              <div class="flex items-center gap-1.5">
-                <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                  A1
-                </span>
-                <div class="flex flex-col overflow-hidden max-w-[90px]">
-                  <span class="text-[11px] font-bold text-violet-400 truncate">BGM Müzik</span>
-                  <span class="text-[9px] text-slate-400 font-mono truncate" [title]="bgmTitle()">
-                    {{ bgmUrl() ? bgmTitle() : 'Parça Yok' }}
+              <!-- Overlay Katman Başlıkları (T3, T2, T1) - CapCut Stili Kontroller -->
+              <div 
+                *ngFor="let trackNum of overlayTrackNumbers()" 
+                [style.height.px]="getOverlayTrackHeight(trackNum)"
+                (dblclick)="toggleTrackHeight('overlay', trackNum)"
+                class="relative shrink-0 border-b border-slate-800/70 px-2 flex items-center justify-between text-xs bg-dark-900/90 hover:bg-dark-800/60 transition-colors group"
+                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
+                <div class="flex items-center gap-1 min-w-0">
+                  <span class="w-4 h-4 rounded flex items-center justify-center text-[9px] font-black shrink-0 bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                    T{{ trackNum }}
+                  </span>
+                  <span class="text-[10px] font-semibold text-slate-300 truncate" [title]="'Katman #' + trackNum">
+                    Katman {{ trackNum }}
                   </span>
                 </div>
-              </div>
-              <button
-                type="button"
-                (click)="isBgmSelectorOpen.set(true)"
-                class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 border border-violet-500/40 transition-colors cursor-pointer"
-                title="Müzik Seç / Ayarla">
-                🎵
-              </button>
-            </div>
 
-            <!-- Ses Efektleri (SFX) Kanalı Başlığı (A2 - Genel SFX Ses Kontrolü & Sessize Alma) -->
-            <div class="h-10 px-2 flex items-center justify-between gap-1 text-xs bg-dark-900/95 border-t border-slate-800 group">
-              <div class="flex items-center gap-1 min-w-0">
+                <!-- CapCut Stili Kontroller: Göz (Gizle/Göster), Kilit, Hedefli Sil -->
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button 
+                    type="button"
+                    (click)="toggleTrackVisibility(trackNum)"
+                    [title]="isTrackHidden(trackNum) ? 'Katmanı Göster' : 'Katmanı Gizle'"
+                    class="w-5 h-5 rounded flex items-center justify-center text-[10px] transition-colors cursor-pointer"
+                    [ngClass]="isTrackHidden(trackNum) ? 'text-rose-400 bg-rose-950/40 border border-rose-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-700/50'">
+                    <span>{{ isTrackHidden(trackNum) ? '🚫' : '👁️' }}</span>
+                  </button>
+
+                  <button 
+                    type="button"
+                    (click)="toggleTrackLock(trackNum)"
+                    [title]="isTrackLocked(trackNum) ? 'Kilidi Aç' : 'Katmanı Kilitle'"
+                    class="w-5 h-5 rounded flex items-center justify-center text-[10px] transition-colors cursor-pointer"
+                    [ngClass]="isTrackLocked(trackNum) ? 'text-amber-400 bg-amber-950/40 border border-amber-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-700/50'">
+                    <span>{{ isTrackLocked(trackNum) ? '🔒' : '🔓' }}</span>
+                  </button>
+
+                  <button 
+                    type="button"
+                    (click)="deleteTrackLane(trackNum)"
+                    [title]="'Katman #' + trackNum + ' Kanalını Sil'"
+                    class="w-5 h-5 rounded flex items-center justify-center text-[10px] text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer opacity-70 group-hover:opacity-100">
+                    <span>✕</span>
+                  </button>
+                </div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'overlay', trackNum)" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+              </div>
+
+              <!-- Video Kanalı Başlığı (V1) -->
+              <div
+                [style.height.px]="audioTrackHeight()"
+                (dblclick)="toggleTrackHeight('v1')"
+                class="relative shrink-0 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-b border-slate-800"
+                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    V1
+                  </span>
+                  <div class="flex flex-col">
+                    <span class="text-[11px] font-bold text-emerald-400">Ana Video</span>
+                    <span class="text-[9px] text-slate-500 font-mono">{{ clips().length }} Klip</span>
+                  </div>
+                </div>
+                <span class="text-xs text-emerald-500/70" title="Ses Dalga Formu Aktif">🔊</span>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'v1')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+              </div>
+
+              <!-- Arka Plan Müziği Kanalı Başlığı (A1) -->
+              <div
+                [style.height.px]="trackHeights().bgm"
+                (dblclick)="toggleTrackHeight('bgm')"
+                class="relative shrink-0 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-b border-slate-800 group"
+                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                    A1
+                  </span>
+                  <div class="flex flex-col overflow-hidden max-w-[90px]">
+                    <span class="text-[11px] font-bold text-violet-400 truncate">BGM Müzik</span>
+                    <span class="text-[9px] text-slate-400 font-mono truncate" [title]="bgmTitle()">
+                      {{ bgmUrl() ? bgmTitle() : 'Parça Yok' }}
+                    </span>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  (click)="toggleSfxMute($event)"
-                  [ngClass]="sfxMuted() || sfxMasterVolume() <= 0.001 ? 'bg-rose-500/25 text-rose-300 border-rose-500/50' : 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35'"
-                  class="w-5 h-5 shrink-0 rounded flex items-center justify-center text-[10px] font-black border cursor-pointer transition-colors"
-                  [title]="sfxMuted() ? 'Ses Efektlerinin Sesini Aç' : 'Tüm Ses Efektlerini Sessize Al'">
-                  {{ sfxMuted() || sfxMasterVolume() <= 0.001 ? '🔇' : '🔊' }}
+                  (click)="isBgmSelectorOpen.set(true)"
+                  class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 border border-violet-500/40 transition-colors cursor-pointer"
+                  title="Müzik Seç / Ayarla">
+                  🎵
                 </button>
-                <div class="flex flex-col overflow-hidden min-w-0">
-                  <span class="text-[9px] font-bold text-amber-400 truncate leading-tight">SFX (%{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }})</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="200"
-                    step="5"
-                    [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
-                    (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
-                    (change)="persistSfxMasterSettings()"
-                    (mousedown)="$event.stopPropagation()"
-                    (click)="$event.stopPropagation()"
-                    title="Genel Ses Efektleri Seviyesi (%0 - %200)"
-                    class="w-16 h-1 bg-slate-700 rounded appearance-none cursor-pointer accent-amber-400 mt-0.5" />
-                </div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'bgm')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
-              <button
-                type="button"
-                (click)="activeTab.set('sfx')"
-                class="px-1 py-0.5 shrink-0 rounded text-[9px] font-semibold bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer"
-                title="SFX Kütüphanesini Aç ({{ sfxClips().length }} SFX)">
-                +🔊
-              </button>
+
+              <!-- Ses Efektleri (SFX) Kanalı Başlığı (A2) -->
+              <div
+                [style.height.px]="trackHeights().sfx"
+                (dblclick)="toggleTrackHeight('sfx')"
+                class="relative shrink-0 px-2 flex items-center justify-between gap-1 text-xs bg-dark-900/95 border-b border-slate-800 group"
+                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
+                <div class="flex items-center gap-1 min-w-0">
+                  <button
+                    type="button"
+                    (click)="toggleSfxMute($event)"
+                    [ngClass]="sfxMuted() || sfxMasterVolume() <= 0.001 ? 'bg-rose-500/25 text-rose-300 border-rose-500/50' : 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35'"
+                    class="w-5 h-5 shrink-0 rounded flex items-center justify-center text-[10px] font-black border cursor-pointer transition-colors"
+                    [title]="sfxMuted() ? 'Ses Efektlerinin Sesini Aç' : 'Tüm Ses Efektlerini Sessize Al'">
+                    {{ sfxMuted() || sfxMasterVolume() <= 0.001 ? '🔇' : '🔊' }}
+                  </button>
+                  <div class="flex flex-col overflow-hidden min-w-0">
+                    <span class="text-[9px] font-bold text-amber-400 truncate leading-tight">SFX (%{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }})</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="200"
+                      step="5"
+                      [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
+                      (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
+                      (change)="persistSfxMasterSettings()"
+                      (mousedown)="$event.stopPropagation()"
+                      (click)="$event.stopPropagation()"
+                      title="Genel Ses Efektleri Seviyesi (%0 - %200)"
+                      class="w-16 h-1 bg-slate-700 rounded appearance-none cursor-pointer accent-amber-400 mt-0.5" />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  (click)="activeTab.set('sfx')"
+                  class="px-1 py-0.5 shrink-0 rounded text-[9px] font-semibold bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer"
+                  title="SFX Kütüphanesini Aç ({{ sfxClips().length }} SFX)">
+                  +🔊
+                </button>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'sfx')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+              </div>
             </div>
           </div>
 
           <!-- 2. SAĞ KAYDIRILABİLİR ZAMAN ÇİZELGESİ (Scrollable Timeline Canvas) -->
           <div 
             #timelineScrollContainer
+            data-timeline-scroll="true"
             (wheel)="onTimelineWheel($event)"
+            (scroll)="onTimelineScroll($event)"
             class="flex-1 overflow-x-auto overflow-y-auto relative pb-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-dark-900">
             <div 
               #timelineTrack
@@ -3051,14 +3111,14 @@ export interface ContextMenuState {
               [style.width.%]="100 * timelineZoom()"
               class="relative min-w-full flex flex-col select-none cursor-pointer bg-dark-950 min-h-full">
               
-              <!-- Zaman Cetveli (Timecode Ruler with Ticks) -->
+              <!-- Zaman Cetveli (Timecode Ruler with Ticks - Sticky Top & Viewport Sanallaştırılmış) -->
               <div 
                 (mousedown)="onRulerMouseDown($event)"
-                class="relative h-7 bg-dark-950 border-b border-slate-800 overflow-hidden select-none cursor-pointer">
+                class="sticky top-0 shrink-0 h-7 bg-dark-950 border-b border-slate-800 overflow-hidden select-none cursor-pointer z-40">
                 <div class="absolute inset-0 bg-[linear-gradient(to_right,#334155_1px,transparent_1px)] bg-[size:10px_100%] opacity-20 pointer-events-none"></div>
-                <ng-container *ngFor="let mark of timelineRulerMarks()">
+                <ng-container *ngFor="let mark of timelineRulerMarks(); trackBy: trackByRulerMark">
                   <div class="absolute top-0 bottom-0 flex flex-col items-center pointer-events-none -translate-x-1/2" [style.left.%]="mark.percent">
-                    <span class="text-[9px] font-mono text-slate-400 font-semibold pt-0.5 tracking-tight">{{ mark.label }}</span>
+                    <span class="text-[9px] font-mono text-slate-400 font-semibold pt-0.5 tracking-tight whitespace-nowrap">{{ mark.label }}</span>
                     <div class="w-px flex-1 bg-slate-700/80 mt-0.5"></div>
                   </div>
                 </ng-container>
@@ -3067,14 +3127,18 @@ export interface ContextMenuState {
               
               <!-- Altyazı Kanalı (Subtitle Track - O(1) Pre-Computed Layout) -->
               <div [ngClass]="showSubtitles() ? 'opacity-100' : 'opacity-40'"
-                   class="relative h-10 bg-dark-900/40 border-b border-slate-800/60 overflow-hidden flex items-center hover:bg-dark-900/70 transition-all">
+                   [style.height.px]="trackHeights().subtitle"
+                   class="relative shrink-0 bg-dark-900/40 border-b border-slate-800/60 overflow-hidden flex items-center hover:bg-dark-900/70 transition-colors">
                 <div class="absolute inset-0 bg-[linear-gradient(to_right,#1e293b_1px,transparent_1px)] bg-[size:50px_100%] opacity-15 pointer-events-none"></div>
                 
                 <div class="absolute left-0 right-0 top-0 bottom-0 overflow-hidden">
                   <div *ngFor="let seg of visibleSubtitleSegments(); trackBy: trackBySubtitleId"
+                       [attr.data-marquee-kind]="'subtitle'"
+                       [attr.data-marquee-id]="getSubtitleId(seg)"
                        (mousedown)="onSubtitleMouseDown($event, seg)"
-                       (click)="$event.stopPropagation(); selectSubtitle(seg)"
+                       (click)="$event.stopPropagation(); selectSubtitle(seg, undefined, $event)"
                        (dblclick)="$event.stopPropagation(); startEditSubtitle(seg)"
+                       (contextmenu)="openSubtitleContextMenu($event, seg)"
                        class="subtitle-segment group absolute top-1 bottom-1 bg-amber-500/20 border border-amber-500/50 rounded flex items-center px-0 box-border min-w-[1px] text-[8px] text-amber-100 overflow-hidden hover:bg-amber-500/40 z-20 cursor-pointer select-none"
                        [ngClass]="isSelectedSubtitle(seg) ? 'ring-2 ring-brand-cyan bg-amber-500/50 shadow-glow-sm z-30 font-bold' : (editingSubtitleId() === getSubtitleId(seg) ? 'ring-1 ring-white z-30 bg-amber-500/40' : 'cursor-pointer')"
                        [style.left.%]="seg.leftPercent"
@@ -3120,13 +3184,19 @@ export interface ContextMenuState {
                     <span class="font-mono text-[7px] text-brand-cyan shrink-0 ml-1">{{ ghost.timeLabel }}</span>
                   </div>
                 </div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'subtitle')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
 
               <!-- Katman Şeritleri (T3, T2, T1) -->
               <div 
                 *ngFor="let trackNum of overlayTrackNumbers()" 
+                [attr.data-overlay-track]="trackNum"
+                [attr.data-track-kind]="'overlay'"
+                [attr.data-track-locked]="isTrackLocked(trackNum)"
+                [attr.data-track-hidden]="isTrackHidden(trackNum)"
+                [style.height.px]="getOverlayTrackHeight(trackNum)"
                 [ngClass]="{'opacity-35 grayscale pointer-events-none select-none': isTrackHidden(trackNum)}"
-                class="relative h-10 bg-dark-900/40 border-b border-slate-800/60 overflow-hidden flex items-center hover:bg-dark-900/70 transition-colors">
+                class="relative shrink-0 bg-dark-900/40 border-b border-slate-800/60 overflow-hidden flex items-center hover:bg-dark-900/70 transition-colors">
                 <div class="absolute inset-0 bg-[linear-gradient(to_right,#1e293b_1px,transparent_1px)] bg-[size:50px_100%] opacity-15 pointer-events-none"></div>
 
                 <div *ngIf="getOverlaysForTrack(trackNum).length === 0 && !(timelineGhostPreview()?.kind === 'overlay' && timelineGhostPreview()?.trackId === trackNum)" class="absolute inset-0 flex items-center justify-center text-[10px] text-slate-600/40 italic pointer-events-none select-none">
@@ -3160,22 +3230,26 @@ export interface ContextMenuState {
                 <!-- Katman Öğeleri (Pill'ler — Uzak/Yakın Zoom'da Gerçek Saniye Genişliği) -->
                 <div 
                   *ngFor="let ov of getOverlaysForTrack(trackNum); trackBy: trackByOverlayId"
+                  [attr.data-marquee-kind]="'overlay'"
+                  [attr.data-marquee-id]="ov.id"
                   (mousedown)="!isTrackLocked(trackNum) && onOverlayDragStart($event, ov.id)"
-                  (click)="$event.stopPropagation(); !isTrackLocked(trackNum) && selectOverlay(ov.id)"
+                  (click)="$event.stopPropagation(); !isTrackLocked(trackNum) && selectOverlay(ov.id, $event)"
                   (contextmenu)="openOverlayContextMenu($event, ov)"
-                  class="overlay-item absolute top-1 bottom-1 rounded-md px-0 box-border flex items-center justify-between text-[11px] font-bold z-20 group transition-all select-none shadow-lg overflow-hidden min-w-[1px] border"
+                  class="overlay-item absolute top-1 bottom-1 rounded-md px-0 box-border flex items-center justify-between text-[11px] font-bold z-20 group transition-colors select-none shadow-lg overflow-hidden min-w-[4px] border"
                   [ngClass]="[
                      isTrackLocked(trackNum) ? 'cursor-not-allowed opacity-85' : 'cursor-grab active:cursor-grabbing',
                      ov.type === 'text' 
                        ? 'bg-gradient-to-r from-[#ba5748] to-[#994033] text-white border-[#e07567]/70 hover:brightness-110 shadow-rose-950/50' 
-                       : 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white border-purple-400/70 hover:brightness-110 shadow-purple-950/50',
-                     selectedOverlayId() === ov.id 
-                       ? 'ring-2 ring-white shadow-[0_0_12px_rgba(255,255,255,0.95)] z-30 brightness-115' 
+                       : (ov.type === 'video'
+                           ? 'bg-gradient-to-r from-cyan-700 to-teal-700 text-white border-cyan-400/75 hover:brightness-110 shadow-cyan-950/50'
+                           : 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white border-purple-400/70 hover:brightness-110 shadow-purple-950/50'),
+                     (selectedOverlayId() === ov.id || selectedOverlayIds().includes(ov.id))
+                       ? 'ring-2 ring-brand-cyan shadow-[0_0_12px_rgba(6,182,212,0.85)] z-30 brightness-115' 
                        : '',
-                     (isDraggingOverlay && selectedOverlayId() === ov.id) ? 'opacity-65 ring-2 ring-brand-cyan' : ''
+                     (isDraggingOverlay && (selectedOverlayId() === ov.id || selectedOverlayIds().includes(ov.id))) ? 'opacity-65 ring-2 ring-white' : ''
                   ]"
                   [ngStyle]="getOverlayStyle(ov)"
-                  [title]="(ov.type === 'text' ? 'Metin: ' : 'Görsel: ') + (ov.content || ov.source || ov.id) + ' (' + ov.duration + 'sn — Katman #' + trackNum + (isTrackLocked(trackNum) ? ' - Kilitli' : '') + ')'">
+                  [title]="(ov.type === 'text' ? 'Metin: ' : (ov.type === 'video' ? 'Video: ' : 'Görsel: ')) + (ov.content || ov.source || ov.id) + ' (' + getOverlaySeqDuration(ov).toFixed(1) + 'sn — Katman #' + trackNum + (isTrackLocked(trackNum) ? ' - Kilitli' : '') + ')'">
                   
                   <!-- Sol Boyutlandırma Kolu (Yalnızca Seçili İken Aktif — Uzak Zoom'da Yanlışlıkla Boyutlandırmayı Önler) -->
                   <div *ngIf="!isTrackLocked(trackNum) && selectedOverlayId() === ov.id" (mousedown)="onOverlayResizeStart($event, ov.id, 'left')" class="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize bg-brand-cyan/90 hover:bg-cyan-300 rounded-l flex items-center justify-center z-30">
@@ -3188,8 +3262,8 @@ export interface ContextMenuState {
                       {{ ov.type === 'text' ? 'T' : (ov.type === 'video' ? '🎬' : '🖼️') }}
                     </span>
                     <span *ngIf="isTrackLocked(trackNum)" class="text-[9px] shrink-0" title="Katman Kilitli">🔒</span>
-                    <span class="truncate">{{ ov.content || (ov.type === 'text' ? 'Metin' : 'Görsel') }}</span>
-                    <span class="text-[9px] font-mono opacity-80 font-normal ml-0.5 shrink-0">({{ ov.duration }}s)</span>
+                    <span class="truncate">{{ ov.content || (ov.type === 'text' ? 'Metin' : (ov.type === 'video' ? 'Video' : 'Görsel')) }}</span>
+                    <span class="text-[9px] font-mono opacity-80 font-normal ml-0.5 shrink-0">({{ getOverlaySeqDuration(ov).toFixed(1) }}s)</span>
                   </div>
 
                   <!-- Sağ Boyutlandırma Kolu (Yalnızca Seçili İken Aktif) -->
@@ -3197,15 +3271,18 @@ export interface ContextMenuState {
                     <div class="w-0.5 h-3.5 bg-slate-950 rounded"></div>
                   </div>
                 </div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'overlay', trackNum)" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
 
               <!-- Video Klipleri Şeridi (V1 - Ana Video Kanalı, Gerçek Ses Dalgası & [⚡] Sahne Geçişleri & Klip Sıralama) -->
-              <div class="relative bg-dark-950 flex overflow-hidden border-b border-slate-800" [style.height.px]="audioTrackHeight()">
+              <div class="relative shrink-0 bg-dark-950 flex overflow-hidden border-b border-slate-800" [style.height.px]="audioTrackHeight()">
                 <!-- Klipler (O(1) Pre-Computed Layout + TrackBy + Drag-and-Drop Reorder) -->
                 <ng-container *ngFor="let clip of clips(); trackBy: trackByClipId">
                   <div 
                     *ngIf="clip.isVisibleClip"
                     [attr.draggable]="!clip.isCut"
+                    [attr.data-marquee-kind]="'clip'"
+                    [attr.data-marquee-id]="clip.id"
                     (dragstart)="onClipDragStart($event, clip)"
                     (dragover)="onClipDragOver($event, clip)"
                     (dragleave)="onClipDragLeave($event, clip)"
@@ -3215,19 +3292,20 @@ export interface ContextMenuState {
                     (click)="selectClip(clip.id, $event)"
                     (dblclick)="toggleClip(clip, $event)"
                     (contextmenu)="openClipContextMenu($event, clip)"
-                    class="timeline-clip absolute top-0 bottom-0 transition-all border-r border-white/20 box-border group flex flex-col justify-between p-0 overflow-hidden min-w-[1px] select-none z-10 cursor-pointer"
+                    class="timeline-clip absolute top-0 bottom-0 transition-colors border-r border-white/20 box-border group flex flex-col justify-between p-0 overflow-hidden min-w-[2px] select-none z-10 cursor-pointer"
                     [ngClass]="{
-                       'bg-orange-600/85 hover:bg-orange-500/90 border-l border-orange-300/60 backdrop-blur-xs': isUncertainRetakeClip(clip),
-                       'bg-amber-500/70 hover:bg-amber-500/80 backdrop-blur-xs': isRetakeClip(clip) && !isUncertainRetakeClip(clip),
-                       'bg-rose-500/70 hover:bg-rose-500/80 backdrop-blur-xs': isManualClip(clip),
-                       'bg-rose-950/75 hover:bg-rose-900/85 backdrop-blur-xs': clip.isCut && !isRetakeClip(clip) && !isUncertainRetakeClip(clip) && !isManualClip(clip),
-                       'bg-emerald-600/20 hover:bg-emerald-500/35': !clip.isCut,
+                       'bg-orange-600/85 hover:bg-orange-500/90 border-l border-orange-300/60 backdrop-blur-xs': clip.isUncertainRetake,
+                       'bg-amber-500/70 hover:bg-amber-500/80 backdrop-blur-xs': clip.isRetake && !clip.isUncertainRetake,
+                       'bg-rose-500/70 hover:bg-rose-500/80 backdrop-blur-xs': clip.isManual,
+                       'bg-rose-950/75 hover:bg-rose-900/85 backdrop-blur-xs': clip.isCut && !clip.isRetake && !clip.isUncertainRetake && !clip.isManual,
+                       'bg-cyan-700/35 hover:bg-cyan-600/45 border-l-2 border-l-cyan-400': !clip.isCut && clip.isExternal,
+                       'bg-emerald-600/20 hover:bg-emerald-500/35': !clip.isCut && !clip.isExternal,
                        'ring-2 ring-inset ring-brand-yellow shadow-[0_0_12px_rgba(250,204,21,0.6)] z-20': selectedClipIds().includes(clip.id),
                        'opacity-45 border-dashed border-brand-cyan': draggedClipIdSignal() === clip.id
                     }"
                     [style.left.%]="clip.leftPercent"
                     [style.width.%]="clip.widthPercent"
-                    [title]="getClipTooltip(clip)">
+                    [title]="clip.tooltip">
                     
                     <!-- Per-Clip Gerçek Ses Dalgası (CapCut & Premiere Pro Bar & Zoom LOD Style) -->
                     <div class="absolute inset-0 pointer-events-none z-0 overflow-hidden">
@@ -3247,8 +3325,8 @@ export interface ContextMenuState {
                     <!-- Üst Klip Başlığı -->
                     <div class="relative flex items-center justify-between px-1 pt-0.5 text-[9px] text-white/90 font-mono truncate pointer-events-none z-10 w-full overflow-hidden">
                       <span class="truncate font-semibold flex items-center gap-1">
-                        <span *ngIf="clip.isCut" class="w-1.5 h-1.5 rounded-full" [ngClass]="isUncertainRetakeClip(clip) ? 'bg-orange-300' : 'bg-rose-400'"></span>
-                        <span>{{ clip.isCut ? (isUncertainRetakeClip(clip) ? '❓ Belirsiz Retake' : (isRetakeClip(clip) ? '🔁 Retake' : '✕ Kesilen')) : (clip.label || 'Klip') }}</span>
+                        <span *ngIf="clip.isCut" class="w-1.5 h-1.5 rounded-full" [ngClass]="clip.isUncertainRetake ? 'bg-orange-300' : 'bg-rose-400'"></span>
+                        <span>{{ clip.isCut ? (clip.isUncertainRetake ? '❓ Belirsiz Retake' : (clip.isRetake ? '🔁 Retake' : '✕ Kesilen')) : (clip.label || 'Klip') }}</span>
                       </span>
                       <span class="text-[8px] opacity-80">{{ clip.duration.toFixed(1) }}s</span>
                     </div>
@@ -3274,8 +3352,8 @@ export interface ContextMenuState {
                     <!-- Kesilen Alan Rozeti -->
                     <div *ngIf="clip.isCut" class="my-auto self-center pointer-events-none">
                       <span class="px-1.5 py-0.5 rounded text-[8px] font-bold shadow-sm border"
-                            [ngClass]="isUncertainRetakeClip(clip) ? 'bg-orange-950/90 text-orange-200 border-orange-500/60' : 'bg-rose-900/90 text-rose-200 border-rose-600/50'">
-                        {{ isUncertainRetakeClip(clip) ? 'BELİRSİZ TEKRAR' : (isRetakeClip(clip) ? 'TEKRAR' : 'SESSİZLİK') }}
+                            [ngClass]="clip.isUncertainRetake ? 'bg-orange-950/90 text-orange-200 border-orange-500/60' : 'bg-rose-900/90 text-rose-200 border-rose-600/50'">
+                        {{ clip.isUncertainRetake ? 'BELİRSİZ TEKRAR' : (clip.isRetake ? 'TEKRAR' : 'SESSİZLİK') }}
                       </span>
                     </div>
 
@@ -3305,19 +3383,17 @@ export interface ContextMenuState {
                   (click)="$event.stopPropagation(); openTransitionModal(b)"
                   [style.left.%]="b.leftPercent"
                   [ngClass]="b.existing ? 'bg-amber-400 text-slate-950 border-white scale-110 shadow-[0_0_10px_rgba(251,191,36,0.9)]' : 'bg-dark-900/90 text-slate-300 hover:bg-brand-cyan hover:text-slate-950 border-slate-600 opacity-75 hover:opacity-100'"
-                  class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-md border flex items-center justify-center text-[10px] font-black z-30 transition-all cursor-pointer"
+                  class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-md border flex items-center justify-center text-[10px] font-black z-30 transition-colors cursor-pointer"
                   [title]="b.existing ? ('Geçiş: ' + b.existing.type + ' (' + b.existing.duration + 'sn) — Düzenlemek için tıkla') : 'Sahne Geçiş Efekti Ekle (Fade, Whip Pan, Zoom...)'">
                   ⚡
                 </button>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'v1')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
 
-              <!-- Track Yükseklik Boyutlandırıcı (Resizer) -->
-              <div (mousedown)="onTrackResizeStart($event)" class="h-2 w-full bg-slate-900 border-b border-slate-700 cursor-ns-resize hover:bg-slate-700 transition-colors z-20 flex items-center justify-center relative -mt-1 group">
-                 <div class="w-12 h-0.5 bg-slate-500 rounded-full group-hover:bg-slate-300"></div>
-              </div>
-
-              <!-- Arka Plan Müziği Kanalı (A1 BGM Track) (B5) -->
-              <div class="relative h-12 bg-dark-900/60 border-b border-slate-800/80 overflow-hidden flex items-center select-none">
+              <!-- Arka Plan Müziği Kanalı (A1 BGM Track) -->
+              <div [style.height.px]="trackHeights().bgm"
+                   (contextmenu)="openBgmContextMenu($event)"
+                   class="relative shrink-0 bg-dark-900/60 border-b border-slate-800/80 overflow-hidden flex items-center select-none">
                 <div class="absolute inset-0 bg-[linear-gradient(to_right,#312e81_1px,transparent_1px)] bg-[size:60px_100%] opacity-15 pointer-events-none"></div>
 
                 <!-- Müzik Yüklü İse -->
@@ -3386,15 +3462,16 @@ export interface ContextMenuState {
                 <ng-template #noBgmTemplate>
                   <div
                     (click)="isBgmSelectorOpen.set(true)"
-                    class="absolute inset-x-2 top-1 bottom-1 rounded-md border border-dashed border-violet-500/30 hover:border-violet-400/70 bg-violet-950/10 hover:bg-violet-950/30 flex items-center justify-center gap-2 text-violet-400/80 hover:text-violet-200 transition-all cursor-pointer">
+                    class="absolute inset-x-2 top-1 bottom-1 rounded-md border border-dashed border-violet-500/30 hover:border-violet-400/70 bg-violet-950/10 hover:bg-violet-950/30 flex items-center justify-center gap-2 text-violet-400/80 hover:text-violet-200 transition-colors cursor-pointer">
                     <span class="text-xs">🎵</span>
                     <span class="text-[11px] font-medium">+ Arka Plan Müziği Ekle (Lo-Fi, Vlog, Sinematik...)</span>
                   </div>
                 </ng-template>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'bgm')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
 
               <!-- Ses Efektleri Kanalı (A2 SFX Track) -->
-              <div class="relative h-10 bg-dark-900/50 border-b border-slate-800/80 overflow-hidden flex items-center select-none">
+              <div [style.height.px]="trackHeights().sfx" class="relative shrink-0 bg-dark-900/50 border-b border-slate-800/80 overflow-hidden flex items-center select-none">
                 <div class="absolute inset-0 bg-[linear-gradient(to_right,#78350f_1px,transparent_1px)] bg-[size:50px_100%] opacity-15 pointer-events-none"></div>
 
                 <div *ngIf="sfxClips().length === 0" (click)="activeTab.set('sfx')" class="absolute inset-x-2 top-1 bottom-1 rounded border border-dashed border-amber-500/25 hover:border-amber-400/60 flex items-center justify-center gap-1.5 text-[10px] text-amber-400/70 hover:text-amber-300 cursor-pointer transition-colors">
@@ -3415,18 +3492,20 @@ export interface ContextMenuState {
 
                 <div
                   *ngFor="let sfx of sfxClips(); trackBy: trackBySfxId"
+                  [attr.data-marquee-kind]="'sfx'"
+                  [attr.data-marquee-id]="sfx.id"
                   (mousedown)="onSfxDragStart($event, sfx)"
-                  (click)="$event.stopPropagation(); selectSfx(sfx)"
+                  (click)="$event.stopPropagation(); selectSfx(sfx, true, $event)"
                   (contextmenu)="openSfxContextMenu($event, sfx)"
                   [ngStyle]="getSfxClipStyle(sfx)"
                   [ngClass]="[
-                    selectedSfxId() === sfx.id
-                      ? 'ring-2 ring-white shadow-[0_0_12px_rgba(255,255,255,0.95)] z-30 brightness-115 from-amber-500 to-orange-500 border-white'
+                    (selectedSfxId() === sfx.id || selectedSfxIds().includes(sfx.id))
+                      ? 'ring-2 ring-brand-cyan shadow-[0_0_12px_rgba(6,182,212,0.85)] z-30 brightness-115 from-amber-500 to-orange-500 border-white'
                       : 'from-amber-600/85 to-orange-600/85 border-amber-300/70 hover:brightness-110 z-20',
-                    (isDraggingSfx && selectedSfxId() === sfx.id) ? 'opacity-65 ring-2 ring-brand-cyan' : '',
+                    (isDraggingSfx && (selectedSfxId() === sfx.id || selectedSfxIds().includes(sfx.id))) ? 'opacity-65 ring-2 ring-white' : '',
                     (sfxMuted() || sfxMasterVolume() <= 0.001 || (sfx.volume !== undefined && sfx.volume <= 0.005)) ? 'opacity-40 grayscale' : ''
                   ]"
-                  class="sfx-clip absolute top-1 bottom-1 rounded-md bg-gradient-to-r border px-0 box-border flex items-center justify-between text-[10px] font-bold text-white shadow-lg cursor-grab active:cursor-grabbing group transition-all select-none overflow-hidden min-w-[1px]"
+                  class="sfx-clip absolute top-1 bottom-1 rounded-md bg-gradient-to-r border px-0 box-border flex items-center justify-between text-[10px] font-bold text-white shadow-lg cursor-grab active:cursor-grabbing group transition-colors select-none overflow-hidden min-w-[4px]"
                   [title]="'Ses Efekti: ' + (sfx.name || sfx.title || 'SFX') + ' | Ses: %' + Math.round((sfx.volume ?? 0.85) * 100) + ' (Net: %' + Math.round(getEffectiveSfxVolume(sfx.volume) * 100) + ') | Başlangıç: ' + getVisTimeFromRawTime(sfx.start).toFixed(2) + 'sn — Sesi ayarlamak için tıkla'">
                   <!-- Sol Süre Boyutlandırma Tutamacı (Yalnızca Seçili İken Aktif) -->
                   <div
@@ -3453,6 +3532,7 @@ export interface ContextMenuState {
                     <div class="w-0.5 h-3.5 bg-slate-950 rounded"></div>
                   </div>
                 </div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'sfx')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
               </div>
 
               <!-- Dikey Manyetik Hizalama Kılavuz Çizgisi (Magnetic Snap Line) -->
@@ -3465,10 +3545,20 @@ export interface ContextMenuState {
                 </div>
               </div>
 
+              <!-- Çoklu Seçim Dikdörtgeni (Marquee Selection Box) -->
+              <div
+                *ngIf="marqueeRect() as mRect"
+                [style.left.px]="mRect.left"
+                [style.top.px]="mRect.top"
+                [style.width.px]="mRect.width"
+                [style.height.px]="mRect.height"
+                class="absolute bg-brand-cyan/15 border border-brand-cyan rounded-[2px] pointer-events-none z-50 shadow-[0_0_12px_rgba(6,182,212,0.3)]">
+              </div>
+
               <!-- Ortak Zaman İmleci (Playhead) -->
               <div 
                 #playhead
-                (mousedown)="onPlayheadDragStart($event)"
+                id="playhead"
                 (pointerdown)="onPlayheadPointerDown($event)"
                 (pointermove)="onPlayheadPointerMove($event)"
                 (pointerup)="onPlayheadPointerUp($event)"
@@ -3522,11 +3612,12 @@ export interface ContextMenuState {
 
       <!-- CapCut Stili Kayan Sağ Tık Bağlam Menüsü (Floating Context Menu) -->
       <div 
+        #contextMenuEl
         *ngIf="contextMenu() as menu"
         (click)="$event.stopPropagation()"
         [style.left.px]="menu.x"
         [style.top.px]="menu.y"
-        class="fixed z-50 min-w-[210px] bg-dark-900/95 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200 select-none">
+        class="fixed z-50 min-w-[225px] bg-dark-900/95 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200 select-none">
         
         <!-- Klip Menüsü -->
         <ng-container *ngIf="menu.type === 'clip'">
@@ -3535,20 +3626,22 @@ export interface ContextMenuState {
             <span class="font-mono text-[9px] text-brand-cyan">{{ menu.targetClip?.duration?.toFixed(1) }}s</span>
           </div>
           <button 
-            (click)="splitClipAtPlayhead(menu.targetClip)"
+            *ngIf="!menu.targetClip?.isCut"
+            (click)="splitClipAtTarget(menu.targetClip, menu.seekTime)"
             class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>✂</span> Bu Noktadan Böl</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">B</kbd>
           </button>
           <button 
+            *ngIf="!menu.targetClip?.isCut"
             (click)="copyClip(menu.targetClip); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer">
-            <span class="flex items-center gap-2"><span>📋</span> Klibi Kopyala</span>
+            <span class="flex items-center gap-2"><span>📋</span> Klibi Kopyala (B-Roll)</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+C</kbd>
           </button>
           <button 
             *ngIf="clipboardItem"
-            (click)="pasteCopiedItem(); closeContextMenu()"
+            (click)="pasteCopiedItem(menu.seekTime, true); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-emerald-500/20 hover:text-emerald-300 flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>📥</span> İmlece Yapıştır</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+V</kbd>
@@ -3569,10 +3662,17 @@ export interface ContextMenuState {
           </button>
           <button 
             *ngIf="!menu.targetClip?.isCut"
-            (click)="rippleDeleteLeft(); closeContextMenu()"
+            (click)="rippleDeleteLeft(menu.seekTime, menu.targetClip); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-amber-500/20 hover:text-amber-400 flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>⏪</span> Soldakini Kırp & Birleştir</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-amber-300 border border-amber-400/50 font-bold">X</kbd>
+          </button>
+          <button 
+            *ngIf="!menu.targetClip?.isCut"
+            (click)="rippleDeleteRight(menu.seekTime, menu.targetClip); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-amber-500/20 hover:text-amber-400 flex items-center justify-between transition-colors cursor-pointer">
+            <span class="flex items-center gap-2"><span>⏩</span> Sağdakini Kırp & Birleştir</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-amber-300 border border-amber-400/50 font-bold">N</kbd>
           </button>
           <button 
             *ngIf="!menu.targetClip?.isCut"
@@ -3598,10 +3698,12 @@ export interface ContextMenuState {
         </ng-container>
 
         <!-- Katman (Overlay) Menüsü -->
-        <ng-container *ngIf="menu.type === 'overlay'">
+        <ng-container *ngIf="menu.type === 'overlay' && menu.targetOverlay">
           <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 flex items-center justify-between">
-            <span>🥞 Katman (#{{ menu.targetOverlay?.trackId || 1 }})</span>
-            <span class="font-mono text-[9px] text-amber-400">{{ menu.targetOverlay?.type === 'text' ? 'Metin' : 'Görsel' }}</span>
+            <span>🥞 Katman (#{{ menu.targetOverlay.trackId || 1 }}) {{ isTrackLocked(menu.targetOverlay.trackId || 1) ? '🔒' : '' }}</span>
+            <span class="font-mono text-[9px] text-amber-400">
+              {{ menu.targetOverlay.type === 'text' ? 'Metin' : menu.targetOverlay.type === 'video' ? 'Video' : (menu.targetOverlay.type === 'sticker' || menu.targetOverlay.type === 'gif') ? 'Sticker' : 'Görsel' }}
+            </span>
           </div>
           <button 
             (click)="selectOverlay(menu.targetOverlay!.id); closeContextMenu()"
@@ -3616,38 +3718,48 @@ export interface ContextMenuState {
           </button>
           <button 
             *ngIf="clipboardItem"
-            (click)="pasteCopiedItem(); closeContextMenu()"
+            (click)="pasteCopiedItem(menu.seekTime, true); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-emerald-500/20 hover:text-emerald-300 flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>📥</span> İmlece Yapıştır</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+V</kbd>
           </button>
           <button 
+            [disabled]="isTrackLocked(menu.targetOverlay.trackId || 1)"
+            [class.opacity-40]="isTrackLocked(menu.targetOverlay.trackId || 1)"
             (click)="duplicateOverlay(menu.targetOverlay!.id); closeContextMenu()"
-            class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer">
+            class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer disabled:cursor-not-allowed">
             <span class="flex items-center gap-2"><span>📄</span> Katmanı Hemen Çoğalt</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+D</kbd>
           </button>
           <button 
-            (click)="splitOverlayAtPlayhead(menu.targetOverlay!); closeContextMenu()"
-            class="w-full px-3 py-2 text-left hover:bg-sky-500/20 hover:text-sky-300 flex items-center justify-between transition-colors cursor-pointer">
-            <span class="flex items-center gap-2"><span>✂</span> İmleçte İkiye Böl</span>
-            <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">B</kbd>
+            [disabled]="isTrackLocked(menu.targetOverlay.trackId || 1)"
+            [class.opacity-40]="isTrackLocked(menu.targetOverlay.trackId || 1)"
+            (click)="splitOverlayAtPlayhead(menu.targetOverlay!, menu.seekTime); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-sky-500/20 hover:text-sky-300 flex items-center justify-between transition-colors cursor-pointer disabled:cursor-not-allowed">
+            <span class="flex items-center gap-2"><span>✂</span> Bu Noktadan İkiye Böl</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Shift+B</kbd>
           </button>
           <div class="h-px bg-slate-800 my-1"></div>
           <button 
+            [disabled]="isTrackLocked(menu.targetOverlay.trackId || 1)"
+            [class.opacity-40]="isTrackLocked(menu.targetOverlay.trackId || 1)"
             (click)="bringOverlayForward(menu.targetOverlay!.id); closeContextMenu()"
-            class="w-full px-3 py-2 text-left hover:bg-slate-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer">
+            class="w-full px-3 py-2 text-left hover:bg-slate-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed">
             <span>🔼</span> Bir Üst Katmana Çık (+1)
           </button>
           <button 
+            [disabled]="(menu.targetOverlay.trackId || 1) <= 1 || isTrackLocked(menu.targetOverlay.trackId || 1)"
+            [class.opacity-40]="(menu.targetOverlay.trackId || 1) <= 1 || isTrackLocked(menu.targetOverlay.trackId || 1)"
             (click)="sendOverlayBackward(menu.targetOverlay!.id); closeContextMenu()"
-            class="w-full px-3 py-2 text-left hover:bg-slate-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer">
+            class="w-full px-3 py-2 text-left hover:bg-slate-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed">
             <span>🔽</span> Bir Alt Katmana İn (-1)
           </button>
           <div class="h-px bg-slate-800 my-1"></div>
           <button 
+            [disabled]="isTrackLocked(menu.targetOverlay.trackId || 1)"
+            [class.opacity-40]="isTrackLocked(menu.targetOverlay.trackId || 1)"
             (click)="removeOverlay(menu.targetOverlay!.id); closeContextMenu()"
-            class="w-full px-3 py-2 text-left hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-between transition-colors cursor-pointer">
+            class="w-full px-3 py-2 text-left hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-between transition-colors cursor-pointer disabled:cursor-not-allowed">
             <span class="flex items-center gap-2"><span>🗑</span> Katmanı Sil</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Del</kbd>
           </button>
@@ -3672,7 +3784,7 @@ export interface ContextMenuState {
           </button>
           <button 
             *ngIf="clipboardItem"
-            (click)="pasteCopiedItem(); closeContextMenu()"
+            (click)="pasteCopiedItem(menu.seekTime, true); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-emerald-500/20 hover:text-emerald-300 flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>📥</span> İmlece Yapıştır</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+V</kbd>
@@ -3691,6 +3803,75 @@ export interface ContextMenuState {
           </button>
         </ng-container>
 
+        <!-- Altyazı Sağ Tık Menüsü -->
+        <ng-container *ngIf="menu.type === 'subtitle' && menu.targetSubtitle">
+          <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 flex items-center justify-between">
+            <span>💬 Altyazı Segmenti</span>
+            <span class="font-mono text-[9px] text-amber-400">{{ (menu.targetSubtitle.start || 0).toFixed(1) }}s - {{ (menu.targetSubtitle.end || 0).toFixed(1) }}s</span>
+          </div>
+          <button
+            (click)="selectSubtitle(menu.targetSubtitle); startEditSubtitle(menu.targetSubtitle); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-amber-500/20 hover:text-amber-300 flex items-center gap-2 transition-colors cursor-pointer">
+            <span>📝</span> Metni Hızlı Düzenle
+          </button>
+          <button
+            (click)="selectSubtitle(menu.targetSubtitle); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center gap-2 transition-colors cursor-pointer">
+            <span>⏱</span> Zamanlamayı Ayarla (Denetçi)
+          </button>
+          <button
+            (click)="copySubtitle(menu.targetSubtitle); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer">
+            <span class="flex items-center gap-2"><span>📋</span> Altyazıyı Kopyala</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+C</kbd>
+          </button>
+          <button
+            (click)="splitSubtitleAtTime(menu.targetSubtitle, menu.seekTime); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-sky-500/20 hover:text-sky-300 flex items-center gap-2 transition-colors cursor-pointer">
+            <span>✂</span> İmleçte Altyazıyı Böl
+          </button>
+          <div class="h-px bg-slate-800 my-1"></div>
+          <button
+            (click)="deleteSelectedItems(); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-between transition-colors cursor-pointer">
+            <span class="flex items-center gap-2"><span>🗑</span> Altyazıyı Sil</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Del</kbd>
+          </button>
+        </ng-container>
+
+        <!-- Arka Plan Müziği (BGM) Sağ Tık Menüsü -->
+        <ng-container *ngIf="menu.type === 'bgm'">
+          <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 flex items-center justify-between">
+            <span>🎵 Arka Plan Müziği (A1)</span>
+            <span class="font-mono text-[9px] text-violet-400">{{ bgmUrl() ? 'Aktif' : 'Boş' }}</span>
+          </div>
+          <button
+            (click)="isBgmSelectorOpen.set(true); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-violet-500/20 hover:text-violet-300 flex items-center gap-2 transition-colors cursor-pointer">
+            <span>🎚️</span> Ses & Auto-Ducking Ayarları
+          </button>
+          <button
+            (click)="isBgmSelectorOpen.set(true); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center gap-2 transition-colors cursor-pointer">
+            <span>🔀</span> {{ bgmUrl() ? 'Müziği Değiştir / Kütüphane' : 'Müzik Ekle / Kütüphane' }}
+          </button>
+          <button
+            *ngIf="bgmUrl()"
+            (click)="toggleAutoDucking(); closeContextMenu()"
+            class="w-full px-3 py-2 text-left hover:bg-emerald-500/20 hover:text-emerald-300 flex items-center justify-between transition-colors cursor-pointer">
+            <span class="flex items-center gap-2"><span>🦆</span> Auto-Ducking</span>
+            <span class="text-[10px] font-mono text-emerald-400">{{ bgmAutoDucking() ? 'AÇIK' : 'KAPALI' }}</span>
+          </button>
+          <ng-container *ngIf="bgmUrl()">
+            <div class="h-px bg-slate-800 my-1"></div>
+            <button
+              (click)="removeBgm(); closeContextMenu()"
+              class="w-full px-3 py-2 text-left hover:bg-rose-500/20 hover:text-rose-400 flex items-center gap-2 transition-colors cursor-pointer">
+              <span>🗑</span> Arka Plan Müziğini Kaldır
+            </button>
+          </ng-container>
+        </ng-container>
+
         <!-- Boş Zaman Çizelgesi Menüsü -->
         <ng-container *ngIf="menu.type === 'timeline'">
           <div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
@@ -3698,25 +3879,25 @@ export interface ContextMenuState {
           </div>
           <button 
             *ngIf="clipboardItem"
-            (click)="pasteCopiedItem(menu.seekTime); closeContextMenu()"
+            (click)="pasteCopiedItem(menu.seekTime, true); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-emerald-500/20 hover:text-emerald-300 flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>📥</span> Kopyalananı Buraya Yapıştır</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">Ctrl+V</kbd>
           </button>
           <button 
-            (click)="addSplitMarker(); closeContextMenu()"
+            (click)="splitClipAtTarget(undefined, menu.seekTime)"
             class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span>✂</span> Buradan Böl</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">B</kbd>
           </button>
           <button 
-            (click)="addTextOverlay(); closeContextMenu()"
+            (click)="addTextOverlay(menu.seekTime); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-brand-cyan/20 hover:text-brand-cyan flex items-center justify-between transition-colors cursor-pointer">
             <span class="flex items-center gap-2"><span class="font-bold">T</span> Metin Ekle</span>
             <kbd class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-slate-400 border border-slate-700">T</kbd>
           </button>
           <button 
-            (click)="addImageOverlay(); closeContextMenu()"
+            (click)="addImageOverlay(menu.seekTime); closeContextMenu()"
             class="w-full px-3 py-2 text-left hover:bg-purple-500/20 hover:text-purple-300 flex items-center gap-2 transition-colors cursor-pointer">
             <span>🖼️</span> Görsel / B-Roll Ekle
           </button>
@@ -5046,7 +5227,17 @@ export class EditorComponent implements OnInit, OnDestroy {
   handleScrubMouseMove(clientX: number): void {
     if (!this.isScrubbing) return;
     this.wasDragging = true;
-    
+
+    if (this.hasExternalV1Clips() || this.hasReorderedClips()) {
+      const track = this.timelineTrackRef?.nativeElement;
+      if (track) {
+        const rect = track.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+        this.seekToSequenceTime(pct * this.activeTimelineDuration());
+        return;
+      }
+    }
+
     const targetTime = this.getTimeAtClientX(clientX);
     this.currentTime.set(targetTime);
 
@@ -5144,6 +5335,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   onRulerMouseDown(event: MouseEvent): void {
     if (event.button !== 0) return;
     event.preventDefault();
+    event.stopPropagation();
     console.log(`%c[SCRUB:RULER_DOWN] Zaman Cetveli tıklandı! clientX=${event.clientX}`, 'color: #f59e0b; font-weight: bold;');
     this.startScrubbing(event.clientX);
   }
@@ -5151,25 +5343,46 @@ export class EditorComponent implements OnInit, OnDestroy {
   onTimelineTrackMouseDown(event: MouseEvent): void {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
-    // Eğer tıklanan element bir buton, klip, katman, altyazı, input veya playhead ise timeline zemin sürüklemesi BAŞLATMA
     if (target && (
       target.closest('button') ||
       target.closest('input') ||
       target.closest('.timeline-clip') ||
       target.closest('.overlay-item') ||
+      target.closest('.sfx-clip') ||
       target.closest('.subtitle-segment') ||
       target.closest('#playhead')
     )) {
       return;
     }
-    console.log(`%c[SCRUB:TRACK_DOWN] Timeline zemini tıklandı! clientX=${event.clientX}`, 'color: #f59e0b; font-weight: bold;');
-    this.startScrubbing(event.clientX);
+    const track = this.timelineTrackRef?.nativeElement;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    this.isPendingMarquee = true;
+    this.isMarqueeDragging = false;
+    this.wasDragging = false;
+    this.marqueeStartClientX = event.clientX;
+    this.marqueeStartClientY = event.clientY;
+    this.marqueeStartX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+    this.marqueeStartY = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+    this.marqueeAdditive = event.shiftKey || event.ctrlKey || event.metaKey;
+    this.marqueeBaseClips = this.marqueeAdditive ? [...this.selectedClipIds()] : [];
+    this.marqueeBaseOverlays = this.marqueeAdditive ? [...this.selectedOverlayIds()] : [];
+    this.marqueeBaseSfx = this.marqueeAdditive ? [...this.selectedSfxIds()] : [];
+    this.marqueeBaseSubtitles = this.marqueeAdditive ? [...this.selectedSubtitleIds()] : [];
   }
 
   onClipMouseDown(event: MouseEvent, clipId: string): void {
     if (event.button !== 0) return;
     event.stopPropagation();
-    this.selectClip(clipId, event);
+    // Ctrl/Meta/Shift çoklu seçimi yalnızca (click) üzerinde işlenir; aksi halde Ctrl+Click iki kez tetiklenir!
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !this.selectedClipIds().includes(clipId)) {
+      this.clearSubtitleSelection();
+      this.selectedOverlayId.set(null);
+      this.selectedOverlayIds.set([]);
+      this.selectedSfxId.set(null);
+      this.selectedSfxIds.set([]);
+      this.selectedClipIds.set([clipId]);
+    }
   }
 
   onSubtitleMouseDown(event: MouseEvent, seg: TranscriptSegment): void {
@@ -5194,6 +5407,15 @@ export class EditorComponent implements OnInit, OnDestroy {
       v.pause();
     } else {
       this.wasPlayingBeforeScrub = false;
+    }
+    if (this.hasExternalV1Clips() || this.hasReorderedClips()) {
+      const track = this.timelineTrackRef?.nativeElement;
+      if (track) {
+        const rect = track.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+        this.seekToSequenceTime(pct * this.activeTimelineDuration());
+        return;
+      }
     }
     const targetTime = this.getTimeAtClientX(clientX);
     console.log(`%c[SCRUB:START] targetTime=${targetTime.toFixed(2)}s, totalDur=${this.totalDuration().toFixed(1)}s, visDur=${this.visibleDuration().toFixed(1)}s, ripple=${this.isAnyRippleActive()}`, 'color: #818cf8; font-weight: bold;');
@@ -5223,7 +5445,10 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   @ViewChild('videoPlayerA') videoPlayerARef?: ElementRef<HTMLVideoElement>;
   @ViewChild('videoPlayerB') videoPlayerBRef?: ElementRef<HTMLVideoElement>;
+  @ViewChild('extV1Player') extV1PlayerRef?: ElementRef<HTMLVideoElement>;
+  @ViewChild('contextMenuEl') contextMenuElRef?: ElementRef<HTMLDivElement>;
   readonly activeVideoSlot = signal<'A' | 'B'>('A');
+  readonly activeSeqTime = signal<number>(0);
   private standbyPreseekTarget: number | null = null;
   private isSwappingVideoSlot = false;
 
@@ -5240,6 +5465,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   @ViewChild('chatMessagesContainer') chatContainer!: ElementRef<HTMLDivElement>;
   @ViewChild('timelineTrack') timelineTrackRef!: ElementRef<HTMLDivElement>;
   @ViewChild('timelineScrollContainer') timelineScrollContainerRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('leftTrackHeadersBody') leftTrackHeadersBodyRef?: ElementRef<HTMLDivElement>;
   @ViewChild('assetFileInput') assetFileInput?: ElementRef<HTMLInputElement>;
   readonly hasTransitionSnapshot = signal<boolean>(false);
 
@@ -5531,15 +5757,28 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   });
 
+  readonly hasExternalV1Clips = computed(() =>
+    this.activeVideoClips().some(vc => Boolean(vc.isExternal || vc.sourceUrl) && !vc.isCut)
+  );
+
   readonly activeExternalV1Clip = computed(() => {
+    const seqT = this.activeSeqTime();
     const t = this.currentTime();
-    const rippleActive = this.isAnyRippleActive();
-    const playheadVis = rippleActive ? this.getVisTimeFromRawTime(t) : t;
-    const allClips = this.clips();
-    for (const c of allClips) {
-      if (!c.isVisibleClip || c.isCut || !c.sourceUrl) continue;
+    const useSeqClock = this.hasExternalV1Clips() || this.hasReorderedClips();
+    const rippleActive = this.isAnyRippleActive() || useSeqClock;
+    const playheadVis = useSeqClock ? seqT : (rippleActive ? this.getVisTimeFromRawTime(t) : t);
+    const visClips = this.clips().filter(c => c.isVisibleClip && !c.isCut);
+    const idx = this.activeOrderedClipIdx;
+    if (useSeqClock && idx >= 0 && idx < visClips.length) {
+      const candidate = visClips[idx];
+      if ((candidate.isExternal || candidate.sourceUrl) && playheadVis >= candidate.visStart - 0.05 && playheadVis <= candidate.visEnd + 0.05) {
+        return candidate;
+      }
+    }
+    for (const c of visClips) {
+      if (!c.isExternal && !c.sourceUrl) continue;
       if (rippleActive) {
-        if (playheadVis >= c.visStart && playheadVis <= c.visEnd) return c;
+        if (playheadVis >= c.visStart - 0.02 && playheadVis <= c.visEnd + 0.02) return c;
       } else {
         if (t >= c.start && t <= c.end) return c;
       }
@@ -5678,11 +5917,83 @@ export class EditorComponent implements OnInit, OnDestroy {
   });
 
   readonly timelineZoom = signal<number>(1);
+  readonly timelineScrollLeft = signal<number>(0);
+  readonly timelineViewportWidth = signal<number>(1200);
   private lastCtrlWheelZoomAt = 0;
-  readonly audioTrackHeight = signal<number>(56);
+
+  readonly trackHeights = signal<{
+    subtitle: number;
+    v1: number;
+    bgm: number;
+    sfx: number;
+    overlays: Record<number, number>;
+  }>(this.loadSavedTrackHeights());
+  readonly audioTrackHeight = computed(() => this.trackHeights().v1);
+
   isResizingTrack = false;
+  resizingTrackKind: 'subtitle' | 'overlay' | 'v1' | 'bgm' | 'sfx' = 'v1';
+  resizingOverlayTrackNum: number | null = null;
   resizeStartY = 0;
   resizeStartHeight = 0;
+
+  private loadSavedTrackHeights(): {
+    subtitle: number;
+    v1: number;
+    bgm: number;
+    sfx: number;
+    overlays: Record<number, number>;
+  } {
+    const fallback = { subtitle: 40, v1: 60, bgm: 48, sfx: 40, overlays: {} as Record<number, number> };
+    try {
+      const raw = localStorage.getItem('otoedit_track_heights_v1');
+      if (!raw) return fallback;
+      const p = JSON.parse(raw);
+      return {
+        subtitle: Math.max(28, Math.min(200, Number(p.subtitle) || 40)),
+        v1: Math.max(40, Math.min(360, Number(p.v1) || 60)),
+        bgm: Math.max(32, Math.min(200, Number(p.bgm) || 48)),
+        sfx: Math.max(32, Math.min(200, Number(p.sfx) || 40)),
+        overlays: p.overlays && typeof p.overlays === 'object' ? p.overlays : {}
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  private saveTrackHeights(): void {
+    try {
+      localStorage.setItem('otoedit_track_heights_v1', JSON.stringify(this.trackHeights()));
+    } catch {}
+  }
+
+  getOverlayTrackHeight(trackNum: number): number {
+    const val = Number(this.trackHeights().overlays[trackNum]);
+    return val >= 28 && val <= 240 ? val : 40;
+  }
+
+  readonly activeTimelineDuration = computed(() =>
+    Math.max(0.5, ((this.isAnyRippleActive() || this.hasExternalV1Clips()) ? this.visibleDuration() : this.totalDuration()) || 60)
+  );
+
+  readonly maxTimelineZoom = computed(() => {
+    const dur = this.activeTimelineDuration();
+    const vp = Math.max(400, this.timelineViewportWidth());
+    return Math.max(60, Math.min(2000, Math.ceil((dur * 500) / vp)));
+  });
+
+  readonly zoomSliderValue = computed(() => {
+    const maxZ = this.maxTimelineZoom();
+    const cur = Math.max(1, Math.min(maxZ, this.timelineZoom()));
+    if (maxZ <= 1.01) return 0;
+    return parseFloat(((Math.log(cur) / Math.log(maxZ)) * 100).toFixed(1));
+  });
+
+  onZoomSliderChange(val: number): void {
+    const maxZ = this.maxTimelineZoom();
+    const pct = Math.max(0, Math.min(100, Number(val) || 0)) / 100;
+    const nextZoom = Math.pow(maxZ, pct);
+    this.setTimelineZoomAnchored(nextZoom);
+  }
   
   readonly splitMarkers = signal<number[]>([]);
   readonly selectedClipIds = signal<string[]>([]);
@@ -5695,8 +6006,25 @@ export class EditorComponent implements OnInit, OnDestroy {
     return this.clips().some(c => selIds.includes(c.id) && !c.isCut);
   });
   readonly selectedOverlayId = signal<string | null>(null);
+  readonly selectedOverlayIds = signal<string[]>([]);
+  readonly selectedSfxIds = signal<string[]>([]);
   readonly selectedSubtitleId = signal<string | null>(null);
+  readonly selectedSubtitleIds = signal<string[]>([]);
   readonly selectedSubtitleIndex = signal<number | null>(null);
+  readonly marqueeRect = signal<{ left: number; top: number; width: number; height: number } | null>(null);
+  private isPendingMarquee = false;
+  private isMarqueeDragging = false;
+  private marqueeStartX = 0;
+  private marqueeStartY = 0;
+  private marqueeStartClientX = 0;
+  private marqueeStartClientY = 0;
+  private marqueeAdditive = false;
+  private marqueeBaseClips: string[] = [];
+  private marqueeBaseOverlays: string[] = [];
+  private marqueeBaseSfx: string[] = [];
+  private marqueeBaseSubtitles: string[] = [];
+  private groupOverlayDragBaselines: Record<string, { seqStart: number; seqDur: number }> = {};
+  private groupSfxDragBaselines: Record<string, { seqStart: number; seqDur: number }> = {};
   readonly selectedSubtitle = computed(() => {
     const idx = this.selectedSubtitleIndex();
     const segs = this.activeEdl()?.transcript?.segments;
@@ -5849,31 +6177,47 @@ export class EditorComponent implements OnInit, OnDestroy {
     return tracks;
   });
 
-  // Dinamik Zaman Cetveli İşaretleri (1x Uzaklaştırmadan 50x Yakınlaştırmaya Birebir Gerçek Saniye)
-  readonly timelineRulerMarks = computed<{ time: number; label: string; percent: number; isMajor: boolean }[]>(() => {
-    const dur = Math.max(0.5, (this.isAnyRippleActive() ? this.visibleDuration() : this.totalDuration()) || 60);
-    const zoom = Math.max(1, this.timelineZoom() || 1);
+  // Viewport Sanallaştırılmış Dinamik Zaman Cetveli İşaretleri (0.04sn kare düzeyinden saat ölçeğine)
+  trackByRulerMark(_index: number, m: { time: number }): number {
+    return m.time;
+  }
 
-    // Görünür genişlikte ~12-16 adet ana saniye etiketi olacak şekilde ideal adımı seç
-    const targetMarkCount = Math.max(10, Math.min(220, Math.round(14 * zoom)));
-    const idealStep = dur / targetMarkCount;
-    const niceSteps = [0.5, 1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600];
+  readonly timelineRulerMarks = computed<{ time: number; label: string; percent: number; isMajor: boolean }[]>(() => {
+    const dur = this.activeTimelineDuration();
+    const zoom = Math.max(1, this.timelineZoom() || 1);
+    const vpW = Math.max(400, this.timelineViewportWidth());
+    const contentW = vpW * zoom;
+    const scrollL = Math.max(0, this.timelineScrollLeft());
+    const pps = Math.max(0.5, contentW / dur);
+
+    // En az ~88px aralıkla okunaklı adım seç
+    const niceSteps = [0.04, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600];
     let step = niceSteps[niceSteps.length - 1];
     for (const s of niceSteps) {
-      if (s >= idealStep) {
+      if (s * pps >= 88) {
         step = s;
         break;
       }
     }
 
+    const visStartSec = Math.max(0, (scrollL / contentW) * dur - step * 2);
+    const visEndSec = Math.min(dur, ((scrollL + vpW) / contentW) * dur + step * 2);
+    const firstTick = Math.max(0, Math.floor(visStartSec / step) * step);
+
     const marks: { time: number; label: string; percent: number; isMajor: boolean }[] = [];
-    for (let t = 0; t <= dur + 0.001; t += step) {
-      const clampedT = Math.min(dur, parseFloat(t.toFixed(2)));
+    for (let t = firstTick; t <= visEndSec + 0.0005 && marks.length < 160; t += step) {
+      const clampedT = Math.min(dur, parseFloat(t.toFixed(3)));
       const mins = Math.floor(clampedT / 60);
       const secs = Math.floor(clampedT % 60);
-      const frac = Math.round((clampedT % 1) * 10);
       const baseLabel = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-      const label = step < 1 && frac > 0 ? `${baseLabel}.${frac}` : baseLabel;
+      let label = baseLabel;
+      if (step < 0.1) {
+        const cs = Math.round((clampedT % 1) * 100) % 100;
+        label = `${baseLabel}.${cs.toString().padStart(2, '0')}`;
+      } else if (step < 1) {
+        const ds = Math.round((clampedT % 1) * 10) % 10;
+        if (ds > 0) label = `${baseLabel}.${ds}`;
+      }
       const percent = (clampedT / dur) * 100;
       marks.push({ time: clampedT, label, percent, isMajor: true });
     }
@@ -6025,14 +6369,15 @@ export class EditorComponent implements OnInit, OnDestroy {
     const rUncertain = this.rippleUncertainRetake();
     const rippleActive = rAi || rMan || rRet || rUncertain;
 
-    // Yalnızca ana video aralığındaki klipleri al (dışarıdan eklenen videolar T1..Tn katmanındadır)
+    // Ana video kliplerini (<= total+1s) ve harici V1 kliplerini (isExternal / sourceUrl) bir arada koru
     const validCustomClips = (customVideoClips || []).filter(
-      vc => !vc.sourceUrl && (Number(vc.end) || 0) <= total + 1.0
+      vc => (vc.isExternal || vc.sourceUrl) ? true : ((Number(vc.end) || 0) <= total + 1.0)
     );
+    const hasExternalClips = validCustomClips.some(vc => Boolean(vc.isExternal || vc.sourceUrl));
     let hasReorderedKeepClips = false;
     let prevKeepStart = -1;
     for (const vc of validCustomClips) {
-      if (!vc.isCut) {
+      if (!vc.isCut && !vc.isExternal && !vc.sourceUrl) {
         const s = Number(vc.start) || 0;
         if (s < prevKeepStart - 0.05) {
           hasReorderedKeepClips = true;
@@ -6045,15 +6390,18 @@ export class EditorComponent implements OnInit, OnDestroy {
     const rawClips: any[] = [];
     let totalVisDur = 0;
 
-    if (hasReorderedKeepClips && validCustomClips.length > 0) {
-      // FAZ E: Kullanıcının V1'de sırasını değiştirdiği klipler varsa bu sırayı baz al ama aktif cuts/ripple filtrelerini koru
+    if ((hasReorderedKeepClips || hasExternalClips) && validCustomClips.length > 0) {
+      // FAZ E + Harici V1 Klipler: Kullanıcının V1'de sıraladığı / birleştirdiği klipleri sırasıyla çiz
       for (let i = 0; i < validCustomClips.length; i++) {
         const vc = validCustomClips[i];
-        const start = Number(vc.start) || 0;
-        const end = Number(vc.end) || (start + (Number(vc.duration) || 5));
-        const duration = Math.max(0.05, end - start);
+        const isExt = Boolean(vc.isExternal || vc.sourceUrl);
+        const srcStart = Number(vc.sourceStart ?? vc.start ?? 0);
+        const rawEndFallback = vc.sourceEnd ?? vc.end ?? (srcStart + (Number(vc.duration) || 5));
+        const start = isExt ? srcStart : (Number(vc.start) || 0);
+        const end = isExt ? Number(rawEndFallback) : (Number(vc.end) || (start + (Number(vc.duration) || 5)));
+        const duration = Math.max(0.05, Number(vc.duration) || (end - start));
         const mid = (start + end) / 2;
-        const matchedCut = cuts.find(c => mid >= c.start && mid <= c.end);
+        const matchedCut = isExt ? undefined : cuts.find(c => mid >= c.start && mid <= c.end);
         const isCut = Boolean(vc.isCut) || !!matchedCut;
         const reason = (matchedCut?.reason || vc.cutReason || '').toLowerCase();
         const isUncertain = isCut && (reason.includes('uncertain') || reason.includes('belirsiz'));
@@ -6070,15 +6418,41 @@ export class EditorComponent implements OnInit, OnDestroy {
         if (isVisibleClip) {
           totalVisDur += duration;
         }
+        const startStr = start.toFixed(1);
+        const endStr = end.toFixed(1);
+        const cutObj = matchedCut || (isCut ? { id: vc.id, start, end, reason: vc.cutReason || 'Manuel kesim' } : undefined);
+        const tooltip = isExt
+          ? `🎬 Harici V1 Klip: ${vc.label || vc.title || 'Klip'} (${duration.toFixed(1)}s) — Sürükleyerek sırala veya sağ tıkla`
+          : !isCut
+          ? `Klip (${startStr}s - ${endStr}s) - Kesmek için çift tıkla / Sağ tık`
+          : isUncertain
+          ? `🟠 Belirsiz Tekrar [${startStr}s - ${endStr}s]: ${cutObj?.command || cutObj?.reason || 'Belirsiz Tekrar'} - İptal için çift tıkla`
+          : isRetake
+          ? `🔁 Hatalı Tekrar [${startStr}s - ${endStr}s]: ${cutObj?.command || cutObj?.reason || 'Tekrar'} - İptal için çift tıkla`
+          : isManual
+          ? `🖐 Manuel Kesim [${startStr}s - ${endStr}s] - İptal için çift tıkla`
+          : `🤖 AI Jump-Cut [${startStr}s - ${endStr}s]: ${cutObj?.reason || 'Sessizlik'} - İptal için çift tıkla`;
+
         rawClips.push({
           id: vc.id || `vclip_${Math.round(start * 1000)}_${Math.round(end * 1000)}`,
           start,
           end,
           duration,
           isCut,
-          cutObj: matchedCut || (isCut ? { id: vc.id, start, end, reason: vc.cutReason || 'Manuel kesim' } : undefined),
+          isExternal: isExt,
+          isUncertainRetake: isUncertain,
+          isRetake,
+          isManual,
+          tooltip,
+          cutObj,
           sourceUrl: vc.sourceUrl,
-          label: vc.label || 'Klip',
+          sourceAssetId: vc.sourceAssetId,
+          mediaDuration: vc.mediaDuration ?? duration,
+          sourceStart: srcStart,
+          sourceEnd: end,
+          volume: vc.volume ?? 100,
+          label: isExt ? `🎬 ${vc.label || vc.title || 'Harici Klip'}` : (vc.label || 'Klip'),
+          title: vc.title || vc.label || 'Klip',
           order: i,
           isVisibleClip,
           visStart: 0,
@@ -6141,12 +6515,28 @@ export class EditorComponent implements OnInit, OnDestroy {
           totalVisDur += duration;
         }
 
+        const startStr = start.toFixed(1);
+        const endStr = end.toFixed(1);
+        const tooltip = !isCut
+          ? `Klip (${startStr}s - ${endStr}s) - Kesmek için çift tıkla / Sağ tık`
+          : isUncertain
+          ? `🟠 Belirsiz Tekrar [${startStr}s - ${endStr}s]: ${(cut as any)?.command || cut?.reason || 'Belirsiz Tekrar'} - İptal için çift tıkla`
+          : isRetake
+          ? `🔁 Hatalı Tekrar [${startStr}s - ${endStr}s]: ${(cut as any)?.command || cut?.reason || 'Tekrar'} - İptal için çift tıkla`
+          : isManual
+          ? `🖐 Manuel Kesim [${startStr}s - ${endStr}s] - İptal için çift tıkla`
+          : `🤖 AI Jump-Cut [${startStr}s - ${endStr}s]: ${cut?.reason || 'Sessizlik'} - İptal için çift tıkla`;
+
         rawClips.push({
           id: `clip_${Math.round(start * 1000)}_${Math.round(end * 1000)}`,
           start,
           end,
           duration,
           isCut,
+          isUncertainRetake: isUncertain,
+          isRetake,
+          isManual,
+          tooltip,
           cutObj: cut,
           label: 'Klip',
           order: i,
@@ -6181,6 +6571,17 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
     return rawClips;
   });
+
+  readonly hasReorderedClips = computed(() => {
+    const vis = this.clips().filter(c => c.isVisibleClip);
+    for (let i = 1; i < vis.length; i++) {
+      if (vis[i].start < vis[i - 1].start - 0.05) {
+        return true;
+      }
+    }
+    return false;
+  });
+  private activeOrderedClipIdx = -1;
 
   // O(log M) Binary Search için start zamanına göre kronolojik sıralı görünür aralıklar
   // ÖNEMLİ: V1 klip sıralamasından (customVideoClips) BAĞIMSIZDIR! Böylece V1'de klip yeri
@@ -6982,7 +7383,16 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
   }
 
-  selectSubtitle(seg: any, index?: number): void {
+  clearAllSelections(): void {
+    this.selectedClipIds.set([]);
+    this.selectedOverlayId.set(null);
+    this.selectedOverlayIds.set([]);
+    this.selectedSfxId.set(null);
+    this.selectedSfxIds.set([]);
+    this.clearSubtitleSelection();
+  }
+
+  selectSubtitle(seg: any, index?: number, event?: MouseEvent): void {
     const segs = this.activeEdl()?.transcript?.segments || [];
     let idx = index;
     if (idx === undefined || idx < 0) {
@@ -6992,13 +7402,33 @@ export class EditorComponent implements OnInit, OnDestroy {
       idx = segs.indexOf(seg);
     }
     if (idx !== -1) {
-      this.selectedSubtitleIndex.set(idx);
-      this.selectedSubtitleId.set(this.getSubtitleId(segs[idx]));
-      this.selectedOverlayId.set(null);
-      this.selectedSfxId.set(null);
-      this.selectedClipIds.set([]);
-      
       const s = segs[idx];
+      const subId = this.getSubtitleId(s);
+      const isMultiToggle = !!(event && (event.ctrlKey || event.metaKey || event.shiftKey));
+      if (!isMultiToggle) {
+        this.selectedOverlayId.set(null);
+        this.selectedOverlayIds.set([]);
+        this.selectedSfxId.set(null);
+        this.selectedSfxIds.set([]);
+        this.selectedClipIds.set([]);
+        this.selectedSubtitleIds.set([subId]);
+        this.selectedSubtitleIndex.set(idx);
+        this.selectedSubtitleId.set(subId);
+      } else {
+        const cur = this.selectedSubtitleIds();
+        const next = cur.includes(subId) ? cur.filter(id => id !== subId) : [...cur, subId];
+        this.selectedSubtitleIds.set(next);
+        if (next.length > 0) {
+          const lastId = next[next.length - 1];
+          const lastIdx = segs.findIndex((item: any) => this.getSubtitleId(item) === lastId);
+          this.selectedSubtitleId.set(lastId);
+          this.selectedSubtitleIndex.set(lastIdx >= 0 ? lastIdx : null);
+        } else {
+          this.selectedSubtitleId.set(null);
+          this.selectedSubtitleIndex.set(null);
+        }
+      }
+
       this.subtitleInspectorData = {
         index: idx,
         text: s.text,
@@ -7006,12 +7436,14 @@ export class EditorComponent implements OnInit, OnDestroy {
         end: Number(s.end.toFixed(2)),
         duration: Number((s.end - s.start).toFixed(2))
       };
-      
-      const v = this.videoRef?.nativeElement;
-      if (v && !v.seeking) {
-        v.currentTime = s.start;
+
+      if (!isMultiToggle) {
+        const v = this.videoRef?.nativeElement;
+        if (v && !v.seeking) {
+          v.currentTime = s.start;
+        }
+        this.currentTime.set(s.start);
       }
-      this.currentTime.set(s.start);
       console.log(`%c[SUBTITLE:SELECTED] Segment #${idx}: "${s.text}" [${s.start}s - ${s.end}s]`, 'color: #f59e0b; font-weight: bold;');
     }
   }
@@ -7019,13 +7451,13 @@ export class EditorComponent implements OnInit, OnDestroy {
   clearSubtitleSelection(): void {
     this.selectedSubtitleIndex.set(null);
     this.selectedSubtitleId.set(null);
+    this.selectedSubtitleIds.set([]);
     this.subtitleInspectorData = { index: -1, text: '', start: 0, end: 0, duration: 0 };
   }
 
   isSelectedSubtitle(seg: any): boolean {
-    const id = this.selectedSubtitleId();
-    if (!id) return false;
-    return this.getSubtitleId(seg) === id;
+    const id = this.getSubtitleId(seg);
+    return this.selectedSubtitleIds().includes(id) || this.selectedSubtitleId() === id;
   }
 
   onSubtitleTextChange(): void {
@@ -7858,148 +8290,125 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   loadEdl(): void {
     this.edlService.getEdl(this.projectId).subscribe({
-      next: (res) => {
-        // ÖNEMLİ: totalDuration sinyalini her şeyden (ve özellikle seqTimestamp hesabından) ÖNCE güncelle!
-        // Aksi halde varsayılan 100sn sınırı nedeniyle 100. saniyeden sonraki tüm katmanlar 01:40'a kırpılır.
-        const segs = res.edl.transcript?.segments || [];
-        const maxSegEnd = segs.length > 0 ? Math.max(...segs.map((s: any) => Number(s.end) || 0)) : 0;
-        const ovs = res.edl.overlays || [];
-        const maxOvEnd = ovs.length > 0 ? Math.max(...ovs.map((o: any) => (Number(o.timestamp) || 0) + (Number(o.duration) || 4))) : 0;
-        const resolvedDuration = Math.max(
-          Number(res.edl.duration) || 0,
-          maxSegEnd,
-          maxOvEnd
-        );
-        if (resolvedDuration > 5) {
-          this.totalDuration.set(resolvedDuration);
-        }
-
-        // Eski V1 sonuna eklenmiş harici videoClips kayıtlarını temizle ve serbest B-Roll katmanına dönüştür
-        const rawVClips: VideoClipItem[] = res.edl.videoClips || res.edl.settings?.videoClips || [];
-        if (rawVClips.some(c => Boolean(c.sourceUrl))) {
-          const externalClips = rawVClips.filter(c => Boolean(c.sourceUrl) && !c.isCut);
-          const cleanedVClips = rawVClips.filter(c => !c.sourceUrl);
-          res.edl.videoClips = cleanedVClips;
-          if (res.edl.settings) {
-            res.edl.settings.videoClips = cleanedVClips;
-          }
-          res.edl.overlays = res.edl.overlays || [];
-          for (const ext of externalClips) {
-            const alreadyConverted = res.edl.overlays.some(o => o.source === ext.sourceUrl);
-            if (!alreadyConverted && ext.sourceUrl) {
-              res.edl.overlays.push({
-                id: `ov_vid_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-                type: 'video',
-                content: ext.title || ext.label || 'B-Roll Video',
-                source: ext.sourceUrl,
-                timestamp: 0,
-                seqTimestamp: 0,
-                duration: Math.min(30, Math.max(1.0, ext.duration || 5.0)),
-                positionX: 50,
-                positionY: 50,
-                scale: 1.0,
-                fullScreen: true,
-                volume: 100,
-                trimStart: 0,
-                trackId: 1,
-                animation: 'fade',
-                exitAnimation: 'fade'
-              });
-            }
-          }
-          this.edlService.patchEdl(this.projectId, {
-            videoClips: cleanedVClips,
-            settings: { videoClips: cleanedVClips }
-          }).subscribe({ error: () => {} });
-        }
-
-        if (res.edl.overlays && res.edl.overlays.length > 0) {
-          let durationFixed = false;
-          for (const ov of res.edl.overlays) {
-            if (!ov.duration || ov.duration <= 0 || ov.duration > 60) {
-              ov.duration = 5.0;
-              durationFixed = true;
-            }
-          }
-          const { overlays, changed } = this.autoAssignOverlayTracks(res.edl.overlays);
-          res.edl.overlays = overlays;
-          if (changed || durationFixed) {
-            this.edlService.patchEdl(this.projectId, {
-              overlays: overlays.map(o => ({ id: o.id, trackId: o.trackId, duration: o.duration, action: 'update' } as any))
-            }).subscribe({
-              error: (err) => console.warn('Katman ayrıştırma kaydedilemedi:', err)
-            });
-          }
-        }
-        // Otonom Video Yönetmeni (Faz 6): Eğer henüz proaktif AI önerisi yoksa ilk yüklemede akıllı öneriler üret
-        if (!res.edl.suggestions || res.edl.suggestions.length === 0) {
-          res.edl.suggestions = this.studio.generateProactiveSuggestions(res.edl);
-        }
-        this.edl.set(res.edl);
-        // Tüm katmanların Canonical Sequence Time (seqTimestamp) değerlerini gerçek totalDuration ve kesim haritasına göre her zaman senkronize et
-        if (res.edl.overlays && res.edl.overlays.length > 0) {
-          for (const ov of res.edl.overlays) {
-            const rawTs = Number(ov.timestamp) || 0;
-            ov.seqTimestamp = parseFloat(this.getVisTimeFromRawTime(rawTs).toFixed(2));
-          }
-        }
-        if (res.edl.settings?.subtitlesEnabled !== undefined) {
-          this.showSubtitles.set(res.edl.settings.subtitlesEnabled);
-        }
-        if (res.edl.settings?.normalizeAudio !== undefined) {
-          this.normalizeAudio.set(Boolean(res.edl.settings.normalizeAudio));
-        }
-        // Otomatik tek/çift klip yakınlaştırma (Smart Punch-In ping-pong zoom) hatasını kalıcı olarak devre dışı bırak
-        this.smartPunchIn.set(false);
-        if (res.edl.settings?.smartPunchIn) {
-          res.edl.settings.smartPunchIn = false;
-        }
-        if (res.edl.settings?.subtitleStyle) {
-          this.initSubtitleStyleFromSettings(res.edl.settings.subtitleStyle);
-        }
-        if (res.edl.settings?.backgroundMusic) {
-          this.initBgmFromSettings(res.edl.settings.backgroundMusic);
-        }
-        if (res.edl.settings?.sfxMasterVolume !== undefined && res.edl.settings?.sfxMasterVolume !== null) {
-          this.sfxMasterVolume.set(Math.max(0, Math.min(2.0, Number(res.edl.settings.sfxMasterVolume))));
-        }
-        if (res.edl.settings?.sfxMuted !== undefined) {
-          this.sfxMuted.set(Boolean(res.edl.settings.sfxMuted));
-        }
-        if (res.edl.settings?.colorGrading) {
-          const cg = res.edl.settings.colorGrading;
-          if (cg.brightness !== undefined) this.videoBrightness.set(cg.brightness);
-          if (cg.contrast !== undefined) this.videoContrast.set(cg.contrast);
-          if (cg.saturation !== undefined) this.videoSaturation.set(cg.saturation);
-          if (cg.temperature !== undefined) this.videoTemperature.set(cg.temperature);
-        }
-        if (res.edl.duration && res.edl.duration > 5) {
-          this.totalDuration.set(res.edl.duration);
-        }
-        const selId = this.selectedOverlayId();
-        if (selId) {
-          const ov = res.edl.overlays?.find(o => o.id === selId);
-          if (ov) {
-            this.inspectorData = {
-              ...this.inspectorData,
-              ...ov,
-              seqTimestamp: this.getOverlaySeqStart(ov)
-            };
-          }
-        }
-        // EDL içerisinden gelen gerçek peaks varsa öncelikli olarak yükle
-        if (res.edl.audioPeaks && res.edl.audioPeaks.length > 0) {
-          this.audioPeaks.set(res.edl.audioPeaks);
-        }
-        // Eğer eski düşük çözünürlüklü (örn. 1000 noktalı) bir projeyse arka planda otomatik olarak yüksek çözünürlüğe yükselt
-        const dur = Math.max(10, res.edl.duration || this.totalDuration() || 60);
-        const minHighResPoints = Math.min(24000, Math.max(2000, Math.round(dur * 10)));
-        if (!res.edl.audioPeaks || res.edl.audioPeaks.length < minHighResPoints) {
-          this.ensureHighResWaveform();
-        }
-      },
+      next: (res) => this.applyLoadedEdlResponse(res),
       error: (err) => console.error('EDL yüklenemedi:', err)
     });
+  }
+
+  private applyLoadedEdlResponse(res: EdlDto): void {
+    if (!res?.edl) return;
+    this.splitMarkers.set([]);
+    this.activeOrderedClipIdx = -1;
+
+    // ÖNEMLİ: totalDuration sinyalini her şeyden (ve özellikle seqTimestamp hesabından) ÖNCE güncelle!
+    // Aksi halde varsayılan 100sn sınırı nedeniyle 100. saniyeden sonraki tüm katmanlar 01:40'a kırpılır.
+    const segs = res.edl.transcript?.segments || [];
+    const maxSegEnd = segs.length > 0 ? Math.max(...segs.map((s: any) => Number(s.end) || 0)) : 0;
+    const ovs = res.edl.overlays || [];
+    const maxOvEnd = ovs.length > 0 ? Math.max(...ovs.map((o: any) => (Number(o.timestamp) || 0) + (Number(o.duration) || 4))) : 0;
+    const resolvedDuration = Math.max(
+      Number(res.edl.duration) || 0,
+      maxSegEnd,
+      maxOvEnd
+    );
+    if (resolvedDuration > 5) {
+      this.totalDuration.set(resolvedDuration);
+    }
+
+    if (res.edl.overlays && res.edl.overlays.length > 0) {
+      let durationFixed = false;
+      for (const ov of res.edl.overlays) {
+        if (!ov.duration || ov.duration <= 0) {
+          ov.duration = ov.sourceDuration && ov.sourceDuration > 0 ? ov.sourceDuration : 5.0;
+          durationFixed = true;
+        }
+      }
+      const { overlays, changed } = this.autoAssignOverlayTracks(res.edl.overlays);
+      res.edl.overlays = overlays;
+      if (changed || durationFixed) {
+        this.edlService.patchEdl(this.projectId, {
+          overlays: overlays.map(o => ({ id: o.id, trackId: o.trackId, duration: o.duration, action: 'update' } as any))
+        }).subscribe({
+          error: (err) => console.warn('Katman ayrıştırma kaydedilemedi:', err)
+        });
+      }
+    }
+    // Otonom Video Yönetmeni (Faz 6): Eğer henüz proaktif AI önerisi yoksa ilk yüklemede akıllı öneriler üret
+    if (!res.edl.suggestions || res.edl.suggestions.length === 0) {
+      res.edl.suggestions = this.studio.generateProactiveSuggestions(res.edl);
+    }
+    this.edl.set(res.edl);
+    // Tüm katmanların Canonical Sequence Time (seqTimestamp) değerlerini gerçek totalDuration ve kesim haritasına göre her zaman senkronize et
+    if (res.edl.overlays && res.edl.overlays.length > 0) {
+      for (const ov of res.edl.overlays) {
+        const rawTs = Number(ov.timestamp) || 0;
+        ov.seqTimestamp = parseFloat(this.getVisTimeFromRawTime(rawTs).toFixed(2));
+      }
+    }
+    if (res.edl.settings?.subtitlesEnabled !== undefined) {
+      this.showSubtitles.set(res.edl.settings.subtitlesEnabled);
+    }
+    if (res.edl.settings?.normalizeAudio !== undefined) {
+      this.normalizeAudio.set(Boolean(res.edl.settings.normalizeAudio));
+    }
+    // Otomatik tek/çift klip yakınlaştırma (Smart Punch-In ping-pong zoom) hatasını kalıcı olarak devre dışı bırak
+    this.smartPunchIn.set(false);
+    if (res.edl.settings?.smartPunchIn) {
+      res.edl.settings.smartPunchIn = false;
+    }
+    if (res.edl.settings?.subtitleStyle) {
+      this.initSubtitleStyleFromSettings(res.edl.settings.subtitleStyle);
+    }
+    if (res.edl.settings?.backgroundMusic) {
+      this.initBgmFromSettings(res.edl.settings.backgroundMusic);
+    }
+    if (res.edl.settings?.sfxMasterVolume !== undefined && res.edl.settings?.sfxMasterVolume !== null) {
+      this.sfxMasterVolume.set(Math.max(0, Math.min(2.0, Number(res.edl.settings.sfxMasterVolume))));
+    }
+    if (res.edl.settings?.sfxMuted !== undefined) {
+      this.sfxMuted.set(Boolean(res.edl.settings.sfxMuted));
+    }
+    if (res.edl.settings?.colorGrading) {
+      const cg = res.edl.settings.colorGrading;
+      if (cg.brightness !== undefined) this.videoBrightness.set(cg.brightness);
+      if (cg.contrast !== undefined) this.videoContrast.set(cg.contrast);
+      if (cg.saturation !== undefined) this.videoSaturation.set(cg.saturation);
+      if (cg.temperature !== undefined) this.videoTemperature.set(cg.temperature);
+    }
+    if (res.edl.duration && res.edl.duration > 5) {
+      this.totalDuration.set(res.edl.duration);
+    }
+    const selId = this.selectedOverlayId();
+    if (selId) {
+      const ov = res.edl.overlays?.find(o => o.id === selId);
+      if (ov) {
+        this.inspectorData = {
+          ...this.inspectorData,
+          ...ov,
+          seqTimestamp: this.getOverlaySeqStart(ov)
+        };
+      }
+    }
+    // EDL içerisinden gelen gerçek peaks varsa; mevcut dizi ile birebir aynıysa referansı koru ki tüm dalga formları boşuna yeniden çizilmesin
+    const incomingPeaks = res.edl.audioPeaks;
+    if (incomingPeaks && incomingPeaks.length > 0) {
+      const curPeaks = this.audioPeaks();
+      const unchanged =
+        !!curPeaks &&
+        curPeaks.length === incomingPeaks.length &&
+        curPeaks[0] === incomingPeaks[0] &&
+        curPeaks[Math.floor(curPeaks.length / 2)] === incomingPeaks[Math.floor(incomingPeaks.length / 2)] &&
+        curPeaks[curPeaks.length - 1] === incomingPeaks[incomingPeaks.length - 1];
+      if (!unchanged) {
+        this.audioPeaks.set(incomingPeaks);
+      }
+    }
+    // Eğer eski düşük çözünürlüklü (örn. 1000 noktalı) bir projeyse arka planda otomatik olarak yüksek çözünürlüğe yükselt
+    const dur = Math.max(10, res.edl.duration || this.totalDuration() || 60);
+    const minHighResPoints = Math.min(24000, Math.max(2000, Math.round(dur * 10)));
+    if (!res.edl.audioPeaks || res.edl.audioPeaks.length < minHighResPoints) {
+      this.ensureHighResWaveform();
+    }
   }
 
   // --- YÜKSEK ÇÖZÜNÜRLÜKLÜ (ZERO-DRIFT dBFS) GERÇEK SES DALGASI YÜKSELTİCİ ---
@@ -8032,7 +8441,27 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   // --- OYNATMA & TRANSPORT İŞLEMLERİ ---
   togglePlayPause(): void {
+    const extClip = this.activeExternalV1Clip();
+    const extEl = this.extV1PlayerRef?.nativeElement;
     const video = this.videoRef?.nativeElement;
+
+    if (extClip && extEl) {
+      if (video && !video.paused) video.pause();
+      if (extEl.paused) {
+        extEl.muted = (extClip.volume ?? 100) <= 1;
+        extEl.volume = Math.max(0, Math.min(1, (extClip.volume ?? 100) / 100));
+        const targetExtT = (extClip.sourceStart ?? 0) + Math.max(0, this.activeSeqTime() - extClip.visStart);
+        if (Math.abs(extEl.currentTime - targetExtT) > 0.2) {
+          try { extEl.currentTime = targetExtT; } catch {}
+        }
+        extEl.play().then(() => this.isPlaying.set(true)).catch(e => console.warn(e));
+      } else {
+        extEl.pause();
+        this.isPlaying.set(false);
+      }
+      return;
+    }
+
     if (!video) return;
     if (this.isHoldingTransition) {
       this.cancelTransitionHold();
@@ -8052,6 +8481,62 @@ export class EditorComponent implements OnInit, OnDestroy {
         standby.pause();
       }
       this.isPlaying.set(false);
+    }
+  }
+
+  onExternalV1LoadedMetadata(event: Event): void {
+    const el = event.target as HTMLVideoElement | null;
+    const extClip = this.activeExternalV1Clip();
+    if (!el || !extClip) return;
+    const targetOffset = (extClip.sourceStart ?? 0) + Math.max(0, this.activeSeqTime() - extClip.visStart);
+    try {
+      el.currentTime = Math.min(Math.max(0, el.duration - 0.05), targetOffset);
+    } catch {}
+    el.volume = Math.max(0, Math.min(1, (extClip.volume ?? 100) / 100));
+    el.muted = (extClip.volume ?? 100) <= 1;
+    if (this.isPlaying() && el.paused) {
+      el.play().catch(() => {});
+    }
+  }
+
+  onExternalV1TimeUpdate(): void {
+    const extEl = this.extV1PlayerRef?.nativeElement;
+    const extClip = this.activeExternalV1Clip();
+    if (!extEl || !extClip || this.isScrubbing) return;
+    const srcStart = Number(extClip.sourceStart ?? 0);
+    const srcEnd = Number(extClip.sourceEnd ?? (srcStart + extClip.duration));
+    const localPos = Math.max(0, extEl.currentTime - srcStart);
+    const nextSeq = Math.min(extClip.visEnd, extClip.visStart + localPos);
+    this.activeSeqTime.set(nextSeq);
+    this.syncOverlayVideos(false);
+
+    if (!extEl.paused && extEl.currentTime >= srcEnd - 0.05) {
+      const orderedVis = this.clips().filter(c => c.isVisibleClip);
+      const curIdx = orderedVis.findIndex(c => c.id === extClip.id);
+      const nextClip = curIdx >= 0 && curIdx + 1 < orderedVis.length ? orderedVis[curIdx + 1] : null;
+      extEl.pause();
+      if (!nextClip) {
+        this.isPlaying.set(false);
+        return;
+      }
+      this.activeOrderedClipIdx = curIdx + 1;
+      this.activeSeqTime.set(nextClip.visStart);
+      if (nextClip.isExternal || nextClip.sourceUrl) {
+        setTimeout(() => {
+          const el2 = this.extV1PlayerRef?.nativeElement;
+          if (el2) {
+            el2.currentTime = Number(nextClip.sourceStart ?? 0);
+            el2.play().catch(() => {});
+          }
+        }, 16);
+      } else {
+        const v = this.videoRef?.nativeElement;
+        if (v) {
+          v.currentTime = nextClip.start;
+          this.currentTime.set(nextClip.start);
+          v.play().then(() => this.isPlaying.set(true)).catch(() => {});
+        }
+      }
     }
   }
 
@@ -8107,15 +8592,46 @@ export class EditorComponent implements OnInit, OnDestroy {
   // --- GERİ AL & İLERİ AL (UNDO / REDO) ---
   undo(): void {
     this.edlService.undoEdl(this.projectId).subscribe({
-      next: () => this.loadEdl(),
+      next: (res) => {
+        if (res?.edl) {
+          this.applyLoadedEdlResponse(res);
+        } else {
+          this.loadEdl();
+        }
+      },
       error: (err) => console.warn('Undo:', err)
     });
   }
 
   redo(): void {
     this.edlService.redoEdl(this.projectId).subscribe({
-      next: () => this.loadEdl(),
+      next: (res) => {
+        if (res?.edl) {
+          this.applyLoadedEdlResponse(res);
+        } else {
+          this.loadEdl();
+        }
+      },
       error: (err) => console.warn('Redo:', err)
+    });
+  }
+
+  private setContextMenuClamped(state: ContextMenuState): void {
+    const initialX = Math.max(8, Math.min(window.innerWidth - 240, state.x));
+    const initialY = Math.max(8, Math.min(window.innerHeight - 360, state.y));
+    this.contextMenu.set({ ...state, x: initialX, y: initialY });
+    requestAnimationFrame(() => {
+      const el = this.contextMenuElRef?.nativeElement;
+      const cur = this.contextMenu();
+      if (!el || !cur) return;
+      const rect = el.getBoundingClientRect();
+      const maxX = Math.max(8, window.innerWidth - rect.width - 12);
+      const maxY = Math.max(8, window.innerHeight - rect.height - 12);
+      const clampedX = Math.max(8, Math.min(maxX, state.x));
+      const clampedY = Math.max(8, Math.min(maxY, state.y));
+      if (Math.abs(clampedX - cur.x) > 1 || Math.abs(clampedY - cur.y) > 1) {
+        this.contextMenu.set({ ...cur, x: clampedX, y: clampedY });
+      }
     });
   }
 
@@ -8123,25 +8639,64 @@ export class EditorComponent implements OnInit, OnDestroy {
   openClipContextMenu(event: MouseEvent, clip: any): void {
     event.preventDefault();
     event.stopPropagation();
-    this.contextMenu.set({
+    const seekTime = this.getTimeAtClientX(event.clientX);
+    if (!this.selectedClipIds().includes(clip.id)) {
+      this.clearSubtitleSelection();
+      this.selectedOverlayId.set(null);
+      this.selectedOverlayIds.set([]);
+      this.selectedSfxId.set(null);
+      this.selectedSfxIds.set([]);
+      this.selectedClipIds.set([clip.id]);
+    }
+    this.setContextMenuClamped({
       visible: true,
-      x: Math.min(window.innerWidth - 220, event.clientX),
-      y: Math.min(window.innerHeight - 250, event.clientY),
+      x: event.clientX,
+      y: event.clientY,
       type: 'clip',
-      targetClip: clip
+      targetClip: clip,
+      seekTime
     });
   }
 
   openOverlayContextMenu(event: MouseEvent, ov: OverlayItem): void {
     event.preventDefault();
     event.stopPropagation();
-    this.selectedOverlayId.set(ov.id);
-    this.contextMenu.set({
+    const seekTime = this.getTimeAtClientX(event.clientX);
+    this.selectOverlay(ov.id);
+    this.setContextMenuClamped({
       visible: true,
-      x: Math.min(window.innerWidth - 220, event.clientX),
-      y: Math.min(window.innerHeight - 280, event.clientY),
+      x: event.clientX,
+      y: event.clientY,
       type: 'overlay',
-      targetOverlay: ov
+      targetOverlay: ov,
+      seekTime
+    });
+  }
+
+  openSubtitleContextMenu(event: MouseEvent, seg: any): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const seekTime = this.getTimeAtClientX(event.clientX);
+    this.selectSubtitle(seg);
+    this.setContextMenuClamped({
+      visible: true,
+      x: event.clientX,
+      y: event.clientY,
+      type: 'subtitle',
+      targetSubtitle: seg,
+      seekTime
+    });
+  }
+
+  openBgmContextMenu(event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.setContextMenuClamped({
+      visible: true,
+      x: event.clientX,
+      y: event.clientY,
+      type: 'bgm',
+      seekTime: this.getTimeAtClientX(event.clientX)
     });
   }
 
@@ -8149,10 +8704,10 @@ export class EditorComponent implements OnInit, OnDestroy {
     event.preventDefault();
     event.stopPropagation();
     const time = this.getTimeAtClientX(event.clientX);
-    this.contextMenu.set({
+    this.setContextMenuClamped({
       visible: true,
-      x: Math.min(window.innerWidth - 220, event.clientX),
-      y: Math.min(window.innerHeight - 260, event.clientY),
+      x: event.clientX,
+      y: event.clientY,
       type: 'timeline',
       seekTime: time
     });
@@ -8170,16 +8725,22 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.closeContextMenu();
   }
 
+  splitClipAtTarget(clip?: any, targetRawTime?: number): void {
+    const t = typeof targetRawTime === 'number' && !isNaN(targetRawTime) ? targetRawTime : this.currentTime();
+    this.performPersistentClipSplit(t, clip);
+    this.closeContextMenu();
+  }
+
   private performPersistentClipSplit(splitTime: number, targetClip?: any): void {
     const t = parseFloat(splitTime.toFixed(2));
     const allClips = this.clips();
-    const clipToSplit = targetClip || allClips.find(c => !c.isCut && t > c.start + 0.15 && t < c.end - 0.15);
+    const clipToSplit = targetClip || allClips.find(c => !c.isCut && t > c.start + 0.04 && t < c.end - 0.04);
 
-    this.splitMarkers.update(m => (m.some(x => Math.abs(x - t) < 0.08) ? m : [...m, t]));
-
-    if (!clipToSplit || clipToSplit.isCut || t <= clipToSplit.start + 0.15 || t >= clipToSplit.end - 0.15) {
+    if (!clipToSplit || clipToSplit.isCut || t <= clipToSplit.start + 0.04 || t >= clipToSplit.end - 0.04) {
       return;
     }
+
+    this.splitMarkers.update(m => (m.some(x => Math.abs(x - t) < 0.04) ? m : [...m, t]));
 
     // Kliplerin sırası değiştirilmediyse (standart kronolojik timeline), 400 klibi klonlamak yerine
     // yalnızca hafif splitPoints dizisini güncelle -> O(1) anlık bölme, sıfır timeline yenilenmesi!
@@ -8217,7 +8778,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     const orig = currentSnapshot[idx];
     const dur1 = parseFloat((t - orig.start).toFixed(2));
     const dur2 = parseFloat((orig.end - t).toFixed(2));
-    if (dur1 < 0.15 || dur2 < 0.15) return;
+    if (dur1 < 0.04 || dur2 < 0.04) return;
 
     const part1: VideoClipItem = {
       ...orig,
@@ -8262,11 +8823,23 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.applyOptimisticPatch({ cuts: [newCut as any] });
     this.selectedClipIds.set([]);
     this.closeContextMenu();
+    this.advancePlayheadPastCut(clip.start, clip.end);
     this.edlService.patchEdl(this.projectId, {
       cuts: [newCut as any]
     }).subscribe({
       error: () => this.loadEdl()
     });
+  }
+
+  private advancePlayheadPastCut(cutStart: number, cutEnd: number): void {
+    const cur = this.currentTime();
+    if (cur < cutStart || cur >= cutEnd) return;
+    const nextKeep = this.clips().find(c => !c.isCut && c.start >= cutEnd - 0.02);
+    const target = nextKeep ? nextKeep.start : Math.max(0, cutStart);
+    this.currentTime.set(target);
+    if (this.videoRef?.nativeElement && !this.videoRef.nativeElement.seeking) {
+      try { this.videoRef.nativeElement.currentTime = target; } catch {}
+    }
   }
 
   restoreClip(clip: any): void {
@@ -8286,6 +8859,10 @@ export class EditorComponent implements OnInit, OnDestroy {
     const currentOverlays = this.activeEdl()?.overlays || [];
     const ov = currentOverlays.find(o => o.id === overlayId);
     if (!ov) return;
+    if (this.isTrackLocked(Number(ov.trackId) || 1)) {
+      this.showEditorToast(`T${ov.trackId || 1} katmanı kilitli`, '🔒');
+      return;
+    }
     
     const newId = `ov_${ov.type}_${Date.now()}`;
     const origSeqStart = this.getOverlaySeqStart(ov);
@@ -8402,14 +8979,20 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   copyClip(clip: any): void {
     if (!clip) return;
+    if (clip.isCut) {
+      this.showEditorToast('Kesilmiş klip kopyalanamaz (Önce kesimi geri alın)', '⚠️');
+      return;
+    }
     const cloned = JSON.parse(JSON.stringify(clip));
-    const label = `Klip (${clip.id || 'Video'})`;
+    const startSec = Number(clip.start || 0).toFixed(1);
+    const endSec = Number(clip.end || 0).toFixed(1);
+    const label = `${clip.label || clip.title || 'Sahne'} (${startSec}s-${endSec}s)`;
     this.clipboardItem = {
       kind: 'clip',
       data: cloned,
       label
     };
-    this.showEditorToast(`${label} kopyalandı`, '🎬');
+    this.showEditorToast(`${label} B-Roll olarak kopyalandı`, '🎬');
   }
 
   copySubtitle(sub: any): void {
@@ -8424,14 +9007,23 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.showEditorToast(`${label} kopyalandı`, '💬');
   }
 
-  pasteCopiedItem(targetSeqTime?: number): void {
+  pasteCopiedItem(targetTime?: number, isRawTime = false): void {
     if (!this.clipboardItem) {
       this.showEditorToast('Panoda kopyalanmış bir öğe bulunmuyor (Önce Ctrl+C yapın)', '⚠️');
       return;
     }
 
-    const playheadSeq = typeof targetSeqTime === 'number' ? targetSeqTime : this.getPlayheadSeqTime();
     const rippleActive = this.isAnyRippleActive();
+    let rawFromTarget: number | null = null;
+    let playheadSeq = this.getPlayheadSeqTime();
+    if (typeof targetTime === 'number' && !isNaN(targetTime)) {
+      if (isRawTime) {
+        rawFromTarget = targetTime;
+        playheadSeq = rippleActive ? this.getVisTimeFromRawTime(targetTime) : targetTime;
+      } else {
+        playheadSeq = targetTime;
+      }
+    }
 
     if (this.clipboardItem.kind === 'overlay') {
       const data = this.clipboardItem.data;
@@ -8470,9 +9062,11 @@ export class EditorComponent implements OnInit, OnDestroy {
       const newSfxId = `sfx_${Date.now()}`;
       const duration = parseFloat((Number(data.duration) || 0.8).toFixed(2));
       
-      let rawStart = rippleActive
-        ? this.getRawTimeFromVisTime(playheadSeq, true)
-        : parseFloat(this.currentTime().toFixed(2));
+      let rawStart = rawFromTarget !== null
+        ? rawFromTarget
+        : (rippleActive
+          ? this.getRawTimeFromVisTime(playheadSeq, true)
+          : parseFloat(this.currentTime().toFixed(2)));
 
       if (rippleActive) {
         const cuts = this.activeCuts();
@@ -8582,74 +9176,189 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
   }
 
-  splitOverlayAtPlayhead(ov: OverlayItem): void {
-    const playheadSeq = this.getPlayheadSeqTime();
-    const ovSeqStart = this.getOverlaySeqStart(ov);
-    const ovSeqDur = Math.max(0.4, this.getOverlaySeqDuration(ov));
-    if (playheadSeq <= ovSeqStart + 0.15 || playheadSeq >= (ovSeqStart + ovSeqDur - 0.15)) {
-      alert('Zaman imleci katmanın sınırları içinde olmalıdır.');
+  splitOverlayAtPlayhead(ov: OverlayItem, targetRawTime?: number): void {
+    if (!ov) return;
+    if (this.isTrackLocked(Number(ov.trackId) || 1)) {
+      this.showEditorToast(`T${ov.trackId || 1} katmanı kilitli`, '🔒');
       return;
     }
-    const part1SeqDur = parseFloat((playheadSeq - ovSeqStart).toFixed(2));
-    const part2SeqDur = parseFloat(((ovSeqStart + ovSeqDur) - playheadSeq).toFixed(2));
+    const rippleActive = this.isAnyRippleActive();
+    const splitSeq = typeof targetRawTime === 'number' && !isNaN(targetRawTime)
+      ? (rippleActive ? this.getVisTimeFromRawTime(targetRawTime) : targetRawTime)
+      : this.getPlayheadSeqTime();
+    const ovSeqStart = this.getOverlaySeqStart(ov);
+    const ovSeqDur = Math.max(0.4, this.getOverlaySeqDuration(ov));
+    if (splitSeq <= ovSeqStart + 0.15 || splitSeq >= (ovSeqStart + ovSeqDur - 0.15)) {
+      this.showEditorToast('Bölme noktası katmanın sınırları içinde olmalıdır.', '⚠️');
+      return;
+    }
+    const part1SeqDur = parseFloat((splitSeq - ovSeqStart).toFixed(2));
+    const part2SeqDur = parseFloat(((ovSeqStart + ovSeqDur) - splitSeq).toFixed(2));
     const proj1 = this.projectSeqRangeToRaw(ovSeqStart, part1SeqDur);
-    const proj2 = this.projectSeqRangeToRaw(playheadSeq, part2SeqDur);
-    
+    const proj2 = this.projectSeqRangeToRaw(splitSeq, part2SeqDur);
+
+    const kfs = Array.isArray(ov.keyframes) ? ov.keyframes : undefined;
+    const part1Kfs = kfs ? kfs.filter(k => k.timeOffset < part1SeqDur).map(k => ({ ...k })) : undefined;
+    const part2Kfs = kfs
+      ? kfs.filter(k => k.timeOffset >= part1SeqDur).map(k => ({
+          ...k,
+          id: `kf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timeOffset: parseFloat(Math.max(0, k.timeOffset - part1SeqDur).toFixed(2))
+        }))
+      : undefined;
+
     const updatedPart1: OverlayItem = {
       ...ov,
       timestamp: proj1.rawStart,
       seqTimestamp: parseFloat(ovSeqStart.toFixed(2)),
       seqDuration: part1SeqDur,
       duration: proj1.rawDuration,
+      ...(part1Kfs ? { keyframes: part1Kfs } : {}),
       action: 'update'
     };
     const newPart2: OverlayItem = {
       ...ov,
       id: `ov_${ov.type}_${Date.now()}`,
       timestamp: proj2.rawStart,
-      seqTimestamp: parseFloat(playheadSeq.toFixed(2)),
+      seqTimestamp: parseFloat(splitSeq.toFixed(2)),
       seqDuration: part2SeqDur,
       duration: proj2.rawDuration,
       trimStart: ov.type === 'video' ? parseFloat(((ov.trimStart || 0) + part1SeqDur).toFixed(2)) : ov.trimStart,
+      ...(part2Kfs ? { keyframes: part2Kfs } : {}),
       action: 'add'
     };
-    
+
     const patch: EdlPatchDto = { overlays: [updatedPart1, newPart2] };
     this.applyOptimisticPatch(patch);
     this.selectOverlay(newPart2.id);
     this.edlService.patchEdl(this.projectId, patch).subscribe({
       error: () => this.loadEdl()
     });
+    this.showEditorToast(`Katman ${splitSeq.toFixed(1)}. sn noktasından bölündü`, '✂️');
+  }
+
+  splitSubtitleAtTime(seg: any, targetRawTime?: number): void {
+    const edl = this.activeEdl();
+    const segs = edl?.transcript?.segments;
+    if (!seg || !edl?.transcript || !segs) return;
+    const idx = segs.findIndex((s: any) => Math.abs(s.start - seg.start) < 0.05 && Math.abs(s.end - seg.end) < 0.05);
+    if (idx === -1) return;
+
+    const splitT = typeof targetRawTime === 'number' && !isNaN(targetRawTime) ? targetRawTime : this.currentTime();
+    const s = segs[idx];
+    if (splitT <= s.start + 0.15 || splitT >= s.end - 0.15) {
+      this.showEditorToast('Bölme noktası altyazının sınırları içinde olmalıdır.', '⚠️');
+      return;
+    }
+
+    const ratio = (splitT - s.start) / Math.max(0.1, s.end - s.start);
+    const words = String(s.text || '').trim().split(/\s+/).filter(Boolean);
+    const splitWordIdx = words.length > 1 ? Math.max(1, Math.min(words.length - 1, Math.round(words.length * ratio))) : words.length;
+    const firstText = words.length > 1 ? words.slice(0, splitWordIdx).join(' ') : (s.text || '');
+    const secondText = words.length > 1 ? words.slice(splitWordIdx).join(' ') : (s.text || '');
+
+    const tRound = parseFloat(splitT.toFixed(2));
+    const part1 = { ...s, end: tRound, text: firstText };
+    const part2 = { ...s, start: tRound, text: secondText };
+    const nextSegs = [...segs.slice(0, idx), part1, part2, ...segs.slice(idx + 1)];
+    const nextTranscript = { ...edl.transcript, segments: nextSegs };
+
+    this.edl.update(e => e ? { ...e, transcript: nextTranscript } : null);
+    this.selectSubtitle(part2, idx + 1);
+    this.edlService.patchEdl(this.projectId, { transcript: nextTranscript } as any).subscribe();
+    this.showEditorToast('Altyazı bölündü', '✂️');
   }
 
   deleteSelectedItems(): void {
-    if (this.selectedSfxId()) {
-      this.removeSfxClip(this.selectedSfxId()!);
+    const sfxToDelete = Array.from(new Set([
+      ...this.selectedSfxIds(),
+      ...(this.selectedSfxId() ? [this.selectedSfxId()!] : [])
+    ]));
+    const ovToDelete = Array.from(new Set([
+      ...this.selectedOverlayIds(),
+      ...(this.selectedOverlayId() ? [this.selectedOverlayId()!] : [])
+    ])).filter(id => {
+      const ov = this.activeEdl()?.overlays?.find(o => o.id === id);
+      return ov && !this.isTrackLocked(Number(ov.trackId) || 1);
+    });
+    const subToDelete = Array.from(new Set([
+      ...this.selectedSubtitleIds(),
+      ...(this.selectedSubtitleId() ? [this.selectedSubtitleId()!] : [])
+    ]));
+    const clipsToDelete = this.selectedClipIds();
+
+    let deletedAny = false;
+
+    if (sfxToDelete.length > 0) {
+      const sfxPatch: EdlPatchDto = {
+        sfxClips: sfxToDelete.map(id => ({ id, name: '', start: 0, duration: 0, action: 'remove' }))
+      };
+      this.applyOptimisticPatch(sfxPatch);
+      this.edlService.patchEdl(this.projectId, sfxPatch).subscribe();
       this.selectedSfxId.set(null);
-      return;
+      this.selectedSfxIds.set([]);
+      deletedAny = true;
     }
-    if (this.selectedOverlayId()) {
-      this.removeOverlay(this.selectedOverlayId()!);
+
+    if (ovToDelete.length > 0) {
+      const ovPatch: EdlPatchDto = {
+        overlays: ovToDelete.map(id => ({ id, timestamp: 0, duration: 0, type: 'text', action: 'remove' }))
+      };
+      this.applyOptimisticPatch(ovPatch);
+      this.edlService.patchEdl(this.projectId, ovPatch).subscribe();
       this.selectedOverlayId.set(null);
-      return;
+      this.selectedOverlayIds.set([]);
+      deletedAny = true;
     }
-    if (this.selectedClipIds().length > 0) {
+
+    if (subToDelete.length > 0) {
+      const edl = this.activeEdl();
+      if (edl?.transcript?.segments) {
+        const nextSegs = edl.transcript.segments.filter((s: any) => !subToDelete.includes(this.getSubtitleId(s)));
+        if (nextSegs.length !== edl.transcript.segments.length) {
+          const nextTranscript = { ...edl.transcript, segments: nextSegs };
+          this.edl.update(e => e ? { ...e, transcript: nextTranscript } : null);
+          this.edlService.patchEdl(this.projectId, { transcript: nextTranscript } as any).subscribe();
+          this.clearSubtitleSelection();
+          deletedAny = true;
+        }
+      }
+    }
+
+    if (clipsToDelete.length > 0) {
       this.deleteSelectedClips();
+      deletedAny = true;
+    }
+
+    if (deletedAny) {
+      this.showEditorToast('Seçili öğeler silindi', '🗑️');
     }
   }
 
-  // --- MOUSE TEKERLEĞİ İLE PLAYHEAD ODAKLI ZOOM & KORUMALI SCROLL ---
+  onTimelineScroll(event: Event): void {
+    const el = event.target as HTMLElement | null;
+    if (!el) return;
+    if (this.leftTrackHeadersBodyRef?.nativeElement) {
+      this.leftTrackHeadersBodyRef.nativeElement.scrollTop = el.scrollTop;
+    }
+    this.timelineScrollLeft.set(el.scrollLeft);
+    if (el.clientWidth > 0 && Math.abs(this.timelineViewportWidth() - el.clientWidth) > 2) {
+      this.timelineViewportWidth.set(el.clientWidth);
+    }
+  }
+
+  // --- MOUSE TEKERLEĞİ İLE İMLEÇ ODAKLI ZOOM & KORUMALI SCROLL ---
   onTimelineWheel(event: WheelEvent): void {
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
       this.lastCtrlWheelZoomAt = performance.now();
       const cur = this.timelineZoom();
       if (event.deltaY < 0) {
-        const step = Math.max(0.5, cur * 0.16);
-        this.setTimelineZoomAnchored(cur + step);
+        const nextZ = cur * 1.24;
+        this.setTimelineZoomAnchored(nextZ, event.clientX);
       } else if (event.deltaY > 0) {
-        const step = Math.max(0.5, cur * 0.14);
-        this.setTimelineZoomAnchored(cur - step);
+        const nextZ = cur / 1.22;
+        this.setTimelineZoomAnchored(nextZ, event.clientX);
       }
     } else {
       event.preventDefault();
@@ -8711,6 +9420,17 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
 
     if (event.code === 'Escape') {
+      if (this.isPendingMarquee || this.isMarqueeDragging) {
+        this.isPendingMarquee = false;
+        this.isMarqueeDragging = false;
+        this.wasDragging = false;
+        this.marqueeRect.set(null);
+        this.selectedClipIds.set(this.marqueeBaseClips);
+        this.selectedOverlayIds.set(this.marqueeBaseOverlays);
+        this.selectedSfxIds.set(this.marqueeBaseSfx);
+        this.selectedSubtitleIds.set(this.marqueeBaseSubtitles);
+        return;
+      }
       if (this.showSpeedMenu()) {
         this.showSpeedMenu.set(false);
         return;
@@ -8719,16 +9439,13 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.closeContextMenu();
         return;
       }
-      if (this.selectedSfxId()) {
-        this.selectedSfxId.set(null);
-        return;
-      }
-      if (this.selectedOverlayId()) {
-        this.selectedOverlayId.set(null);
-        return;
-      }
-      if (this.selectedClipIds().length > 0) {
-        this.selectedClipIds.set([]);
+      if (
+        this.selectedSfxId() || this.selectedSfxIds().length > 0 ||
+        this.selectedOverlayId() || this.selectedOverlayIds().length > 0 ||
+        this.selectedClipIds().length > 0 ||
+        this.selectedSubtitleId() || this.selectedSubtitleIds().length > 0
+      ) {
+        this.clearAllSelections();
         return;
       }
     }
@@ -8782,7 +9499,11 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     if (event.code === 'KeyB') {
       event.preventDefault();
-      this.addSplitMarker();
+      if (event.shiftKey && this.selectedOverlay()) {
+        this.splitOverlayAtPlayhead(this.selectedOverlay()!);
+      } else {
+        this.addSplitMarker();
+      }
       return;
     }
 
@@ -8790,6 +9511,13 @@ export class EditorComponent implements OnInit, OnDestroy {
     if ((event.code === 'KeyX' || event.key.toLowerCase() === 'x') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       this.rippleDeleteLeft();
+      return;
+    }
+
+    // Sağdakini Kırp & Birleştir: N Tuşu (Ctrl/Meta/Alt basılı değilken)
+    if ((event.code === 'KeyN' || event.key.toLowerCase() === 'n') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      this.rippleDeleteRight();
       return;
     }
 
@@ -8859,10 +9587,38 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   }
 
-  private pendingUploadMode: 'default' | 'broll' | 'pip' = 'default';
+  private pendingUploadMode: 'default' | 'broll' | 'pip' | 'v1' = 'default';
   private assetDurationMap = new Map<string, number>();
+  readonly assetDurationTick = signal<number>(0);
 
-  triggerAssetUpload(mode: 'default' | 'broll' | 'pip' = 'default'): void {
+  onMediaAssetMetadataLoaded(asset: ProjectAssetDto, event: Event): void {
+    const el = event.target as HTMLVideoElement | null;
+    if (!el || !asset?.id) return;
+    const dur = el.duration;
+    if (dur && isFinite(dur) && dur > 0.1) {
+      const rounded = parseFloat(dur.toFixed(2));
+      if (this.assetDurationMap.get(asset.id) !== rounded) {
+        this.assetDurationMap.set(asset.id, rounded);
+        this.assetDurationTick.update(n => n + 1);
+      }
+    }
+  }
+
+  getAssetDurationSec(asset: ProjectAssetDto): number | null {
+    this.assetDurationTick();
+    if (!asset?.id) return null;
+    const dur = this.assetDurationMap.get(asset.id);
+    return dur && dur > 0 ? dur : null;
+  }
+
+  formatAssetDuration(sec: number): string {
+    const s = Math.max(0, Math.round(sec));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${mins}:${rem.toString().padStart(2, '0')}`;
+  }
+
+  triggerAssetUpload(mode: 'default' | 'broll' | 'pip' | 'v1' = 'default'): void {
     this.pendingUploadMode = mode;
     const input = this.assetFileInput?.nativeElement;
     if (input) {
@@ -8969,10 +9725,12 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.activeTab.set('media');
 
       if (this.isVideoAsset(newAsset)) {
-        // CapCut & Premiere Pro Mimarisi: Eklenen videolar projenin sonuna değil,
-        // doğrudan aktif imleç (Playhead) konumuna serbest taşınabilir B-Roll veya PiP katmanı (T1..Tn) olarak eklenir!
-        const videoMode: 'broll' | 'pip' = mode === 'pip' ? 'pip' : 'broll';
-        this.addAssetOverlay(newAsset, probedDuration, videoMode);
+        if (mode === 'v1') {
+          this.appendAssetVideoToMainTrack(newAsset, 'end', probedDuration);
+        } else {
+          const videoMode: 'broll' | 'pip' = mode === 'pip' ? 'pip' : 'broll';
+          this.addAssetOverlay(newAsset, probedDuration, videoMode);
+        }
       } else if (this.isImageAsset(newAsset)) {
         this.addAssetOverlay(newAsset, 5.0);
       } else if (this.isAudioAsset(newAsset)) {
@@ -9023,13 +9781,24 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   }
 
-  addAssetOverlay(asset: ProjectAssetDto, customDuration?: number, videoMode: 'broll' | 'pip' | boolean = 'broll'): void {
+  addAssetOverlay(asset: ProjectAssetDto, customDuration?: number, videoMode: 'broll' | 'pip' | boolean = 'broll', targetRawTime?: number): void {
     const isImage = this.isImageAsset(asset);
     const isVideo = this.isVideoAsset(asset);
-    const t = Math.max(0, this.currentTime());
-    const dur = Math.min(60, Math.max(1.0, customDuration || this.assetDurationMap.get(asset.id) || 5.0));
+    const seqClockActive = this.hasExternalV1Clips() || this.hasReorderedClips();
+    const rippleActive = this.isAnyRippleActive() || seqClockActive;
+    const realDur = Math.max(0.5, customDuration || this.assetDurationMap.get(asset.id) || 5.0);
+    const seqStartInput = typeof targetRawTime === 'number' && !isNaN(targetRawTime)
+      ? (rippleActive ? this.getVisTimeFromRawTime(targetRawTime) : targetRawTime)
+      : this.getPlayheadSeqTime();
+    const desiredRawStart = typeof targetRawTime === 'number' && !isNaN(targetRawTime)
+      ? Math.max(0, targetRawTime)
+      : Math.max(0, this.currentTime());
     const newOvId = `asset_${Date.now()}`;
-    const resolved = this.resolveOverlayPlacement(newOvId, t, dur, 1);
+    const resolved = this.resolveOverlayPlacement(newOvId, desiredRawStart, realDur, 1, seqStartInput);
+    const projected = this.projectSeqRangeToRaw(resolved.seqStart, realDur);
+    const onExternalClip = this.clips().some(
+      c => (c.isExternal || c.sourceUrl) && resolved.seqStart >= c.visStart - 0.05 && resolved.seqStart <= c.visEnd + 0.05
+    );
     const isFullBroll = isVideo && (videoMode === 'broll' || videoMode === true);
 
     const newOverlay: any = {
@@ -9037,15 +9806,19 @@ export class EditorComponent implements OnInit, OnDestroy {
       type: isImage ? 'image' : (isVideo ? 'video' : 'text'),
       content: asset.dosyaAdi,
       source: asset.url,
-      timestamp: parseFloat(resolved.start.toFixed(2)),
+      timestamp: projected.rawStart,
       seqTimestamp: parseFloat(resolved.seqStart.toFixed(2)),
-      duration: parseFloat(dur.toFixed(2)),
+      seqDuration: parseFloat(realDur.toFixed(2)),
+      duration: projected.rawDuration,
       positionX: 50,
       positionY: 50,
       scale: isVideo ? (isFullBroll ? 1.0 : 0.65) : 1.0,
       fullScreen: isFullBroll,
       volume: isVideo ? 100 : undefined,
       trimStart: isVideo ? 0 : undefined,
+      trimEnd: isVideo ? parseFloat(realDur.toFixed(2)) : undefined,
+      sourceDuration: isVideo ? parseFloat(realDur.toFixed(2)) : undefined,
+      anchorSeq: onExternalClip || undefined,
       trackId: resolved.trackId,
       animation: 'fade',
       exitAnimation: 'fade',
@@ -9428,37 +10201,101 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.lastContinuousCheckTime = t;
 
     // 3. Klip Hızı * Editör Önizleme Hızı (playbackSpeed YALNIZCA önizlemeyi hızlandırır, EDL/Render'a dokunmaz!)
-    const sortedClips = this.clips().slice().sort((a, b) => a.start - b.start);
-    const currIdx = sortedClips.findIndex(c => t >= c.start && t < c.end);
-    const currentClip = currIdx >= 0 ? sortedClips[currIdx] : undefined;
-    const clipBaseSpeed = currentClip ? (this.clipSpeedMap()[currentClip.id] || 1.0) : 1.0;
-    const targetSpeed = Math.max(0.25, Math.min(8.0, clipBaseSpeed * this.playbackSpeed()));
-    if (Math.abs(video.playbackRate - targetSpeed) > 0.03) {
-      video.playbackRate = targetSpeed;
-      (video as any).preservesPitch = true;
-      (video as any).mozPreservesPitch = true;
-      (video as any).webkitPreservesPitch = true;
-    }
-
-    // 3A. Görünür klipteyken yaklaşan kesim varsa yedek <video> yuvasını önceden hazırla ve sınırda 0ms takas yap
-    if (currentClip && this.isVisible(currentClip) && !video.paused) {
-      this.prepareStandbyVideoForUpcomingCut(sortedClips, currIdx, t, targetSpeed);
-      const swapLeadSec = Math.min(0.055, 0.018 * targetSpeed);
-      const hasImmediateCut = currIdx + 1 < sortedClips.length && !this.isVisible(sortedClips[currIdx + 1]);
-      if (hasImmediateCut && (currentClip.end - t) <= swapLeadSec) {
-        const upcoming = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
-        if (upcoming) {
-          this.executeInstantCutJump(video, upcoming.cutEntryStart, upcoming.targetJumpTime, upcoming.nextVisibleClip);
-          return;
+    const orderedVis = (this.hasReorderedClips() || this.hasExternalV1Clips()) ? this.clips().filter(c => c.isVisibleClip) : null;
+    if (orderedVis && orderedVis.length > 0) {
+      let currIdx = this.activeOrderedClipIdx;
+      const cand = currIdx >= 0 && currIdx < orderedVis.length ? orderedVis[currIdx] : null;
+      if (cand && (cand.isExternal || cand.sourceUrl)) {
+        // Harici V1 klip oynatılırken ana videoyu durdurup kontrolü onExternalV1TimeUpdate'e bırak
+        if (!video.paused) video.pause();
+        return;
+      }
+      if (!cand || t < cand.start - 0.12 || t > cand.end + 0.12) {
+        currIdx = orderedVis.findIndex(c => !c.isExternal && !c.sourceUrl && t >= c.start - 0.05 && t < c.end + 0.05);
+        if (currIdx === -1) {
+          currIdx = orderedVis.findIndex(c => !c.isExternal && !c.sourceUrl && t < c.start);
+          if (currIdx === -1) currIdx = Math.max(0, orderedVis.findIndex(c => !c.isExternal && !c.sourceUrl));
+        }
+        this.activeOrderedClipIdx = currIdx;
+      }
+      const currentClip = currIdx >= 0 ? orderedVis[currIdx] : null;
+      if (currentClip && !currentClip.isExternal && !currentClip.sourceUrl) {
+        this.activeSeqTime.set(currentClip.visStart + Math.max(0, Math.min(currentClip.duration, t - currentClip.start)));
+        const clipBaseSpeed = this.clipSpeedMap()[currentClip.id] || 1.0;
+        const targetSpeed = Math.max(0.25, Math.min(8.0, clipBaseSpeed * this.playbackSpeed()));
+        if (Math.abs(video.playbackRate - targetSpeed) > 0.03) {
+          video.playbackRate = targetSpeed;
+          (video as any).preservesPitch = true;
+          (video as any).mozPreservesPitch = true;
+          (video as any).webkitPreservesPitch = true;
+        }
+        if (!video.paused) {
+          const swapLeadSec = Math.min(0.06, 0.02 * targetSpeed);
+          if (t < currentClip.start - 0.12) {
+            this.executeInstantCutJump(video, t, currentClip.start, currentClip);
+            return;
+          }
+          if (t >= currentClip.end - swapLeadSec) {
+            const nextClip = currIdx + 1 < orderedVis.length ? orderedVis[currIdx + 1] : null;
+            if (nextClip) {
+              this.activeOrderedClipIdx = currIdx + 1;
+              if (nextClip.isExternal || nextClip.sourceUrl) {
+                video.pause();
+                this.activeSeqTime.set(nextClip.visStart);
+                setTimeout(() => {
+                  const extEl = this.extV1PlayerRef?.nativeElement;
+                  if (extEl) {
+                    extEl.currentTime = Number(nextClip.sourceStart ?? 0);
+                    extEl.play().then(() => this.isPlaying.set(true)).catch(() => {});
+                  }
+                }, 16);
+                return;
+              }
+              if (Math.abs(nextClip.start - currentClip.end) > 0.05) {
+                this.executeInstantCutJump(video, currentClip.end, nextClip.start, nextClip);
+                return;
+              }
+            } else {
+              video.pause();
+              this.isPlaying.set(false);
+              return;
+            }
+          }
         }
       }
-    }
+    } else {
+      const sortedClips = this.clips().slice().sort((a, b) => a.start - b.start);
+      const currIdx = sortedClips.findIndex(c => t >= c.start && t < c.end);
+      const currentClip = currIdx >= 0 ? sortedClips[currIdx] : undefined;
+      const clipBaseSpeed = currentClip ? (this.clipSpeedMap()[currentClip.id] || 1.0) : 1.0;
+      const targetSpeed = Math.max(0.25, Math.min(8.0, clipBaseSpeed * this.playbackSpeed()));
+      if (Math.abs(video.playbackRate - targetSpeed) > 0.03) {
+        video.playbackRate = targetSpeed;
+        (video as any).preservesPitch = true;
+        (video as any).mozPreservesPitch = true;
+        (video as any).webkitPreservesPitch = true;
+      }
 
-    if (currentClip && !this.isVisible(currentClip)) {
-      const jumpInfo = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
-      if (jumpInfo) {
-        this.executeInstantCutJump(video, jumpInfo.cutEntryStart, jumpInfo.targetJumpTime, jumpInfo.nextVisibleClip);
-        return;
+      // 3A. Görünür klipteyken yaklaşan kesim varsa yedek <video> yuvasını önceden hazırla ve sınırda 0ms takas yap
+      if (currentClip && this.isVisible(currentClip) && !video.paused) {
+        this.prepareStandbyVideoForUpcomingCut(sortedClips, currIdx, t, targetSpeed);
+        const swapLeadSec = Math.min(0.055, 0.018 * targetSpeed);
+        const hasImmediateCut = currIdx + 1 < sortedClips.length && !this.isVisible(sortedClips[currIdx + 1]);
+        if (hasImmediateCut && (currentClip.end - t) <= swapLeadSec) {
+          const upcoming = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
+          if (upcoming) {
+            this.executeInstantCutJump(video, upcoming.cutEntryStart, upcoming.targetJumpTime, upcoming.nextVisibleClip);
+            return;
+          }
+        }
+      }
+
+      if (currentClip && !this.isVisible(currentClip)) {
+        const jumpInfo = this.resolveNextVisibleJumpTarget(sortedClips, currIdx);
+        if (jumpInfo) {
+          this.executeInstantCutJump(video, jumpInfo.cutEntryStart, jumpInfo.targetJumpTime, jumpInfo.nextVisibleClip);
+          return;
+        }
       }
     }
 
@@ -9525,6 +10362,22 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   getRawTimeFromVisTime(visTime: number, preferNextClip = true): number {
+    if (this.hasReorderedClips()) {
+      const ordered = this.clips().filter(c => c.isVisibleClip);
+      if (ordered.length === 0) return 0;
+      if (visTime <= ordered[0].visStart) return ordered[0].start;
+      const last = ordered[ordered.length - 1];
+      if (visTime >= last.visEnd) return last.end;
+      for (let i = 0; i < ordered.length; i++) {
+        const c = ordered[i];
+        if (visTime >= c.visStart && visTime <= c.visEnd) {
+          if (preferNextClip && Math.abs(visTime - c.visEnd) < 0.005 && i + 1 < ordered.length) {
+            return ordered[i + 1].start;
+          }
+          return c.start + (visTime - c.visStart);
+        }
+      }
+    }
     if (!this.isAnyRippleActive()) {
       return Math.max(0, Math.min(this.totalDuration(), visTime));
     }
@@ -9556,6 +10409,21 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   getVisTimeFromRawTime(rawTime: number): number {
+    if (this.hasReorderedClips()) {
+      const ordered = this.clips().filter(c => c.isVisibleClip);
+      if (ordered.length === 0) return 0;
+      const activeIdx = this.activeOrderedClipIdx;
+      if (activeIdx >= 0 && activeIdx < ordered.length) {
+        const cur = ordered[activeIdx];
+        if (rawTime >= cur.start - 0.05 && rawTime <= cur.end + 0.05) {
+          return cur.visStart + Math.max(0, Math.min(cur.duration, rawTime - cur.start));
+        }
+      }
+      const match = ordered.find(c => rawTime >= c.start - 0.02 && rawTime <= c.end + 0.02);
+      if (match) {
+        return match.visStart + Math.max(0, Math.min(match.duration, rawTime - match.start));
+      }
+    }
     if (!this.isAnyRippleActive()) {
       return Math.max(0, Math.min(this.totalDuration(), rawTime));
     }
@@ -9586,6 +10454,9 @@ export class EditorComponent implements OnInit, OnDestroy {
    * Cetvel, Playhead, Katman kutuları ve Canlı Önizleme Monitörü %100 bu saati paylaşır.
    */
   getPlayheadSeqTime(): number {
+    if (this.hasExternalV1Clips()) {
+      return this.activeSeqTime();
+    }
     const rawT = this.currentTime();
     return this.isAnyRippleActive() ? this.getVisTimeFromRawTime(rawT) : rawT;
   }
@@ -9705,7 +10576,15 @@ export class EditorComponent implements OnInit, OnDestroy {
     const percentage = Math.max(0, Math.min(1, clickX / Math.max(1, rect.width)));
     
     let resultTime: number;
-    if (!this.isAnyRippleActive()) {
+    if (this.hasReorderedClips()) {
+       const targetVisDuration = percentage * this.visibleDuration();
+       const ordered = this.clips().filter(c => c.isVisibleClip);
+       const matchedIdx = ordered.findIndex(c => targetVisDuration >= c.visStart && targetVisDuration <= c.visEnd);
+       if (matchedIdx !== -1) {
+         this.activeOrderedClipIdx = matchedIdx;
+       }
+       resultTime = this.getRawTimeFromVisTime(targetVisDuration);
+    } else if (!this.isAnyRippleActive()) {
        resultTime = percentage * this.totalDuration();
     } else {
        const targetVisDuration = percentage * this.visibleDuration();
@@ -9720,7 +10599,8 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   getPlayheadPosition(): number {
-    const activeDur = this.isAnyRippleActive() ? this.visibleDuration() : this.totalDuration();
+    const useSeq = this.isAnyRippleActive() || this.hasExternalV1Clips();
+    const activeDur = useSeq ? this.visibleDuration() : this.totalDuration();
     if (activeDur <= 0) return 0;
     const pos = (this.getPlayheadSeqTime() / Math.max(0.001, activeDur)) * 100;
     if (isNaN(pos)) {
@@ -9752,25 +10632,66 @@ export class EditorComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Boş timeline alanına tıklandığında seçili klip, katman ve SFX'leri temizle
-    this.selectedClipIds.set([]);
-    this.selectedOverlayId.set(null);
-    this.selectedSfxId.set(null);
+    // Boş timeline alanına tıklandığında seçili klip, katman, altyazı ve SFX'leri temizle
+    this.clearAllSelections();
 
     const targetTime = this.getTimeAtClientX(event.clientX);
     console.log(`%c[SEEK:CLICK] clientX=${event.clientX} -> targetTime=${targetTime.toFixed(2)}s`, 'color: #ec4899; font-weight: bold;');
+    if (this.hasExternalV1Clips() || this.hasReorderedClips()) {
+      const track = this.timelineTrackRef?.nativeElement;
+      if (track) {
+        const rect = track.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+        const targetSeq = pct * this.activeTimelineDuration();
+        this.seekToSequenceTime(targetSeq);
+        return;
+      }
+    }
     const v = this.videoRef?.nativeElement;
     if (v && !v.seeking) {
       v.currentTime = targetTime;
     }
     this.currentTime.set(targetTime);
+    this.activeSeqTime.set(this.isAnyRippleActive() ? this.getVisTimeFromRawTime(targetTime) : targetTime);
+  }
+
+  private seekToSequenceTime(targetSeq: number): void {
+    const ordered = this.clips().filter(c => c.isVisibleClip);
+    if (ordered.length === 0) return;
+    const clampedSeq = Math.max(0, Math.min(this.visibleDuration(), targetSeq));
+    let idx = ordered.findIndex(c => clampedSeq >= c.visStart - 0.01 && clampedSeq <= c.visEnd + 0.01);
+    if (idx === -1) idx = clampedSeq <= ordered[0].visStart ? 0 : ordered.length - 1;
+    const clip = ordered[idx];
+    this.activeOrderedClipIdx = idx;
+    this.activeSeqTime.set(clampedSeq);
+    const localOffset = Math.max(0, Math.min(clip.duration, clampedSeq - clip.visStart));
+    const v = this.videoRef?.nativeElement;
+    const extEl = this.extV1PlayerRef?.nativeElement;
+
+    if (clip.isExternal || clip.sourceUrl) {
+      if (v && !v.paused) v.pause();
+      const targetExtT = Number(clip.sourceStart ?? 0) + localOffset;
+      if (extEl) {
+        try { extEl.currentTime = targetExtT; } catch {}
+      }
+    } else {
+      if (extEl && !extEl.paused) extEl.pause();
+      const targetRaw = clip.start + localOffset;
+      if (v && !v.seeking) {
+        try { v.currentTime = targetRaw; } catch {}
+      }
+      this.currentTime.set(targetRaw);
+    }
+    this.syncOverlayVideos(true);
   }
 
   selectClip(clipId: string, event: MouseEvent): void {
     event.stopPropagation();
     this.clearSubtitleSelection();
     this.selectedOverlayId.set(null);
+    this.selectedOverlayIds.set([]);
     this.selectedSfxId.set(null);
+    this.selectedSfxIds.set([]);
     const current = this.selectedClipIds();
     
     if (event.ctrlKey || event.metaKey) {
@@ -9842,6 +10763,11 @@ export class EditorComponent implements OnInit, OnDestroy {
     const patch: EdlPatchDto = { cuts: newCuts as any };
     this.selectedClipIds.set([]);
     this.applyOptimisticPatch(patch);
+    const cur = this.currentTime();
+    const hitCut = newCuts.find(nc => cur >= nc.start && cur < nc.end);
+    if (hitCut) {
+      this.advancePlayheadPastCut(hitCut.start, hitCut.end);
+    }
     this.edlService.patchEdl(this.projectId, patch).subscribe();
   }
 
@@ -9868,33 +10794,50 @@ export class EditorComponent implements OnInit, OnDestroy {
   mergeSelectedClips(): void {
     const selIds = this.selectedClipIds();
     if (selIds.length < 2) return;
-    
+
     const allClips = this.clips();
-    const selectedClips = allClips.filter(c => selIds.includes(c.id)).sort((a,b) => a.start - b.start);
-    
+    const selectedClips = allClips.filter(c => selIds.includes(c.id)).sort((a, b) => a.start - b.start);
+    if (selectedClips.length < 2) return;
+
     const startRange = selectedClips[0].start;
     const endRange = selectedClips[selectedClips.length - 1].end;
-    
+
     const edl = this.activeEdl();
-    if (!edl || !edl.cuts) return;
-    
-    const cutsToRemove = edl.cuts.filter(c => c.start >= (startRange - 0.05) && c.end <= (endRange + 0.05));
-    if (cutsToRemove.length === 0) {
-       alert('Seçilen klipler arasında birleştirilecek bir kesim bulunamadı.');
-       return;
+    if (!edl) return;
+
+    const cutsToRemove = (edl.cuts || []).filter(c => c.start >= (startRange - 0.05) && c.end <= (endRange + 0.05));
+    const currentSplits = ((edl.settings as any)?.splitPoints || []) as number[];
+    const remainingSplits = currentSplits.filter(sp => !(sp > startRange + 0.04 && sp < endRange - 0.04));
+    const removedSplitCount = currentSplits.length - remainingSplits.length;
+    const removedMarkerCount = this.splitMarkers().filter(sp => sp > startRange + 0.04 && sp < endRange - 0.04).length;
+
+    if (cutsToRemove.length === 0 && removedSplitCount === 0 && removedMarkerCount === 0) {
+      this.showEditorToast('Seçilen klipler arasında birleştirilecek bir kesim veya bölme noktası yok.', '⚠️');
+      return;
     }
-    
-    if (confirm(`Seçili aralıktaki ${cutsToRemove.length} kesim iptal edilerek klipler birleştirilecek. Onaylıyor musunuz?`)) {
-       const patchCuts = cutsToRemove.map(c => ({ id: c.id, start: 0, end: 0, action: 'remove' }));
-       const patch: EdlPatchDto = { cuts: patchCuts as any };
-       this.selectedClipIds.set([]);
-       this.applyOptimisticPatch(patch);
-       this.edlService.patchEdl(this.projectId, patch).subscribe();
+
+    const patch: EdlPatchDto = {};
+    if (cutsToRemove.length > 0) {
+      patch.cuts = cutsToRemove.map(c => ({ id: c.id, start: 0, end: 0, action: 'remove' })) as any;
     }
+    if (removedSplitCount > 0) {
+      patch.settings = { ...(patch.settings || {}), splitPoints: remainingSplits } as any;
+    }
+    if (removedMarkerCount > 0) {
+      this.splitMarkers.update(m => m.filter(sp => !(sp > startRange + 0.04 && sp < endRange - 0.04)));
+    }
+
+    this.selectedClipIds.set([]);
+    if (patch.cuts || patch.settings) {
+      this.applyOptimisticPatch(patch);
+      this.edlService.patchEdl(this.projectId, patch).subscribe();
+    }
+    this.showEditorToast('Seçili klipler birleştirildi', '🔗');
   }
 
-  setTimelineZoomAnchored(rawNextZoom: number): void {
-    const nextZoom = Math.max(1, Math.min(50, parseFloat((Number(rawNextZoom) || 1).toFixed(2))));
+  setTimelineZoomAnchored(rawNextZoom: number, anchorClientX?: number): void {
+    const maxZ = this.maxTimelineZoom();
+    const nextZoom = Math.max(1, Math.min(maxZ, parseFloat((Number(rawNextZoom) || 1).toFixed(2))));
     const prevZoom = this.timelineZoom();
     if (Math.abs(nextZoom - prevZoom) < 0.001) return;
 
@@ -9904,60 +10847,64 @@ export class EditorComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const vpRect = container.getBoundingClientRect();
     const clientW = Math.max(1, container.clientWidth);
+    if (Math.abs(this.timelineViewportWidth() - clientW) > 2) {
+      this.timelineViewportWidth.set(clientW);
+    }
     const oldScrollLeft = container.scrollLeft;
     const oldContentW = Math.max(clientW, clientW * prevZoom);
 
-    // Odak noktası: Bulunulan saniyenin (Playhead) timeline üzerindeki [0..1] normalize konumu
-    const playheadRatio = Math.max(0, Math.min(1, this.getPlayheadPosition() / 100));
-    const playheadOldPx = playheadRatio * oldContentW;
-    const isPlayheadInView =
-      playheadOldPx >= oldScrollLeft - 12 && playheadOldPx <= oldScrollLeft + clientW + 12;
-    const anchorViewportOffsetPx = isPlayheadInView
-      ? playheadOldPx - oldScrollLeft
-      : clientW * 0.5;
+    let anchorRatio = 0;
+    let anchorViewportOffsetPx = clientW * 0.5;
+    if (typeof anchorClientX === 'number') {
+      const offsetInVp = Math.max(0, Math.min(clientW, anchorClientX - vpRect.left));
+      anchorRatio = Math.max(0, Math.min(1, (oldScrollLeft + offsetInVp) / oldContentW));
+      anchorViewportOffsetPx = offsetInVp;
+    } else {
+      const playheadRatio = Math.max(0, Math.min(1, this.getPlayheadPosition() / 100));
+      const playheadOldPx = playheadRatio * oldContentW;
+      const isPlayheadInView =
+        playheadOldPx >= oldScrollLeft - 12 && playheadOldPx <= oldScrollLeft + clientW + 12;
+      anchorRatio = playheadRatio;
+      anchorViewportOffsetPx = isPlayheadInView ? playheadOldPx - oldScrollLeft : clientW * 0.5;
+    }
 
     this.timelineZoom.set(nextZoom);
 
-    const applyScrollAnchor = () => {
+    requestAnimationFrame(() => {
       const newContentW = clientW * nextZoom;
       const maxScroll = Math.max(0, newContentW - clientW);
       const targetScrollLeft = Math.max(
         0,
-        Math.min(maxScroll, playheadRatio * newContentW - anchorViewportOffsetPx)
+        Math.min(maxScroll, anchorRatio * newContentW - anchorViewportOffsetPx)
       );
       container.scrollLeft = targetScrollLeft;
-    };
-
-    applyScrollAnchor();
-    requestAnimationFrame(() => applyScrollAnchor());
+      this.timelineScrollLeft.set(container.scrollLeft);
+    });
   }
 
   zoomIn(): void {
-    const cur = this.timelineZoom();
-    const step = cur < 4 ? 0.5 : 1.0;
-    this.setTimelineZoomAnchored(cur + step);
+    this.setTimelineZoomAnchored(this.timelineZoom() * 1.35);
   }
 
   zoomOut(): void {
-    const cur = this.timelineZoom();
-    const step = cur <= 4 ? 0.5 : 1.0;
-    this.setTimelineZoomAnchored(cur - step);
+    this.setTimelineZoomAnchored(this.timelineZoom() / 1.35);
   }
 
   addSplitMarker(): void {
     this.performPersistentClipSplit(this.currentTime());
   }
 
-  rippleDeleteLeft(): void {
-    const t = this.currentTime();
+  rippleDeleteLeft(targetRawTime?: number, targetClipArg?: any): void {
+    const t = typeof targetRawTime === 'number' && !isNaN(targetRawTime) ? targetRawTime : this.currentTime();
     const allClips = this.clips();
     
-    // İmlecin (Playhead) bulunduğu o anki "sağlam" klibi bul
-    const targetClip = allClips.find(c => t >= c.start && t < c.end);
+    const targetClip = targetClipArg && !targetClipArg.isCut && t > targetClipArg.start + 0.05 && t < targetClipArg.end
+      ? targetClipArg
+      : allClips.find(c => !c.isCut && t >= c.start && t < c.end);
     if (!targetClip || targetClip.isCut) return; 
 
-    // O klibin başlangıcından (bir önceki kesiğin bittiği yer) imlece kadar olan kısmı kes
     const cutStart = targetClip.start;
     const cutEnd = t;
 
@@ -9978,6 +10925,39 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     const patch: EdlPatchDto = { cuts: [newCut as any] };
     this.applyOptimisticPatch(patch);
+    this.edlService.patchEdl(this.projectId, patch).subscribe();
+  }
+
+  rippleDeleteRight(targetRawTime?: number, targetClipArg?: any): void {
+    const t = typeof targetRawTime === 'number' && !isNaN(targetRawTime) ? targetRawTime : this.currentTime();
+    const allClips = this.clips();
+
+    const targetClip = targetClipArg && !targetClipArg.isCut && t >= targetClipArg.start && t < targetClipArg.end - 0.05
+      ? targetClipArg
+      : allClips.find(c => !c.isCut && t >= c.start && t < c.end);
+    if (!targetClip || targetClip.isCut) return;
+
+    const cutStart = t;
+    const cutEnd = targetClip.end;
+
+    if (cutEnd - cutStart < 0.05) return;
+
+    const edl = this.activeEdl();
+    if (!edl) return;
+
+    const newCut = {
+      id: `manual_cut_${Date.now()}`,
+      start: cutStart,
+      end: cutEnd,
+      reason: 'manual',
+      source: 'user',
+      command: 'Ripple Delete Right',
+      action: 'add' as const
+    };
+
+    const patch: EdlPatchDto = { cuts: [newCut as any] };
+    this.applyOptimisticPatch(patch);
+    this.advancePlayheadPastCut(cutStart, cutEnd);
     this.edlService.patchEdl(this.projectId, patch).subscribe();
   }
 
@@ -10258,6 +11238,19 @@ export class EditorComponent implements OnInit, OnDestroy {
      if (this.selectedOverlayId() !== overlayId) {
         this.selectOverlay(overlayId);
      }
+     if (ov && ov.fullScreen) {
+        ov.fullScreen = false;
+        ov.positionX = ov.positionX ?? 50;
+        ov.positionY = ov.positionY ?? 50;
+        ov.scale = (!ov.scale || ov.scale === 1) ? 3.5 : ov.scale;
+        if (this.inspectorData && this.inspectorData.id === ov.id) {
+          this.inspectorData.fullScreen = false;
+          this.inspectorData.scale = ov.scale;
+          this.inspectorData.positionX = ov.positionX;
+          this.inspectorData.positionY = ov.positionY;
+        }
+        this.edl.update(e => e ? { ...e, overlays: [...(e.overlays || [])] } : null);
+     }
      this.isCanvasDragging = true;
      this.canvasDragOverlayId = overlayId;
      this.canvasDragStartX = event.clientX;
@@ -10280,18 +11273,18 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   getOverlayStyle(ov: any): any {
      const totalDur = Math.max(0.5, this.totalDuration());
-     if (!this.isAnyRippleActive()) {
+     if (!this.isAnyRippleActive() && !this.hasExternalV1Clips()) {
         return {
            left: `${(ov.timestamp / totalDur) * 100}%`,
-           width: `${Math.max(0.02, (ov.duration / totalDur) * 100)}%`
+           width: `${Math.max(0.001, (ov.duration / totalDur) * 100)}%`
         };
      }
 
      const startVis = this.getOverlaySeqStart(ov);
      const durVis = this.getOverlaySeqDuration(ov);
      const visDur = Math.max(0.1, this.visibleDuration());
-     const leftPct = Math.max(0, Math.min(99.8, (startVis / visDur) * 100));
-     const widthPct = Math.max(0.02, Math.min(100 - leftPct, (durVis / visDur) * 100));
+     const leftPct = Math.max(0, Math.min(99.95, (startVis / visDur) * 100));
+     const widthPct = Math.max(0.001, Math.min(100 - leftPct, (durVis / visDur) * 100));
      
      return {
         left: `${leftPct}%`,
@@ -10299,17 +11292,20 @@ export class EditorComponent implements OnInit, OnDestroy {
      };
   }
 
-  addTextOverlay(): void {
-    let start = this.currentTime();
+  addTextOverlay(targetRawTime?: number): void {
+    const hasExplicitTime = typeof targetRawTime === 'number' && !isNaN(targetRawTime);
+    let start = hasExplicitTime ? Math.max(0, targetRawTime!) : this.currentTime();
     let duration = 3.0;
     
-    const selIds = this.selectedClipIds();
-    if (selIds.length > 0) {
-      const selectedClips = this.clips().filter(c => selIds.includes(c.id)).sort((a,b) => a.start - b.start);
-      if (selectedClips.length > 0) {
-        start = selectedClips[0].start;
-        const end = selectedClips[selectedClips.length - 1].end;
-        duration = Math.max(1.0, end - start);
+    if (!hasExplicitTime) {
+      const selIds = this.selectedClipIds();
+      if (selIds.length > 0) {
+        const selectedClips = this.clips().filter(c => selIds.includes(c.id)).sort((a,b) => a.start - b.start);
+        if (selectedClips.length > 0) {
+          start = selectedClips[0].start;
+          const end = selectedClips[selectedClips.length - 1].end;
+          duration = Math.max(1.0, end - start);
+        }
       }
     }
     
@@ -10366,14 +11362,15 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   }
 
-  addImageOverlay(): void {
+  addImageOverlay(targetRawTime?: number): void {
     const imgAssets = this.assets().filter(a => a.mimeTuru?.startsWith('image/'));
     if (imgAssets.length > 0) {
-      const latestAsset = imgAssets[imgAssets.length - 1];
-      this.addAssetOverlay(latestAsset);
+      const latestAsset = imgAssets[0];
+      this.addAssetOverlay(latestAsset, undefined, 'broll', targetRawTime);
       return;
     }
     this.activeTab.set('media');
+    this.showEditorToast('Lütfen önce Medya sekmesinden bir görsel yükleyin', '🖼️');
   }
 
   addImageOverlayFromUrl(url: string, contentName = 'Stok Görsel'): void {
@@ -10444,12 +11441,29 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.addImageOverlay();
   }
 
-  selectOverlay(id: string): void {
-     this.clearSubtitleSelection();
-     this.selectedSfxId.set(null);
-     this.selectedOverlayId.set(id);
+  selectOverlay(id: string, event?: MouseEvent): void {
+     const isMultiToggle = !!(event && (event.ctrlKey || event.metaKey || event.shiftKey));
+     if (isMultiToggle) {
+       const cur = this.selectedOverlayIds();
+       const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+       this.selectedOverlayIds.set(next);
+       const primaryId = next.length > 0 ? next[next.length - 1] : null;
+       this.selectedOverlayId.set(primaryId);
+       if (!primaryId) return;
+       id = primaryId;
+     } else {
+       this.clearSubtitleSelection();
+       this.selectedClipIds.set([]);
+       this.selectedSfxId.set(null);
+       this.selectedSfxIds.set([]);
+       this.selectedOverlayId.set(id);
+       this.selectedOverlayIds.set([id]);
+     }
      const ov = this.activeEdl()?.overlays?.find(o => o.id === id);
      if (ov) {
+        if (ov.type === 'video') {
+          this.imageInspectorTab.set('transform');
+        }
         const seqStart = this.getOverlaySeqStart(ov);
         this.inspectorData = {
           id: ov.id,
@@ -10464,6 +11478,8 @@ export class EditorComponent implements OnInit, OnDestroy {
           fullScreen: Boolean(ov.fullScreen),
           volume: ov.volume ?? 100,
           trimStart: ov.trimStart ?? 0,
+          trimEnd: ov.trimEnd,
+          sourceDuration: ov.sourceDuration,
           fontSize: ov.fontSize ?? 48,
           font: ov.font || 'Inter',
           fontWeight: ov.fontWeight || '900',
@@ -10559,6 +11575,18 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.inspectorData.timestamp = projected.rawStart;
     this.inspectorData.duration = projected.rawDuration;
     this.onInspectorChange();
+  }
+
+  exitFullscreenForTransform(): void {
+    if (!this.inspectorData) return;
+    if (this.inspectorData.fullScreen) {
+      this.inspectorData.fullScreen = false;
+      if (!this.inspectorData.scale || this.inspectorData.scale === 1.0) {
+        this.inspectorData.scale = 3.5;
+      }
+      this.inspectorData.positionX = this.inspectorData.positionX ?? 50;
+      this.inspectorData.positionY = this.inspectorData.positionY ?? 50;
+    }
   }
 
   onInspectorChange(): void {
@@ -11313,11 +12341,25 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.studioEngine.playSynthesizedSfx(sfx.id, 0.85, sfx.sourceUrl, duration);
   }
 
-  selectSfx(sfx: EdlSfxClip, playPreview = true): void {
-    this.clearSubtitleSelection();
-    this.selectedOverlayId.set(null);
-    this.selectedClipIds.set([]);
-    this.selectedSfxId.set(sfx.id);
+  selectSfx(sfx: EdlSfxClip, playPreview = true, event?: MouseEvent): void {
+    const isMultiToggle = !!(event && (event.ctrlKey || event.metaKey || event.shiftKey));
+    if (isMultiToggle) {
+      const cur = this.selectedSfxIds();
+      const next = cur.includes(sfx.id) ? cur.filter(id => id !== sfx.id) : [...cur, sfx.id];
+      this.selectedSfxIds.set(next);
+      const primaryId = next.length > 0 ? next[next.length - 1] : null;
+      this.selectedSfxId.set(primaryId);
+      if (!primaryId) return;
+      const found = this.sfxClips().find(s => s.id === primaryId);
+      if (found) sfx = found;
+    } else {
+      this.clearSubtitleSelection();
+      this.selectedOverlayId.set(null);
+      this.selectedOverlayIds.set([]);
+      this.selectedClipIds.set([]);
+      this.selectedSfxId.set(sfx.id);
+      this.selectedSfxIds.set([sfx.id]);
+    }
     const rawStart = Number(sfx.start) || 0;
     const dur = Math.max(0.15, Number(sfx.duration) || 0.5);
     let seqStart = rawStart;
@@ -11403,16 +12445,21 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   duplicateSfxClip(sfx: EdlSfxClip): void {
+    const dur = Math.max(0.15, Number(sfx.duration) || 1.0);
+    const activeDur = Math.max(dur, this.isAnyRippleActive() ? this.visibleDuration() : this.totalDuration());
     const origSeq = typeof sfx.seqStart === 'number'
       ? sfx.seqStart
       : (this.isAnyRippleActive() ? this.getVisTimeFromRawTime(sfx.start) : (sfx.start || 0));
-    const newSeq = origSeq + Math.max(0.5, sfx.duration || 1.0) + 0.2;
+    const maxSeqStart = Math.max(0, activeDur - dur);
+    const newSeq = Math.max(0, Math.min(maxSeqStart, origSeq + Math.max(0.5, dur) + 0.2));
     let newRaw = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(newSeq, true) : newSeq;
     if (this.isAnyRippleActive()) {
       const cuts = this.activeCuts();
       const activeCut = cuts.find(c => newRaw >= c.start - 0.05 && newRaw < c.end);
       if (activeCut) newRaw = activeCut.end;
     }
+    const maxRawStart = Math.max(0, this.totalDuration() - dur);
+    newRaw = Math.max(0, Math.min(maxRawStart, newRaw));
     const newClip: EdlSfxClip = {
       ...sfx,
       id: `sfx_${Date.now()}`,
@@ -11429,13 +12476,15 @@ export class EditorComponent implements OnInit, OnDestroy {
   openSfxContextMenu(event: MouseEvent, sfx: EdlSfxClip): void {
     event.preventDefault();
     event.stopPropagation();
+    const seekTime = this.getTimeAtClientX(event.clientX);
     this.selectSfx(sfx, false);
-    this.contextMenu.set({
+    this.setContextMenuClamped({
       visible: true,
-      x: Math.min(window.innerWidth - 220, event.clientX),
-      y: Math.min(window.innerHeight - 220, event.clientY),
+      x: event.clientX,
+      y: event.clientY,
       type: 'sfx',
-      targetSfx: sfx
+      targetSfx: sfx,
+      seekTime
     });
   }
 
@@ -11444,6 +12493,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (this.selectedSfxId() === sfxId) {
       this.selectedSfxId.set(null);
     }
+    this.selectedSfxIds.update(ids => ids.filter(id => id !== sfxId));
     const patch: EdlPatchDto = {
       sfxClips: [{ id: sfxId, name: '', start: 0, duration: 0, action: 'remove' }]
     };
@@ -11458,17 +12508,17 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (!this.isAnyRippleActive()) {
       return {
         left: `${(start / totalDur) * 100}%`,
-        width: `${Math.max(0.02, (dur / totalDur) * 100)}%`
+        width: `${Math.max(0.001, (dur / totalDur) * 100)}%`
       };
     }
     const range = this.getVisibleRangeFromRawRange(start, dur);
     const visDur = Math.max(0.1, this.visibleDuration());
     const seqStart = range.visible ? range.seqStart : (typeof sfx.seqStart === 'number' ? sfx.seqStart : this.getVisTimeFromRawTime(start));
     const seqDur = range.visible ? range.seqDuration : dur;
-    const leftPct = Math.max(0, Math.min(99.8, (seqStart / visDur) * 100));
+    const leftPct = Math.max(0, Math.min(99.95, (seqStart / visDur) * 100));
     return {
       left: `${leftPct}%`,
-      width: `${Math.max(0.02, Math.min(100 - leftPct, (seqDur / visDur) * 100))}%`
+      width: `${Math.max(0.001, Math.min(100 - leftPct, (seqDur / visDur) * 100))}%`
     };
   }
 
@@ -11896,6 +12946,16 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   removeOverlay(overlayId: string): void {
+    const ov = this.activeEdl()?.overlays?.find(o => o.id === overlayId);
+    if (ov && this.isTrackLocked(Number(ov.trackId) || 1)) {
+      this.showEditorToast(`T${ov.trackId || 1} katmanı kilitli`, '🔒');
+      return;
+    }
+    const remainingIds = this.selectedOverlayIds().filter(id => id !== overlayId);
+    this.selectedOverlayIds.set(remainingIds);
+    if (this.selectedOverlayId() === overlayId) {
+      this.selectedOverlayId.set(remainingIds.length > 0 ? remainingIds[remainingIds.length - 1] : null);
+    }
     const patch: EdlPatchDto = {
       overlays: [{ id: overlayId, timestamp: 0, duration: 0, type: 'text', action: 'remove' }]
     };
@@ -12458,13 +13518,13 @@ export class EditorComponent implements OnInit, OnDestroy {
       const total = Math.max(0.1, this.totalDuration());
       return {
         leftPercent: Math.max(0, (startRaw / total) * 100),
-        widthPercent: Math.max(0.02, (durationRaw / total) * 100)
+        widthPercent: Math.max(0.001, (durationRaw / total) * 100)
       };
     }
     const sVis = this.getVisTimeFromRawTime(startRaw);
     const visTotal = Math.max(0.1, this.visibleDuration());
-    const leftPercent = Math.max(0, Math.min(99.8, (sVis / visTotal) * 100));
-    const widthPercent = Math.max(0.02, Math.min(100 - leftPercent, (durationRaw / visTotal) * 100));
+    const leftPercent = Math.max(0, Math.min(99.95, (sVis / visTotal) * 100));
+    const widthPercent = Math.max(0.001, Math.min(100 - leftPercent, (durationRaw / visTotal) * 100));
     return {
       leftPercent,
       widthPercent
@@ -12473,22 +13533,40 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   private getTimelineSpanStyleForSeqRange(startSeq: number, durationSeq: number): { leftPercent: number; widthPercent: number } {
     const activeDur = Math.max(0.1, this.isAnyRippleActive() ? this.visibleDuration() : this.totalDuration());
-    const leftPercent = Math.max(0, Math.min(99.8, (startSeq / activeDur) * 100));
-    const widthPercent = Math.max(0.02, Math.min(100 - leftPercent, (durationSeq / activeDur) * 100));
+    const leftPercent = Math.max(0, Math.min(99.95, (startSeq / activeDur) * 100));
+    const widthPercent = Math.max(0.001, Math.min(100 - leftPercent, (durationSeq / activeDur) * 100));
     return { leftPercent, widthPercent };
   }
 
   // --- TIMELINE & CANVAS DRAG & RESIZE ---
   onOverlayDragStart(event: MouseEvent, overlayId: string): void {
+     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
      event.stopPropagation();
-     const ov = this.activeEdl()?.overlays?.find(o => o.id === overlayId);
+     const overlays = this.activeEdl()?.overlays || [];
+     const ov = overlays.find(o => o.id === overlayId);
      if (ov && this.isTrackLocked(Number(ov.trackId) || 1)) {
         return;
      }
-     this.selectOverlay(overlayId);
+     if (!this.selectedOverlayIds().includes(overlayId)) {
+       this.selectOverlay(overlayId);
+     } else {
+       this.selectedOverlayId.set(overlayId);
+     }
      this.isDraggingOverlay = true;
      this.dragStartX = event.clientX;
      this.dragStartY = event.clientY;
+     this.groupOverlayDragBaselines = {};
+     if (this.selectedOverlayIds().length > 1) {
+       for (const id of this.selectedOverlayIds()) {
+         const item = overlays.find(o => o.id === id);
+         if (item && !this.isTrackLocked(Number(item.trackId) || 1)) {
+           this.groupOverlayDragBaselines[id] = {
+             seqStart: this.getOverlaySeqStart(item),
+             seqDur: Math.max(0.2, this.getOverlaySeqDuration(item))
+           };
+         }
+       }
+     }
      
      if (ov) {
         this.dragOverlayOriginalStart = ov.timestamp;
@@ -12523,13 +13601,19 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.dragOverlayOriginalDuration = ov.duration;
         this.dragOverlayOriginalSeqDuration = Math.max(0.2, this.getOverlaySeqDuration(ov));
         this.dragOverlayOriginalTrack = Number(ov.trackId) || 1;
+        this.dragOverlayOriginalTrimStart = Number(ov.trimStart) || 0;
+        this.dragOverlayOriginalTrimEnd = Number(ov.trimEnd) || (this.dragOverlayOriginalTrimStart + Math.max(0.25, ov.duration || 5));
      }
   }
 
   onSfxDragStart(event: MouseEvent, sfx: EdlSfxClip): void {
-     if (event.button !== 0) return;
+     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
      event.stopPropagation();
-     this.selectSfx(sfx, false);
+     if (!this.selectedSfxIds().includes(sfx.id)) {
+       this.selectSfx(sfx, false);
+     } else {
+       this.selectedSfxId.set(sfx.id);
+     }
      this.isDraggingSfx = true;
      this.isResizingSfx = false;
      this.dragSfxClipId = sfx.id;
@@ -12543,6 +13627,24 @@ export class EditorComponent implements OnInit, OnDestroy {
      } else {
         this.dragSfxOriginalSeqStart = this.dragSfxOriginalStart;
         this.dragSfxOriginalSeqDuration = this.dragSfxOriginalDuration;
+     }
+     this.groupSfxDragBaselines = {};
+     if (this.selectedSfxIds().length > 1) {
+       for (const item of (this.activeEdl()?.sfxClips || [])) {
+         if (this.selectedSfxIds().includes(item.id)) {
+           const rawS = Number(item.start) || 0;
+           const rawD = Math.max(0.15, Number(item.duration) || 1.0);
+           if (this.isAnyRippleActive() && this.activeCuts().length > 0) {
+             const rr = this.getVisibleRangeFromRawRange(rawS, rawD);
+             this.groupSfxDragBaselines[item.id] = {
+               seqStart: rr.visible ? rr.seqStart : this.getVisTimeFromRawTime(rawS),
+               seqDur: rr.visible ? Math.max(0.15, rr.seqDuration) : rawD
+             };
+           } else {
+             this.groupSfxDragBaselines[item.id] = { seqStart: rawS, seqDur: rawD };
+           }
+         }
+       }
      }
   }
 
@@ -12567,18 +13669,34 @@ export class EditorComponent implements OnInit, OnDestroy {
      }
   }
 
-  onCanvasResizeStart(event: MouseEvent, overlayId: string): void {
+  private dragOverlayOriginalTrimStart = 0;
+  private dragOverlayOriginalTrimEnd = 0;
+  private canvasResizeCorner: 'nw' | 'ne' | 'sw' | 'se' = 'se';
+
+  onCanvasResizeStart(event: MouseEvent, overlayId: string, corner: 'nw' | 'ne' | 'sw' | 'se' = 'se'): void {
      event.preventDefault();
      event.stopPropagation();
      const ov = this.activeEdl()?.overlays?.find(o => o.id === overlayId);
      if (ov && this.isTrackLocked(Number(ov.trackId) || 1)) {
         return;
      }
+     this.canvasResizeCorner = corner;
      this.isCanvasResizing = true;
      this.canvasResizeOverlayId = overlayId;
      this.canvasResizeStartX = event.clientX;
      this.canvasResizeStartY = event.clientY;
      if (ov) {
+        if (ov.fullScreen) {
+           ov.fullScreen = false;
+           ov.positionX = ov.positionX ?? 50;
+           ov.positionY = ov.positionY ?? 50;
+           ov.scale = 3.5;
+           if (this.inspectorData && this.inspectorData.id === ov.id) {
+             this.inspectorData.fullScreen = false;
+             this.inspectorData.scale = ov.scale;
+           }
+           this.edl.update(e => e ? { ...e, overlays: [...(e.overlays || [])] } : null);
+        }
         this.canvasResizeOriginalScale = ov.scale || 1.0;
         this.canvasResizeOriginalFontSize = ov.fontSize || 48;
      }
@@ -12588,42 +13706,63 @@ export class EditorComponent implements OnInit, OnDestroy {
     const overlays = this.activeEdl()?.overlays || [];
     const ov = overlays.find(o => o.id === overlayId);
     if (!ov) return;
-    
-    const desiredTrack = (Number(ov.trackId) || 1) + 1;
-    const resolved = this.resolveOverlayPlacement(ov.id, ov.timestamp, ov.duration, desiredTrack, this.getOverlaySeqStart(ov));
-    ov.trackId = resolved.trackId;
-    ov.timestamp = resolved.start;
-    ov.seqTimestamp = resolved.seqStart;
+    const currentTrack = Number(ov.trackId) || 1;
+    if (this.isTrackLocked(currentTrack)) {
+      this.showEditorToast(`T${currentTrack} katmanı kilitli`, '🔒');
+      return;
+    }
+
+    const seqStart = this.getOverlaySeqStart(ov);
+    const seqDur = Math.max(0.2, this.getOverlaySeqDuration(ov));
+    const safeTrack = this.findFirstAvailableTrackAtSeqRange(ov.id, seqStart, seqDur, currentTrack + 1);
+    if (safeTrack === currentTrack) return;
+
+    ov.trackId = safeTrack;
     if (this.inspectorData && this.inspectorData.id === overlayId) {
-       this.inspectorData.trackId = resolved.trackId;
-       this.inspectorData.timestamp = resolved.start;
-       this.inspectorData.seqTimestamp = resolved.seqStart;
+      this.inspectorData.trackId = safeTrack;
     }
     this.edl.update(e => e ? { ...e, overlays: [...(e.overlays || [])] } : null);
     this.edlService.patchEdl(this.projectId, {
-       overlays: [{ id: ov.id, trackId: resolved.trackId, timestamp: resolved.start, seqTimestamp: resolved.seqStart, action: 'update' } as any]
+      overlays: [{ id: ov.id, trackId: safeTrack, timestamp: ov.timestamp, seqTimestamp: seqStart, action: 'update' } as any]
     }).subscribe();
+    this.showEditorToast(`Katman T${safeTrack} kanalına taşındı`, '🔼');
   }
 
   sendOverlayBackward(overlayId: string): void {
     const overlays = this.activeEdl()?.overlays || [];
     const ov = overlays.find(o => o.id === overlayId);
     if (!ov) return;
-    
-    const desiredTrack = Math.max(1, (Number(ov.trackId) || 1) - 1);
-    const resolved = this.resolveOverlayPlacement(ov.id, ov.timestamp, ov.duration, desiredTrack, this.getOverlaySeqStart(ov));
-    ov.trackId = resolved.trackId;
-    ov.timestamp = resolved.start;
-    ov.seqTimestamp = resolved.seqStart;
+    const currentTrack = Number(ov.trackId) || 1;
+    if (currentTrack <= 1) return;
+    if (this.isTrackLocked(currentTrack)) {
+      this.showEditorToast(`T${currentTrack} katmanı kilitli`, '🔒');
+      return;
+    }
+
+    const seqStart = this.getOverlaySeqStart(ov);
+    const seqDur = Math.max(0.2, this.getOverlaySeqDuration(ov));
+    let targetTrack = currentTrack - 1;
+    while (targetTrack >= 1) {
+      const candidate = this.findFirstAvailableTrackAtSeqRange(ov.id, seqStart, seqDur, targetTrack);
+      if (candidate === targetTrack && !this.isTrackLocked(targetTrack)) {
+        break;
+      }
+      targetTrack--;
+    }
+    if (targetTrack < 1 || targetTrack === currentTrack) {
+      this.showEditorToast('Alt katmanlarda boş alan bulunamadı', '⚠️');
+      return;
+    }
+
+    ov.trackId = targetTrack;
     if (this.inspectorData && this.inspectorData.id === overlayId) {
-       this.inspectorData.trackId = resolved.trackId;
-       this.inspectorData.timestamp = resolved.start;
-       this.inspectorData.seqTimestamp = resolved.seqStart;
+      this.inspectorData.trackId = targetTrack;
     }
     this.edl.update(e => e ? { ...e, overlays: [...(e.overlays || [])] } : null);
     this.edlService.patchEdl(this.projectId, {
-       overlays: [{ id: ov.id, trackId: resolved.trackId, timestamp: resolved.start, seqTimestamp: resolved.seqStart, action: 'update' } as any]
+      overlays: [{ id: ov.id, trackId: targetTrack, timestamp: ov.timestamp, seqTimestamp: seqStart, action: 'update' } as any]
     }).subscribe();
+    this.showEditorToast(`Katman T${targetTrack} kanalına indirildi`, '🔽');
   }
 
   setOverlayTrack(overlayId: string, trackId: number): void {
@@ -12661,11 +13800,97 @@ export class EditorComponent implements OnInit, OnDestroy {
         return;
      }
 
+     if (this.isPendingMarquee) {
+        const dist = Math.hypot(event.clientX - this.marqueeStartClientX, event.clientY - this.marqueeStartClientY);
+        if (!this.isMarqueeDragging && dist < 4) {
+           return;
+        }
+        const track = this.timelineTrackRef?.nativeElement;
+        if (!track) return;
+        this.isMarqueeDragging = true;
+        this.wasDragging = true;
+        const rect = track.getBoundingClientRect();
+        const curX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+        const curY = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+        const box = {
+          left: Math.min(this.marqueeStartX, curX),
+          top: Math.min(this.marqueeStartY, curY),
+          width: Math.abs(curX - this.marqueeStartX),
+          height: Math.abs(curY - this.marqueeStartY)
+        };
+        this.marqueeRect.set(box);
+
+        const boxClientLeft = rect.left + box.left;
+        const boxClientRight = boxClientLeft + box.width;
+        const boxClientTop = rect.top + box.top;
+        const boxClientBottom = boxClientTop + box.height;
+
+        const hitClips = new Set<string>(this.marqueeBaseClips);
+        const hitOverlays = new Set<string>(this.marqueeBaseOverlays);
+        const hitSfx = new Set<string>(this.marqueeBaseSfx);
+        const hitSubtitles = new Set<string>(this.marqueeBaseSubtitles);
+
+        const items = track.querySelectorAll<HTMLElement>('[data-marquee-kind][data-marquee-id]');
+        items.forEach(el => {
+          const trackRow = el.closest('[data-track-kind]') as HTMLElement | null;
+          if (trackRow) {
+            if (trackRow.getAttribute('data-track-locked') === 'true' || trackRow.getAttribute('data-track-hidden') === 'true') {
+              return;
+            }
+          }
+          const ir = el.getBoundingClientRect();
+          if (ir.width <= 0 || ir.height <= 0) return;
+          const overlaps = !(ir.right < boxClientLeft || ir.left > boxClientRight || ir.bottom < boxClientTop || ir.top > boxClientBottom);
+          if (!overlaps) return;
+          const kind = el.getAttribute('data-marquee-kind');
+          const id = el.getAttribute('data-marquee-id');
+          if (!kind || !id) return;
+          if (kind === 'clip') hitClips.add(id);
+          else if (kind === 'overlay') hitOverlays.add(id);
+          else if (kind === 'sfx') hitSfx.add(id);
+          else if (kind === 'subtitle') hitSubtitles.add(id);
+        });
+
+        const nextClips = Array.from(hitClips);
+        const nextOverlays = Array.from(hitOverlays);
+        const nextSfx = Array.from(hitSfx);
+        const nextSubs = Array.from(hitSubtitles);
+
+        this.selectedClipIds.set(nextClips);
+        this.selectedOverlayIds.set(nextOverlays);
+        this.selectedSfxIds.set(nextSfx);
+        this.selectedSubtitleIds.set(nextSubs);
+
+        this.selectedOverlayId.set(nextOverlays.length > 0 ? nextOverlays[nextOverlays.length - 1] : null);
+        this.selectedSfxId.set(nextSfx.length > 0 ? nextSfx[nextSfx.length - 1] : null);
+        const lastSubId = nextSubs.length > 0 ? nextSubs[nextSubs.length - 1] : null;
+        this.selectedSubtitleId.set(lastSubId);
+        if (lastSubId) {
+          const segs = this.activeEdl()?.transcript?.segments || [];
+          const foundIdx = segs.findIndex((s: any) => this.getSubtitleId(s) === lastSubId);
+          this.selectedSubtitleIndex.set(foundIdx >= 0 ? foundIdx : null);
+        } else {
+          this.selectedSubtitleIndex.set(null);
+        }
+        return;
+     }
+
      if (this.isResizingTrack) {
         event.preventDefault();
         const delta = event.clientY - this.resizeStartY;
-        const newHeight = Math.max(40, Math.min(400, this.resizeStartHeight + delta));
-        this.audioTrackHeight.set(newHeight);
+        const kind = this.resizingTrackKind;
+        const maxH = kind === 'v1' ? 360 : 200;
+        const minH = kind === 'v1' ? 40 : 28;
+        const newHeight = Math.round(Math.max(minH, Math.min(maxH, this.resizeStartHeight + delta)));
+        this.trackHeights.update(cur => {
+          if (kind === 'overlay' && this.resizingOverlayTrackNum !== null) {
+            return { ...cur, overlays: { ...cur.overlays, [this.resizingOverlayTrackNum]: newHeight } };
+          }
+          if (kind === 'subtitle') return { ...cur, subtitle: newHeight };
+          if (kind === 'bgm') return { ...cur, bgm: newHeight };
+          if (kind === 'sfx') return { ...cur, sfx: newHeight };
+          return { ...cur, v1: newHeight };
+        });
         return;
      }
 
@@ -12701,18 +13926,22 @@ export class EditorComponent implements OnInit, OnDestroy {
      }
 
      if (this.isCanvasResizing) {
-         const deltaX = event.clientX - this.canvasResizeStartX;
-         const deltaY = event.clientY - this.canvasResizeStartY;
-         const delta = (deltaX + deltaY) / 2;
+         const rawDx = event.clientX - this.canvasResizeStartX;
+         const rawDy = event.clientY - this.canvasResizeStartY;
+         const signX = (this.canvasResizeCorner === 'nw' || this.canvasResizeCorner === 'sw') ? -1 : 1;
+         const signY = (this.canvasResizeCorner === 'nw' || this.canvasResizeCorner === 'ne') ? -1 : 1;
+         const delta = (rawDx * signX + rawDy * signY) / 2;
 
          const ov = this.activeEdl()?.overlays?.find(o => o.id === this.canvasResizeOverlayId);
          if (ov) {
+             ov.fullScreen = false;
              if (ov.type !== 'text') {
                  let newScale = this.canvasResizeOriginalScale + (delta / 120);
                  if (newScale < 0.2) newScale = 0.2;
                  if (newScale > 5.0) newScale = 5.0;
                  ov.scale = parseFloat(newScale.toFixed(2));
                  if (this.inspectorData && this.inspectorData.id === ov.id) {
+                     this.inspectorData.fullScreen = false;
                      this.inspectorData.scale = ov.scale;
                  }
              } else if (ov.type === 'text') {
@@ -12835,6 +14064,23 @@ export class EditorComponent implements OnInit, OnDestroy {
            sfx.duration = projected.rawDuration;
            sfx.seqStart = parseFloat(dispStart.toFixed(2));
            sfx.seqDuration = parseFloat(dispDur.toFixed(2));
+
+           const groupKeys = Object.keys(this.groupSfxDragBaselines);
+           if (groupKeys.length > 1) {
+             const seqDelta = dispStart - origSeqStart;
+             for (const gid of groupKeys) {
+               if (gid === sfx.id) continue;
+               const gBase = this.groupSfxDragBaselines[gid];
+               const gSfx = sfxList.find(item => item.id === gid);
+               if (!gBase || !gSfx) continue;
+               const gSeqStart = Math.max(0, Math.min(activeTimelineDur - 0.15, gBase.seqStart + seqDelta));
+               const gProj = this.projectSeqRangeToRaw(gSeqStart, gBase.seqDur);
+               gSfx.start = gProj.rawStart;
+               gSfx.duration = gProj.rawDuration;
+               gSfx.seqStart = parseFloat(gSeqStart.toFixed(2));
+               gSfx.seqDuration = parseFloat(gBase.seqDur.toFixed(2));
+             }
+           }
         }
 
         if (this.sfxInspectorData && this.sfxInspectorData.id === sfx.id) {
@@ -12926,9 +14172,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         const desiredRawStart = this.isAnyRippleActive() ? this.getRawTimeFromVisTime(desiredSeqStart, true) : desiredSeqStart;
         const seqDur = Math.max(0.2, this.dragOverlayOriginalSeqDuration || this.getOverlaySeqDuration(ov));
         
-        const deltaTrack = Math.round((this.dragStartY - event.clientY) / 40);
-        const maxTrack = Math.max(3, ...this.overlayTrackNumbers());
-        const desiredTrack = Math.max(1, Math.min(maxTrack + 1, this.dragOverlayOriginalTrack + deltaTrack));
+        const desiredTrack = this.resolveHoveredOverlayTrack(event.clientY, this.dragOverlayOriginalTrack);
 
         // 1:1 Fare Takipli Yerleşim (Sürükleme esnasında zorla fırlatma KAPALI, yalnızca opsiyonel 7px mıknatıs)
         const resolved = this.resolveOverlayPlacement(
@@ -12945,6 +14189,23 @@ export class EditorComponent implements OnInit, OnDestroy {
         ov.seqTimestamp = resolved.seqStart;
         ov.seqDuration = parseFloat(seqDur.toFixed(2));
         ov.trackId = resolved.trackId;
+
+        const groupKeys = Object.keys(this.groupOverlayDragBaselines);
+        if (groupKeys.length > 1) {
+          const deltaSeq = resolved.seqStart - this.dragOverlayOriginalSeqStart;
+          for (const gid of groupKeys) {
+            if (gid === ov.id) continue;
+            const gBase = this.groupOverlayDragBaselines[gid];
+            const gOv = overlays.find(o => o.id === gid);
+            if (!gBase || !gOv) continue;
+            const gSeqStart = Math.max(0, gBase.seqStart + deltaSeq);
+            const gProj = this.projectSeqRangeToRaw(gSeqStart, gBase.seqDur);
+            gOv.timestamp = gProj.rawStart;
+            gOv.duration = gProj.rawDuration;
+            gOv.seqTimestamp = parseFloat(gSeqStart.toFixed(2));
+            gOv.seqDuration = parseFloat(gBase.seqDur.toFixed(2));
+          }
+        }
 
         const endSeqSec = parseFloat((resolved.seqStart + seqDur).toFixed(2));
         const span = this.getTimelineSpanStyleForSeqRange(resolved.seqStart, seqDur);
@@ -13002,10 +14263,26 @@ export class EditorComponent implements OnInit, OnDestroy {
               }
            }
            newSeqDur = Math.max(0.25, originalSeqEnd - newSeqStart);
+           if (ov.type === 'video') {
+             const maxEndBound = ov.sourceDuration && ov.sourceDuration > 0 ? Math.min(ov.sourceDuration, this.dragOverlayOriginalTrimEnd) : this.dragOverlayOriginalTrimEnd;
+             const deltaTrim = newSeqStart - this.dragOverlayOriginalSeqStart;
+             const newTrimStart = Math.max(0, Math.min(maxEndBound - 0.25, this.dragOverlayOriginalTrimStart + deltaTrim));
+             ov.trimStart = parseFloat(newTrimStart.toFixed(2));
+             const clampedDur = Math.max(0.25, maxEndBound - newTrimStart);
+             if (newSeqDur > clampedDur) {
+               newSeqDur = clampedDur;
+               newSeqStart = parseFloat((originalSeqEnd - newSeqDur).toFixed(2));
+             }
+             ov.trimEnd = parseFloat((newTrimStart + newSeqDur).toFixed(2));
+           }
         } else if (this.resizeEdge === 'right') {
            newSeqStart = this.dragOverlayOriginalSeqStart;
            let newSeqEnd = newSeqStart + Math.max(0.25, this.dragOverlayOriginalSeqDuration + deltaSec);
            newSeqEnd = Math.min(activeTimelineDur, newSeqEnd);
+           if (ov.type === 'video' && ov.sourceDuration && ov.sourceDuration > 0) {
+             const maxDurFromTrim = Math.max(0.25, ov.sourceDuration - (Number(ov.trimStart) || 0));
+             newSeqEnd = Math.min(newSeqEnd, newSeqStart + maxDurFromTrim);
+           }
            if (allowSnap) {
               if (Math.abs(newSeqEnd - playheadSeq) <= snapThresholdSec && playheadSeq > newSeqStart + 0.25) {
                  newSeqEnd = playheadSeq;
@@ -13024,6 +14301,9 @@ export class EditorComponent implements OnInit, OnDestroy {
               }
            }
            newSeqDur = Math.max(0.25, newSeqEnd - newSeqStart);
+           if (ov.type === 'video') {
+             ov.trimEnd = parseFloat(((Number(ov.trimStart) || 0) + newSeqDur).toFixed(2));
+           }
         }
 
         const projected = this.projectSeqRangeToRaw(newSeqStart, newSeqDur);
@@ -13063,12 +14343,25 @@ export class EditorComponent implements OnInit, OnDestroy {
      this.overlayOriginGhost.set(null);
      this.activeSnapLinePercent.set(null);
 
+     if (this.isPendingMarquee) {
+        const didMarqueeDrag = this.isMarqueeDragging;
+        this.isPendingMarquee = false;
+        this.isMarqueeDragging = false;
+        this.marqueeRect.set(null);
+        if (didMarqueeDrag) {
+           this.wasDragging = true;
+           setTimeout(() => { this.wasDragging = false; }, 60);
+           return;
+        }
+     }
+
      if (this.isScrubbing) {
         this.handleScrubMouseUp();
      }
 
      if (this.isResizingTrack) {
         this.isResizingTrack = false;
+        this.saveTrackHeights();
      }
 
      if (this.isDraggingSfx || this.isResizingSfx) {
@@ -13077,8 +14370,18 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.sfxResizeEdge = null;
         const sfxId = this.dragSfxClipId;
         this.dragSfxClipId = null;
-        if (sfxId) {
-           const sfx = this.activeEdl()?.sfxClips?.find(s => s.id === sfxId);
+        const groupIds = Object.keys(this.groupSfxDragBaselines);
+        this.groupSfxDragBaselines = {};
+        const sfxList = this.activeEdl()?.sfxClips || [];
+        if (groupIds.length > 1) {
+           const updates = sfxList
+             .filter(s => groupIds.includes(s.id))
+             .map(s => ({ ...s, action: 'update' as const }));
+           if (updates.length > 0) {
+              this.edlService.patchEdl(this.projectId, { sfxClips: updates }).subscribe();
+           }
+        } else if (sfxId) {
+           const sfx = sfxList.find(s => s.id === sfxId);
            if (sfx) {
               this.edlService.patchEdl(this.projectId, {
                  sfxClips: [{ ...sfx, action: 'update' }]
@@ -13141,7 +14444,21 @@ export class EditorComponent implements OnInit, OnDestroy {
          this.isDraggingOverlay = false;
          this.isResizingOverlay = false;
          this.resizeEdge = null;
+         const groupIds = Object.keys(this.groupOverlayDragBaselines);
+         this.groupOverlayDragBaselines = {};
+         const overlays = this.activeEdl()?.overlays || [];
          
+         if (groupIds.length > 1) {
+            const movedUpdates = overlays
+               .filter(o => groupIds.includes(o.id))
+               .map(o => ({ ...o, action: 'update' } as any));
+            if (movedUpdates.length > 0) {
+               this.edl.update(e => e ? { ...e, overlays: [...(e.overlays || [])] } : null);
+               this.edlService.patchEdl(this.projectId, { overlays: movedUpdates }).subscribe();
+            }
+            return;
+         }
+
          const ovId = this.selectedOverlayId();
          if (ovId) {
             const ov = this.activeEdl()?.overlays?.find(o => o.id === ovId);
@@ -13169,10 +14486,67 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   onTrackResizeStart(event: MouseEvent): void {
+     this.onAnyTrackResizeStart(event, 'v1');
+  }
+
+  onAnyTrackResizeStart(
+    event: MouseEvent,
+    kind: 'subtitle' | 'overlay' | 'v1' | 'bgm' | 'sfx',
+    overlayTrackNum?: number
+  ): void {
+     if (event.button !== 0) return;
      event.preventDefault();
+     event.stopPropagation();
      this.isResizingTrack = true;
+     this.resizingTrackKind = kind;
+     this.resizingOverlayTrackNum = overlayTrackNum ?? null;
      this.resizeStartY = event.clientY;
-     this.resizeStartHeight = this.audioTrackHeight();
+     const cur = this.trackHeights();
+     if (kind === 'overlay' && overlayTrackNum !== undefined) {
+       this.resizeStartHeight = this.getOverlayTrackHeight(overlayTrackNum);
+     } else if (kind === 'subtitle') {
+       this.resizeStartHeight = cur.subtitle;
+     } else if (kind === 'bgm') {
+       this.resizeStartHeight = cur.bgm;
+     } else if (kind === 'sfx') {
+       this.resizeStartHeight = cur.sfx;
+     } else {
+       this.resizeStartHeight = cur.v1;
+     }
+  }
+
+  toggleTrackHeight(kind: 'subtitle' | 'overlay' | 'v1' | 'bgm' | 'sfx', overlayTrackNum?: number): void {
+     this.trackHeights.update(cur => {
+       if (kind === 'overlay' && overlayTrackNum !== undefined) {
+         const h = this.getOverlayTrackHeight(overlayTrackNum);
+         return { ...cur, overlays: { ...cur.overlays, [overlayTrackNum]: h > 52 ? 32 : 84 } };
+       }
+       if (kind === 'subtitle') return { ...cur, subtitle: cur.subtitle > 52 ? 32 : 84 };
+       if (kind === 'bgm') return { ...cur, bgm: cur.bgm > 56 ? 34 : 84 };
+       if (kind === 'sfx') return { ...cur, sfx: cur.sfx > 52 ? 32 : 84 };
+       return { ...cur, v1: cur.v1 > 90 ? 48 : 120 };
+     });
+     this.saveTrackHeights();
+  }
+
+  private resolveHoveredOverlayTrack(clientY: number, originalTrack: number): number {
+     const trackEl = this.timelineTrackRef?.nativeElement;
+     const maxTrack = Math.max(3, ...this.overlayTrackNumbers());
+     if (trackEl) {
+       const rows = Array.from(trackEl.querySelectorAll('[data-overlay-track]')) as HTMLElement[];
+       for (const row of rows) {
+         const r = row.getBoundingClientRect();
+         if (clientY >= r.top && clientY <= r.bottom) {
+           const tNum = Number(row.getAttribute('data-overlay-track'));
+           if (!Number.isNaN(tNum) && tNum >= 1) return tNum;
+         }
+       }
+       if (rows.length > 0 && clientY < rows[0].getBoundingClientRect().top) {
+         return Math.min(maxTrack + 1, Number(rows[0].getAttribute('data-overlay-track')) + 1);
+       }
+     }
+     const deltaTrack = Math.round((this.dragStartY - clientY) / 40);
+     return Math.max(1, Math.min(maxTrack + 1, originalTrack + deltaTrack));
   }
 
   isWordActive(word: TranscriptWord): boolean {
@@ -13552,7 +14926,13 @@ export class EditorComponent implements OnInit, OnDestroy {
       id: c.id,
       title: c.title || `Sahne ${idx + 1}`,
       label: c.label || c.title || `Sahne ${idx + 1}`,
+      isExternal: Boolean(c.isExternal || c.sourceUrl),
       sourceUrl: c.sourceUrl,
+      sourceAssetId: c.sourceAssetId,
+      mediaDuration: c.mediaDuration,
+      sourceStart: c.sourceStart,
+      sourceEnd: c.sourceEnd,
+      volume: c.volume,
       start: c.start,
       end: c.end,
       duration: c.duration,
@@ -13697,10 +15077,56 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.edlService.patchEdl(this.projectId, patch).subscribe();
   }
 
-  appendAssetVideoToMainTrack(asset: ProjectAssetDto, customDuration?: number): void {
-    // CapCut / Premiere Pro Mimarisi: Ek videolar projenin en sonuna eklenmek yerine
-    // aktif imleç (Playhead) konumuna Tam Ekran B-Roll (serbest taşınabilir / boyutlandırılabilir) katmanı olarak eklenir.
-    this.addAssetOverlay(asset, customDuration, 'broll');
+  appendAssetVideoToMainTrack(
+    asset: ProjectAssetDto,
+    position: 'start' | 'playhead' | 'end' = 'end',
+    customDuration?: number
+  ): void {
+    const dur = Math.max(0.5, customDuration || this.assetDurationMap.get(asset.id) || 5.0);
+    const list = this.buildCurrentVideoClipsSnapshot();
+    const extClip: VideoClipItem = {
+      id: `vext_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      title: asset.dosyaAdi || 'Harici Video',
+      label: asset.dosyaAdi || 'Harici Video',
+      isExternal: true,
+      sourceAssetId: asset.id,
+      sourceUrl: asset.url,
+      mediaDuration: dur,
+      sourceStart: 0,
+      sourceEnd: dur,
+      start: 0,
+      end: dur,
+      duration: dur,
+      order: list.length,
+      isCut: false,
+      volume: 100,
+      speed: 1.0
+    };
+
+    if (position === 'start') {
+      list.unshift(extClip);
+    } else if (position === 'playhead') {
+      const seqT = this.getPlayheadSeqTime();
+      const visClips = this.clips();
+      const hitClip = visClips.find(c => c.isVisibleClip && seqT >= c.visStart && seqT <= c.visEnd);
+      const hitIdx = hitClip ? list.findIndex(c => c.id === hitClip.id) : -1;
+      if (hitIdx >= 0) {
+        list.splice(hitIdx + 1, 0, extClip);
+      } else {
+        list.push(extClip);
+      }
+    } else {
+      list.push(extClip);
+    }
+
+    list.forEach((item, i) => (item.order = i));
+    const patch: EdlPatchDto = {
+      videoClips: list,
+      settings: { videoClips: list }
+    };
+    this.applyOptimisticPatch(patch);
+    this.edlService.patchEdl(this.projectId, patch).subscribe();
+    this.showEditorToast(`"${asset.dosyaAdi}" ana kanala (V1) eklendi (${dur.toFixed(1)}s)`, '➕');
   }
 
   private formatVttTimestamp(seconds: number): string {

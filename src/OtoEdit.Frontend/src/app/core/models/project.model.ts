@@ -6,6 +6,7 @@ export enum ProjectDurumu {
   RenderEdiliyor = 'RenderEdiliyor',
   Tamamlandi = 'Tamamlandi',
   SenaryoOnayiBekliyor = 'SenaryoOnayiBekliyor',
+  VideolarBirlestiriliyor = 'VideolarBirlestiriliyor',
   Hata = 'Hata'
 }
 

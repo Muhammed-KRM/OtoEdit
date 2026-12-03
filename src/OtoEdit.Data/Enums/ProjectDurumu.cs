@@ -41,6 +41,11 @@ public enum ProjectDurumu
     SenaryoOnayiBekliyor = 6,
 
     /// <summary>
+    /// Proje başlangıcında yüklenen çoklu video parçaları FFmpeg ile birleştiriliyor.
+    /// </summary>
+    VideolarBirlestiriliyor = 7,
+
+    /// <summary>
     /// Herhangi bir aşamada kritik hata oluştu.
     /// </summary>
     Hata = 99

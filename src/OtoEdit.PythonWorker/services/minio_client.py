@@ -121,12 +121,12 @@ class MinioClient:
             try:
                 objs = [
                     o for o in self.client.list_objects(self.bucket_name, prefix=prefix)
-                    if not str(o.object_name).endswith("_proxy.mp4")
+                    if not str(o.object_name).endswith("_proxy.mp4") and "/parts/" not in str(o.object_name)
                 ]
                 if not objs and video_id:
                     objs = [
                         o for o in self.client.list_objects(self.bucket_name, prefix=f"videos/{project_id}/")
-                        if not str(o.object_name).endswith("_proxy.mp4")
+                        if not str(o.object_name).endswith("_proxy.mp4") and "/parts/" not in str(o.object_name)
                     ]
                 if objs:
                     object_key = objs[0].object_name
@@ -172,3 +172,10 @@ class MinioClient:
         """Editör anlık sarma (fast-seek GOP=12) önizleme vekil videosunu yükler."""
         object_key = f"videos/{project_id}/{video_id}_proxy.mp4"
         return self.upload_file(local_proxy_path, object_key, content_type="video/mp4")
+
+    def delete_object(self, object_key: str) -> None:
+        """MinIO nesnesini güvenli şekilde siler (geçici parça temizliği vb.)."""
+        try:
+            self.client.remove_object(self.bucket_name, object_key)
+        except Exception as e:
+            logger.warning(f"MinIO nesne silme uyarısı ({object_key}): {e}")

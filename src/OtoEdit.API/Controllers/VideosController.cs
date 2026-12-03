@@ -44,6 +44,40 @@ public class VideosController : ControllerBase
     }
 
     /// <summary>
+    /// Çoklu video birleştirme akışında tek bir ham video parçasını MinIO'ya yükler.
+    /// </summary>
+    [HttpPost("api/projects/{projectId:guid}/videos/parts")]
+    [RequestSizeLimit(53687091200L)] // 50GB
+    [RequestFormLimits(MultipartBodyLengthLimit = 53687091200L)]
+    [ProducesResponseType(typeof(VideoPartUploadResultDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UploadVideoPart(
+        Guid projectId,
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        var result = await _videoService.UploadVideoPartAsync(projectId, file, cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
+    /// <summary>
+    /// Yüklenen video parçalarını sırasıyla birleştirip Oto-Edit analiz hattını başlatır.
+    /// </summary>
+    [HttpPost("api/projects/{projectId:guid}/videos/merge-and-start")]
+    [ProducesResponseType(typeof(VideoListDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> MergeAndStart(
+        Guid projectId,
+        [FromBody] MergeVideosAndStartDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _videoService.MergeAndStartAsync(projectId, dto, cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
+    /// <summary>
     /// Projeye ait videonun detaylarını getirir.
     /// </summary>
     [HttpGet("api/projects/{projectId:guid}/video")]

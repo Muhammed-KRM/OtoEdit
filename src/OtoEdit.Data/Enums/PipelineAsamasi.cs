@@ -20,5 +20,6 @@ public enum PipelineAsamasi
     Tamamlandi = 9,
     SenaryoBirlestirme = 10,
     SenaryoDenetimi = 11,
-    SenaryoOnayiBekliyor = 12
+    SenaryoOnayiBekliyor = 12,
+    VideoBirlestirme = 13
 }

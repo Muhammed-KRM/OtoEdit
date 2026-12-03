@@ -21,6 +21,7 @@ from pipeline.auto_broll_engine import AutoBrollEngine
 from pipeline.silence_detector import SilenceDetector
 from pipeline.suggestion_engine import SuggestionEngine
 from pipeline.transcriber import Transcriber
+from pipeline.video_merger import VideoMerger
 from services.analysis_cache import AnalysisCacheService
 from services.minio_client import MinioClient
 from services.pipeline_logger import PipelineLogger
@@ -55,6 +56,7 @@ class AnalysisConsumer:
         self.repurposing = RepurposingEngine()
         self.suggestion_engine = SuggestionEngine()
         self.edl_builder = EdlBuilder()
+        self.video_merger = VideoMerger()
 
     def start(self):
         """RabbitMQ bağlantısını açar, exchange ve kuyruğu bağlar ve dinlemeye başlar."""
@@ -128,12 +130,13 @@ class AnalysisConsumer:
         auto_subtitles = bool(msg.get("autoSubtitlesEnabled", True))
         auto_director = bool(msg.get("autoDirectorEnabled", True))
         direct_to_editor = bool(msg.get("directToEditor", False))
+        source_part_keys = msg.get("sourcePartKeys") or msg.get("SourcePartKeys") or []
 
         logger.info(
             f"🎬 VideoUploadedEvent alındı: VideoId={video_id}, ProjectId={project_id}, "
             f"Format={video_format}, JumpCut={auto_jumpcut}, Retake={auto_retake}, "
             f"BRoll={auto_broll}, Subs={auto_subtitles}, AutoDirector={auto_director}, "
-            f"DirectToEditor={direct_to_editor}"
+            f"DirectToEditor={direct_to_editor}, Parts={len(source_part_keys) if isinstance(source_part_keys, list) else 0}"
         )
 
         # 💓 RabbitMQ Arka Plan Nabız Koruyucusu (Uzun analizlerde soket kopmasını önler)
@@ -144,12 +147,67 @@ class AnalysisConsumer:
         GeminiClient._global_project_id = project_id
 
         try:
-            # 1. Ham videoyu MinIO'dan indir
-            self.pipeline_logger.log_progress(
-                project_id, video_id, PipelineStage.SES_IYILESTIRME, 5,
-                message="Video depolamadan indiriliyor..."
-            )
-            local_video_path = self.minio.download_video(project_id, video_id, object_key=dosya_yolu)
+            # 1. Çoklu video parçası varsa önce indir + birleştir + MinIO'ya yükle; yoksa tek ham videoyu indir
+            if isinstance(source_part_keys, list) and len(source_part_keys) >= 2:
+                self.pipeline_logger.log_progress(
+                    project_id, video_id, PipelineStage.VIDEO_BIRLESTIRME, 3,
+                    message=f"{len(source_part_keys)} video parçası indiriliyor ve birleştiriliyor..."
+                )
+                downloaded_parts: List[str] = []
+                merge_temp_dir = str(Config.TEMP_DIR / f"merge_{project_id}_{video_id}")
+                os.makedirs(merge_temp_dir, exist_ok=True)
+                try:
+                    for idx, part_key in enumerate(source_part_keys):
+                        dl_pct = 3 + int((idx / len(source_part_keys)) * 12)
+                        self.pipeline_logger.log_progress(
+                            project_id, video_id, PipelineStage.VIDEO_BIRLESTIRME, dl_pct,
+                            message=f"Parça {idx + 1}/{len(source_part_keys)} indiriliyor..."
+                        )
+                        part_ext = os.path.splitext(str(part_key))[1] or ".mp4"
+                        local_part = os.path.join(merge_temp_dir, f"src_part_{idx:03d}{part_ext}")
+                        downloaded_parts.append(self.minio.download_file(str(part_key), local_path=local_part))
+
+                    merged_local_path = str(Config.TEMP_DIR / f"{video_id}.mp4")
+
+                    def _on_merge_progress(pct: int, merge_msg: str):
+                        scaled = 15 + int((pct / 100.0) * 75)
+                        self.pipeline_logger.log_progress(
+                            project_id, video_id, PipelineStage.VIDEO_BIRLESTIRME, scaled,
+                            message=merge_msg
+                        )
+
+                    self.video_merger.merge(
+                        part_paths=downloaded_parts,
+                        output_path=merged_local_path,
+                        target_format=video_format,
+                        temp_dir=merge_temp_dir,
+                        on_progress=_on_merge_progress,
+                    )
+
+                    self.pipeline_logger.log_progress(
+                        project_id, video_id, PipelineStage.VIDEO_BIRLESTIRME, 92,
+                        message="Birleştirilmiş ana video depolamaya yükleniyor..."
+                    )
+                    target_object_key = dosya_yolu or f"videos/{project_id}/{video_id}.mp4"
+                    self.minio.upload_file(merged_local_path, target_object_key, content_type="video/mp4")
+
+                    for part_key in source_part_keys:
+                        self.minio.delete_object(str(part_key))
+
+                    local_video_path = merged_local_path
+                    self.pipeline_logger.log_progress(
+                        project_id, video_id, PipelineStage.VIDEO_BIRLESTIRME, 100,
+                        message="Videolar birleştirildi, Oto-Edit analiz hattına geçiliyor!"
+                    )
+                finally:
+                    import shutil as _shutil
+                    _shutil.rmtree(merge_temp_dir, ignore_errors=True)
+            else:
+                self.pipeline_logger.log_progress(
+                    project_id, video_id, PipelineStage.SES_IYILESTIRME, 5,
+                    message="Video depolamadan indiriliyor..."
+                )
+                local_video_path = self.minio.download_video(project_id, video_id, object_key=dosya_yolu)
             proxy_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             proxy_future = proxy_executor.submit(
                 self._generate_and_upload_preview_proxy, project_id, video_id, local_video_path

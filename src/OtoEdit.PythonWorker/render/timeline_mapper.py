@@ -15,10 +15,18 @@ class TimelineMapper:
     """Orijinal video zaman çizgisini kesilmiş nihai video zaman çizgisine dönüştürür."""
 
     @staticmethod
-    def remap_timestamp(t: float, keep_segments: List[Tuple[float, float]], tolerance: float = 0.02, actual_durations: Optional[List[float]] = None) -> Optional[float]:
+    def remap_timestamp(
+        t: float,
+        keep_segments: List[Tuple[float, float]],
+        tolerance: float = 0.02,
+        actual_durations: Optional[List[float]] = None,
+        external_mask: Optional[List[bool]] = None,
+    ) -> Optional[float]:
         """
         Orijinal videodaki 't' saniyesini kesilmiş videodaki yeni saniyesine dönüştürür.
         Eğer 't' kesilen/silinen bir bölgedeyse None döner.
+        Harici V1 klipler (`external_mask[i] == True`) süreyi kaydırır ancak ana video
+        zaman damgalarıyla çakıştırılmaz.
         """
         if not keep_segments:
             return round(t, 3)
@@ -28,11 +36,10 @@ class TimelineMapper:
         for i, (start, end) in enumerate(keep_segments):
             expected_dur = end - start
             actual_dur = actual_durations[i] if actual_durations and i < len(actual_durations) else expected_dur
-            
-            # Segment sınırlarında küçük kaymalar için toleranslı kontrol
-            if (start - tolerance) <= t <= (end + tolerance):
+            is_ext = bool(external_mask and i < len(external_mask) and external_mask[i])
+
+            if not is_ext and (start - tolerance) <= t <= (end + tolerance):
                 clamped_t = max(start, min(end, t))
-                # Segment içindeki offset, videonun kendisi esnemediği için sabittir
                 offset = clamped_t - start
                 return round(accumulated_duration + offset, 3)
 
@@ -41,12 +48,18 @@ class TimelineMapper:
         return None
 
     @staticmethod
-    def remap_range(start: float, end: float, keep_segments: List[Tuple[float, float]], actual_durations: Optional[List[float]] = None) -> Optional[Tuple[float, float]]:
+    def remap_range(
+        start: float,
+        end: float,
+        keep_segments: List[Tuple[float, float]],
+        actual_durations: Optional[List[float]] = None,
+        external_mask: Optional[List[bool]] = None,
+    ) -> Optional[Tuple[float, float]]:
         """
         Bir zaman aralığını [start, end] kesilmiş videodaki yeni aralığına dönüştürür.
         Eğer aralık tamamen kesilmiş bir bölgedeyse None döner.
-        Eğer aralık korunan segmentlerle kesişiyorsa, ilk görünür başlangıç noktasını ve
-        toplam görünür süreyi (kesimler düşülmüş olarak) yeni zamana haritalar.
+        Harici V1 klipler (`external_mask[i] == True`) yalnızca sekans ofsetini ilerletir,
+        ana videonun alt/overlay zamanlarıyla çarpıştırılmaz.
         """
         if not keep_segments:
             return (round(start, 3), round(end, 3))
@@ -58,15 +71,17 @@ class TimelineMapper:
         for i, (seg_start, seg_end) in enumerate(keep_segments):
             expected_dur = seg_end - seg_start
             actual_dur = actual_durations[i] if actual_durations and i < len(actual_durations) else expected_dur
+            is_ext = bool(external_mask and i < len(external_mask) and external_mask[i])
 
-            inter_start = max(start, seg_start)
-            inter_end = min(end, seg_end)
-            overlap = inter_end - inter_start
+            if not is_ext:
+                inter_start = max(start, seg_start)
+                inter_end = min(end, seg_end)
+                overlap = inter_end - inter_start
 
-            if overlap > 0.01:
-                if first_new_start is None:
-                    first_new_start = accumulated_duration + (inter_start - seg_start)
-                total_visible_dur += overlap
+                if overlap > 0.01:
+                    if first_new_start is None:
+                        first_new_start = accumulated_duration + (inter_start - seg_start)
+                    total_visible_dur += overlap
 
             accumulated_duration += actual_dur
 
@@ -76,7 +91,12 @@ class TimelineMapper:
         return (round(first_new_start, 3), round(first_new_start + total_visible_dur, 3))
 
     @staticmethod
-    def remap_timestamp_nearest(t: float, keep_segments: List[Tuple[float, float]], actual_durations: Optional[List[float]] = None) -> float:
+    def remap_timestamp_nearest(
+        t: float,
+        keep_segments: List[Tuple[float, float]],
+        actual_durations: Optional[List[float]] = None,
+        external_mask: Optional[List[bool]] = None,
+    ) -> float:
         """
         Orijinal videodaki 't' saniyesini kesilmiş videodaki en yakın sekans saniyesine dönüştürür
         (Frontend getVisTimeFromRawTime ile %100 birebir aynı davranış).
@@ -88,16 +108,23 @@ class TimelineMapper:
         for i, (start, end) in enumerate(keep_segments):
             expected_dur = end - start
             actual_dur = actual_durations[i] if actual_durations and i < len(actual_durations) else expected_dur
-            if t < start:
-                return round(accumulated_duration, 3)
-            if start <= t <= end:
-                return round(accumulated_duration + (t - start), 3)
+            is_ext = bool(external_mask and i < len(external_mask) and external_mask[i])
+            if not is_ext:
+                if t < start:
+                    return round(accumulated_duration, 3)
+                if start <= t <= end:
+                    return round(accumulated_duration + (t - start), 3)
             accumulated_duration += actual_dur
 
         return round(accumulated_duration, 3)
 
     @staticmethod
-    def remap_overlays(overlays: List[Dict[str, Any]], keep_segments: List[Tuple[float, float]], actual_durations: Optional[List[float]] = None) -> List[Dict[str, Any]]:
+    def remap_overlays(
+        overlays: List[Dict[str, Any]],
+        keep_segments: List[Tuple[float, float]],
+        actual_durations: Optional[List[float]] = None,
+        external_mask: Optional[List[bool]] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Kullanıcının eklediği metin, logo, video ve görsel kaplamaların zamanlarını kesilmiş videoya göre ayarlar.
         Her zaman ham kaynak zamanını (`timestamp`) esas alarak `keep_segments` üzerinden sekans zamanına kaydırır;
@@ -110,12 +137,23 @@ class TimelineMapper:
 
         remapped_overlays = []
         for ov in overlays:
+            seq_ts_val = ov.get("seqTimestamp") if ov.get("seqTimestamp") is not None else ov.get("seq_timestamp")
+            if bool(ov.get("anchorSeq")) and seq_ts_val is not None:
+                try:
+                    new_ov = dict(ov)
+                    new_ov["timestamp"] = round(max(0.0, float(seq_ts_val)), 3)
+                    if ov.get("seqDuration") is not None:
+                        new_ov["duration"] = round(max(0.1, float(ov.get("seqDuration"))), 3)
+                    remapped_overlays.append(new_ov)
+                except (ValueError, TypeError):
+                    pass
+                continue
+
             raw_ts_val = ov.get("timestamp")
             if raw_ts_val is None:
-                seq_ts = ov.get("seqTimestamp") if ov.get("seqTimestamp") is not None else ov.get("seq_timestamp")
-                if seq_ts is not None:
+                if seq_ts_val is not None:
                     try:
-                        new_t = round(max(0.0, float(seq_ts)), 3)
+                        new_t = round(max(0.0, float(seq_ts_val)), 3)
                         new_ov = dict(ov)
                         new_ov["timestamp"] = new_t
                         remapped_overlays.append(new_ov)
@@ -130,7 +168,7 @@ class TimelineMapper:
                 continue
 
             mapped_range = TimelineMapper.remap_range(
-                orig_t, orig_t + max(0.05, orig_dur), keep_segments, actual_durations=actual_durations
+                orig_t, orig_t + max(0.05, orig_dur), keep_segments, actual_durations=actual_durations, external_mask=external_mask
             )
             if mapped_range is None:
                 # Tamamen kesilen/silinen bölgede kalan katmanı filtrele
@@ -148,7 +186,12 @@ class TimelineMapper:
         return remapped_overlays
 
     @staticmethod
-    def remap_transcript(transcript: Optional[Dict[str, Any]], keep_segments: List[Tuple[float, float]], actual_durations: Optional[List[float]] = None) -> Optional[Dict[str, Any]]:
+    def remap_transcript(
+        transcript: Optional[Dict[str, Any]],
+        keep_segments: List[Tuple[float, float]],
+        actual_durations: Optional[List[float]] = None,
+        external_mask: Optional[List[bool]] = None,
+    ) -> Optional[Dict[str, Any]]:
         """
         Whisper transkriptindeki cümle ve kelime (karaoke) zamanlarını yeni videoya haritalar.
         Kesilen kısımlardaki kelimeleri ve silinen cümleleri temizler.
@@ -178,7 +221,9 @@ class TimelineMapper:
                     except (ValueError, TypeError):
                         continue
 
-                    mapped_w = TimelineMapper.remap_range(w_start, w_end, keep_segments, actual_durations=actual_durations)
+                    mapped_w = TimelineMapper.remap_range(
+                        w_start, w_end, keep_segments, actual_durations=actual_durations, external_mask=external_mask
+                    )
                     if mapped_w is not None:
                         new_w = dict(word)
                         new_w["start"] = mapped_w[0]
@@ -192,7 +237,9 @@ class TimelineMapper:
                     new_seg["words"] = remapped_words
                     remapped_segments.append(new_seg)
             else:
-                mapped_range = TimelineMapper.remap_range(orig_start, orig_end, keep_segments, actual_durations=actual_durations)
+                mapped_range = TimelineMapper.remap_range(
+                    orig_start, orig_end, keep_segments, actual_durations=actual_durations, external_mask=external_mask
+                )
                 if mapped_range is not None:
                     new_seg = dict(segment)
                     new_seg["start"] = mapped_range[0]

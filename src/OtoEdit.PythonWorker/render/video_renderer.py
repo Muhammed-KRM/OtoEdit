@@ -639,6 +639,7 @@ class VideoRenderer:
         smart_punch_in = bool(settings.get("smartPunchIn", False))
         playback_speed = float(settings.get("playbackSpeed") or settings.get("speed") or 1.0)
 
+        external_mask: Optional[List[bool]] = None
         if active_video_clips:
             logger.info(f"🎞️ V1 Klipleri Sıralı Kesim Modu: {len(active_video_clips)} aktif klip")
             segment_files, actual_durations, merge_concat = self._cut_ordered_video_clips(
@@ -654,6 +655,10 @@ class VideoRenderer:
                     float(c.get("sourceStart") if c.get("sourceStart") is not None else c.get("start", 0.0)),
                     float(c.get("sourceEnd") if c.get("sourceEnd") is not None else c.get("end", 0.0)),
                 )
+                for c in active_video_clips
+            ]
+            external_mask = [
+                bool(c.get("isExternal") or c.get("sourceUrl") or c.get("source"))
                 for c in active_video_clips
             ]
             has_cuts = len(segment_files) > 0
@@ -706,9 +711,15 @@ class VideoRenderer:
         # Zaman haritalama (Timeline Remapping) - Kesilmiş videonun zaman çizgisine uyarla
         if keep_segments and len(keep_segments) > 0:
             logger.info(f"⏱️ TimelineMapper uygulanıyor: {len(keep_segments)} segment baz alınarak altyazılar senkronlanıyor.")
-            mapped_transcript = TimelineMapper.remap_transcript(transcript, keep_segments, actual_durations)
-            mapped_text_overlays = TimelineMapper.remap_overlays(text_overlays, keep_segments, actual_durations)
-            mapped_image_overlays = TimelineMapper.remap_overlays(image_overlays, keep_segments, actual_durations)
+            mapped_transcript = TimelineMapper.remap_transcript(
+                transcript, keep_segments, actual_durations, external_mask=external_mask
+            )
+            mapped_text_overlays = TimelineMapper.remap_overlays(
+                text_overlays, keep_segments, actual_durations, external_mask=external_mask
+            )
+            mapped_image_overlays = TimelineMapper.remap_overlays(
+                image_overlays, keep_segments, actual_durations, external_mask=external_mask
+            )
         else:
             mapped_transcript = transcript
             mapped_text_overlays = text_overlays
@@ -1076,8 +1087,57 @@ class VideoRenderer:
             playback_speed=playback_speed,
             segment_speeds=segment_speeds if segment_speeds else None,
             segment_zooms=segment_zooms if segment_zooms else None,
+            main_video_path=main_video_path,
             progress_callback=progress_callback,
         )
+
+    def _probe_video_stream_spec(self, video_path: str) -> Tuple[int, int, float, bool]:
+        """Bir videonun (width, height, fps, has_audio) bilgisini ffprobe ile ölçer."""
+        width, height, fps, has_audio = 1920, 1080, 30.0, False
+        try:
+            res = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-show_streams", "-of", "json", video_path
+                ],
+                capture_output=True, text=True, timeout=20
+            )
+            if res.returncode == 0 and res.stdout:
+                data = json.loads(res.stdout)
+                for st in data.get("streams", []):
+                    ctype = st.get("codec_type")
+                    if ctype == "video" and width == 1920 and height == 1080:
+                        w = int(st.get("width") or 1920)
+                        h = int(st.get("height") or 1080)
+                        # Dikey telefon videolarında rotation side_data varsa en/boyu çevir
+                        rot = 0
+                        tags = st.get("tags") or {}
+                        if "rotate" in tags:
+                            try:
+                                rot = abs(int(float(tags["rotate"])))
+                            except Exception:
+                                rot = 0
+                        for sd in st.get("side_data_list", []):
+                            if "rotation" in sd:
+                                try:
+                                    rot = abs(int(float(sd["rotation"])))
+                                except Exception:
+                                    pass
+                        if rot in (90, 270):
+                            w, h = h, w
+                        width = w if w % 2 == 0 else w + 1
+                        height = h if h % 2 == 0 else h + 1
+                        rate_str = st.get("r_frame_rate") or st.get("avg_frame_rate") or "30/1"
+                        if "/" in str(rate_str):
+                            num, den = str(rate_str).split("/", 1)
+                            if float(den or 1) > 0:
+                                parsed_fps = float(num) / float(den)
+                                if 10.0 <= parsed_fps <= 120.0:
+                                    fps = round(parsed_fps, 3)
+                    elif ctype == "audio":
+                        has_audio = True
+        except Exception as ex:
+            logger.warning(f"ffprobe spec okunamadı ({video_path}): {ex}")
+        return (width, height, fps, has_audio)
 
     def _cut_segments(
         self,
@@ -1087,6 +1147,7 @@ class VideoRenderer:
         playback_speed: float = 1.0,
         segment_speeds: Optional[Dict[int, float]] = None,
         segment_zooms: Optional[Dict[int, float]] = None,
+        main_video_path: Optional[str] = None,
         progress_callback: Optional[Callable[[int, str, Optional[int], Optional[int], Optional[int]], None]] = None,
     ) -> Tuple[List[str], List[float], str]:
         """
@@ -1103,7 +1164,13 @@ class VideoRenderer:
         pan_filters_by_path: Dict[str, Optional[str]] = {
             vp: AudioMixer.detect_single_ear_pan_filter(vp) for vp in unique_video_paths
         }
-        logger.info(f"🎬 Frame-accurate paralel kesim başlıyor: {len(segments)} segment, {max_workers} thread (NVENC limiti koruması)")
+        specs_by_path: Dict[str, Tuple[int, int, float, bool]] = {
+            vp: self._probe_video_stream_spec(vp) for vp in unique_video_paths
+        }
+        ref_path = main_video_path if (main_video_path and main_video_path in specs_by_path) else segments[0][0]
+        target_w, target_h, target_fps, _ = specs_by_path.get(ref_path, (1920, 1080, 30.0, True))
+        multi_source_mode = len(unique_video_paths) > 1
+        logger.info(f"🎬 Frame-accurate paralel kesim başlıyor: {len(segments)} segment, {max_workers} thread (NVENC limiti koruması, multi_source={multi_source_mode}, target={target_w}x{target_h}@{target_fps})")
 
         def _cut_single_segment(item: Tuple[int, Tuple[str, float, float]]) -> Optional[Tuple[int, str]]:
             idx, (video_path, start, end) = item
@@ -1113,7 +1180,10 @@ class VideoRenderer:
                 logger.warning(f"Segment {idx} ({start:.3f}s-{end:.3f}s) 1 kareden kısa ({duration*1000:.1f}ms), atlanıyor.")
                 return None
 
-            base_args = ["ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", video_path, "-t", f"{duration:.3f}"]
+            src_w, src_h, src_fps, src_has_audio = specs_by_path.get(video_path, (target_w, target_h, target_fps, True))
+            base_args = ["ffmpeg", "-y", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", video_path]
+            if not src_has_audio:
+                base_args += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
 
             seg_speed = float((segment_speeds or {}).get(idx, playback_speed) or 1.0)
             seg_speed = max(0.5, min(2.0, seg_speed))
@@ -1126,6 +1196,14 @@ class VideoRenderer:
                     f"crop=iw/{z_val:.3f}:ih/{z_val:.3f}:(iw-ow)/2:(ih-oh)/2,"
                     f"scale=trunc(iw*{z_val:.3f}/2)*2:trunc(ih*{z_val:.3f}/2)*2"
                 )
+            if multi_source_mode and (src_w != target_w or src_h != target_h or abs(src_fps - target_fps) > 0.2):
+                vf_parts.append(
+                    f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+                    f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,"
+                    f"setsar=1,fps={target_fps:.3f}"
+                )
+            elif multi_source_mode:
+                vf_parts.append("setsar=1")
             if abs(seg_speed - 1.0) > 0.01:
                 vf_parts.append(f"setpts={1.0 / seg_speed:.4f}*PTS")
 
@@ -1135,18 +1213,21 @@ class VideoRenderer:
             eff_dur = duration / seg_speed
             fade_dur = 0.010
             fade_out_st = max(0.0, eff_dur - fade_dur)
-            af_parts = ["aresample=48000", "aformat=sample_fmts=s16:channel_layouts=stereo"]
-            pan_flt = pan_filters_by_path.get(video_path)
-            if pan_flt:
-                af_parts.append(pan_flt)
+            af_parts = ["aresample=48000:async=1", "aformat=sample_fmts=s16:channel_layouts=stereo"]
+            if src_has_audio:
+                pan_flt = pan_filters_by_path.get(video_path)
+                if pan_flt:
+                    af_parts.append(pan_flt)
             if abs(seg_speed - 1.0) > 0.01:
                 af_parts.append(f"atempo={seg_speed:.4f}")
             af_parts.append(f"afade=t=in:st=0:d={fade_dur:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}")
+            map_args = ["-map", "0:v:0", "-map", "1:a:0", "-shortest"] if not src_has_audio else []
             afade_arg = ["-af", ",".join(af_parts)]
 
             nvenc_cmd = (
                 base_args
                 + vf_arg
+                + map_args
                 + ["-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "8M", "-g", "15", "-pix_fmt", "yuv420p"]
                 + afade_arg
                 + ["-c:a", "pcm_s16le", "-fps_mode", "cfr", "-avoid_negative_ts", "make_zero", seg_out]
@@ -1158,6 +1239,7 @@ class VideoRenderer:
             cpu_cmd = (
                 base_args
                 + vf_arg
+                + map_args
                 + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p"]
                 + afade_arg
                 + ["-c:a", "pcm_s16le", "-fps_mode", "cfr", "-avoid_negative_ts", "make_zero", seg_out]

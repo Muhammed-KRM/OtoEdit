@@ -31,34 +31,69 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
   private readonly ngZone = inject(NgZone);
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
+  private scrollContainerEl: HTMLElement | null = null;
+  private scrollUnlisten: (() => void) | null = null;
   private rafId: number | null = null;
   private isInViewport = true;
   private needsDrawWhenVisible = false;
+  private lastDrawSig = '';
 
   ngOnInit(): void {
     this.ngZone.runOutsideAngular(() => {
       const parent = this.el.nativeElement.parentElement || this.el.nativeElement;
+      this.scrollContainerEl =
+        (this.el.nativeElement.closest('[data-timeline-scroll]') as HTMLElement | null) ||
+        (this.el.nativeElement.closest('.overflow-x-auto') as HTMLElement | null);
+
+      // İlk karede boş flash olmaması için görünürlüğü senkron kontrol et
+      const rect = parent.getBoundingClientRect();
+      if (this.scrollContainerEl) {
+        const vpRect = this.scrollContainerEl.getBoundingClientRect();
+        this.isInViewport =
+          rect.width > 0 &&
+          rect.right >= vpRect.left - 600 &&
+          rect.left <= vpRect.right + 600;
+      } else {
+        this.isInViewport =
+          rect.width > 0 &&
+          rect.right >= -600 &&
+          rect.left <= (window.innerWidth || 1920) + 600;
+      }
+
       if (typeof IntersectionObserver !== 'undefined') {
-        this.isInViewport = false;
         this.intersectionObserver = new IntersectionObserver(
           (entries) => {
             const visible = entries.some(e => e.isIntersecting);
             this.isInViewport = visible;
-            if (visible && this.needsDrawWhenVisible) {
+            if (visible && (this.needsDrawWhenVisible || !this.lastDrawSig)) {
               this.needsDrawWhenVisible = false;
               this.scheduleDraw();
             }
           },
-          { rootMargin: '0px 600px 0px 600px', threshold: 0 }
+          { root: this.scrollContainerEl, rootMargin: '0px 600px 0px 600px', threshold: 0 }
         );
         this.intersectionObserver.observe(parent);
       }
+
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => {
           this.scheduleDraw();
         });
         this.resizeObserver.observe(parent);
       }
+
+      if (this.scrollContainerEl) {
+        const onScroll = () => {
+          if (!this.isInViewport) return;
+          const cw = parent.clientWidth;
+          if (cw > 2400) {
+            this.scheduleDraw();
+          }
+        };
+        this.scrollContainerEl.addEventListener('scroll', onScroll, { passive: true });
+        this.scrollUnlisten = () => this.scrollContainerEl?.removeEventListener('scroll', onScroll);
+      }
+
       this.scheduleDraw();
     });
   }
@@ -75,6 +110,10 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
+    }
+    if (this.scrollUnlisten) {
+      this.scrollUnlisten();
+      this.scrollUnlisten = null;
     }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -103,16 +142,55 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
     if (!canvas) return;
 
     const parent = canvas.parentElement;
-    const cssWidth = parent ? parent.clientWidth : canvas.clientWidth;
+    const fullCssWidth = parent ? parent.clientWidth : canvas.clientWidth;
     const cssHeight = parent ? parent.clientHeight : canvas.clientHeight;
 
-    if (cssWidth <= 1 || cssHeight <= 4) {
+    if (fullCssWidth <= 1 || cssHeight <= 4) {
       return;
     }
 
+    const allPeaks = this.peaks;
+    const totalDur = Math.max(0.1, this.totalDuration);
+    const rawStartSec = Math.max(0, this.clipStart);
+    const rawEndSec = Math.max(rawStartSec + 0.01, this.clipEnd);
+
+    // Yüksek zoom'da HTML5 <canvas> 32.767px donanım limitini aşmamak için Viewport-Pencereli çizim
+    let visLeftPx = 0;
+    let cssWidth = fullCssWidth;
+    if (fullCssWidth > 2400 && parent) {
+      const overscan = 240;
+      const vpLeft = this.scrollContainerEl ? this.scrollContainerEl.getBoundingClientRect().left : 0;
+      const vpWidth = this.scrollContainerEl ? this.scrollContainerEl.clientWidth : (window.innerWidth || 1920);
+      const pRect = parent.getBoundingClientRect();
+      const rawLeft = Math.max(0, Math.floor((vpLeft - overscan - pRect.left) / 3) * 3);
+      const rawRight = Math.min(fullCssWidth, Math.ceil(vpLeft + vpWidth + overscan - pRect.left));
+      if (rawRight <= rawLeft + 4) {
+        return;
+      }
+      visLeftPx = rawLeft;
+      cssWidth = Math.min(4096, rawRight - rawLeft);
+      canvas.style.width = `${cssWidth}px`;
+      canvas.style.transform = `translateX(${visLeftPx}px)`;
+    } else {
+      if (canvas.style.width) canvas.style.width = '';
+      if (canvas.style.transform) canvas.style.transform = '';
+    }
+
+    const startRatio = visLeftPx / fullCssWidth;
+    const endRatio = Math.min(1, (visLeftPx + cssWidth) / fullCssWidth);
+    const clipSpan = rawEndSec - rawStartSec;
+    const startSec = rawStartSec + clipSpan * startRatio;
+    const endSec = Math.max(startSec + 0.005, rawStartSec + clipSpan * endRatio);
+
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const targetW = Math.round(cssWidth * dpr);
-    const targetH = Math.round(cssHeight * dpr);
+    const targetW = Math.min(8192, Math.max(1, Math.round(cssWidth * dpr)));
+    const targetH = Math.max(1, Math.round(cssHeight * dpr));
+
+    const sig = `${targetW}x${targetH}:${visLeftPx}:${startSec.toFixed(4)}-${endSec.toFixed(4)}:${this.isCut}:${allPeaks ? allPeaks.length : 0}:${allPeaks?.[0] ?? 0}`;
+    if (sig === this.lastDrawSig) {
+      return;
+    }
+    this.lastDrawSig = sig;
 
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
@@ -124,11 +202,6 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssWidth, cssHeight);
-
-    const allPeaks = this.peaks;
-    const totalDur = Math.max(0.1, this.totalDuration);
-    const startSec = Math.max(0, this.clipStart);
-    const endSec = Math.max(startSec + 0.01, this.clipEnd);
 
     // Çubuk (Bar) Geometrisi: 2px çubuk + 1px boşluk = 3px adım
     const barWidth = 2;

@@ -54,6 +54,44 @@ export class VideoService {
     );
   }
 
+  uploadVideoPart(
+    projectId: string,
+    file: File
+  ): Observable<HttpEvent<{ partKey: string; fileName: string; sizeBytes: number }>> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return this.http.post<{ partKey: string; fileName: string; sizeBytes: number }>(
+      `${this.baseUrl}/projects/${projectId}/videos/parts`,
+      formData,
+      {
+        reportProgress: true,
+        observe: 'events'
+      }
+    );
+  }
+
+  mergeAndStart(
+    projectId: string,
+    payload: {
+      orderedPartKeys: string[];
+      fileName: string;
+      totalSizeBytes: number;
+      autoJumpcut: boolean;
+      autoRetake: boolean;
+      autoBroll: boolean;
+      autoSubtitles: boolean;
+      audioEnhancementEnabled?: boolean;
+      gestureCommandsEnabled?: boolean;
+      autoDirectorEnabled: boolean;
+      directToEditor: boolean;
+    }
+  ): Observable<VideoUploadResponseDto> {
+    return this.http.post<VideoUploadResponseDto>(
+      `${this.baseUrl}/projects/${projectId}/videos/merge-and-start`,
+      payload
+    );
+  }
+
   getVideo(projectId: string): Observable<VideoDetailDto> {
     return this.http.get<VideoDetailDto>(`${this.baseUrl}/projects/${projectId}/video`);
   }

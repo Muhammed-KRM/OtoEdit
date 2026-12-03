@@ -87,6 +87,12 @@ export interface VideoClipItem {
   isCut?: boolean;
   reason?: string;
   cutReason?: string;
+  isExternal?: boolean;
+  sourceAssetId?: string;
+  mediaDuration?: number;
+  sourceStart?: number;
+  sourceEnd?: number;
+  volume?: number;
   source?: string;
   sourceUrl?: string;
   title?: string;
@@ -113,6 +119,12 @@ export interface OverlayItem {
   volume?: number;
   /** Video katmanları için kaynak video içindeki başlangıç ofseti (saniye) */
   trimStart?: number;
+  /** Video katmanları için kaynak video içindeki bitiş ofseti (saniye) */
+  trimEnd?: number;
+  /** Harici video/medyanın gerçek toplam süresi (saniye) */
+  sourceDuration?: number;
+  /** Harici V1 klip üzerinde veya sekans-saatine sabitlenen katmanlar için */
+  anchorSeq?: boolean;
   font?: string;
   fontSize?: number;
   fontWeight?: string | number;
@@ -236,6 +248,12 @@ export interface SuggestionItem {
   volume?: number;
   /** Video katmanları için kaynak video içindeki başlangıç ofseti (saniye) */
   trimStart?: number;
+  /** Video katmanları için kaynak video içindeki bitiş ofseti (saniye) */
+  trimEnd?: number;
+  /** Harici video/medyanın gerçek toplam süresi (saniye) */
+  sourceDuration?: number;
+  /** Harici V1 klip üzerinde veya sekans-saatine sabitlenen katmanlar için */
+  anchorSeq?: boolean;
   reason?: string;
   category?: string;
   confidence?: number;

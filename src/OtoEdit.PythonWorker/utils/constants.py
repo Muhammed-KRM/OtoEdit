@@ -27,6 +27,7 @@ class PipelineStage:
     SENARYO_BIRLESTIRME = "SenaryoBirlestirme"
     SENARYO_DENETIMI = "SenaryoDenetimi"
     SENARYO_ONAYI_BEKLIYOR = "SenaryoOnayiBekliyor"
+    VIDEO_BIRLESTIRME = "VideoBirlestirme"
 
     # Kolaylık ve Takma Adlar (.NET PipelineAsamasi enum eşleşmeleri)
     RETAKE = "SessizlikAlgilama"

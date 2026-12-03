@@ -18,4 +18,5 @@ public record VideoUploadedEvent
     public bool AutoSubtitlesEnabled { get; init; } = true;
     public bool AutoDirectorEnabled { get; init; } = false;
     public bool DirectToEditor { get; init; } = false;
+    public List<string>? SourcePartKeys { get; init; }
 }

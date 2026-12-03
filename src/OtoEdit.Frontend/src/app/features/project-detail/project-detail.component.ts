@@ -1,9 +1,24 @@
-import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { filter, Subscription } from 'rxjs';
+import { filter, lastValueFrom, Subscription } from 'rxjs';
 import { HttpEventType } from '@angular/common/http';
+
+export interface StagedVideoPart {
+  id: string;
+  file: File;
+  name: string;
+  sizeBytes: number;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  thumbnailUrl: string | null;
+  uploadProgress: number;
+  status: 'pending' | 'uploading' | 'done' | 'error';
+  partKey?: string;
+  errorMessage?: string;
+}
 import { ProjectService } from '../../core/services/project.service';
 import { VideoService } from '../../core/services/video.service';
 import { TemplateService } from '../../core/services/template.service';
@@ -465,45 +480,140 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
               2. Kaynak Videoyu Yükleyin
             </h2>
 
-            <!-- Video Yüklü Değilse Drag & Drop -->
-            <div 
-              *ngIf="!project()?.hasVideo && !uploading()"
-              (dragover)="onDragOver($event)"
-              (dragleave)="onDragLeave($event)"
-              (drop)="onFileDrop($event)"
-              [ngClass]="isDragging ? 'border-brand-blue bg-brand-blue/10 scale-[1.01]' : 'border-slate-700 hover:border-slate-500 bg-dark-800/40'"
-              class="border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all duration-200">
-              
-              <input type="file" #fileInput (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
-              
-              <div class="w-16 h-16 rounded-2xl bg-brand-indigo/10 border border-brand-indigo/30 flex items-center justify-center mx-auto mb-4 text-brand-cyan">
-                <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+            <!-- Çoklu Video / Tek Video Sürükle & Bırak ve Sıralama Alanı -->
+            <ng-container *ngIf="(!project()?.hasVideo || stagedFiles().length > 0) && !uploading()">
+              <input type="file" #fileInput multiple (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
+
+              <div 
+                *ngIf="stagedFiles().length === 0"
+                (dragover)="onDragOver($event)"
+                (dragleave)="onDragLeave($event)"
+                (drop)="onFileDrop($event)"
+                [ngClass]="isDragging ? 'border-brand-blue bg-brand-blue/10 scale-[1.01]' : 'border-slate-700 hover:border-slate-500 bg-dark-800/40'"
+                class="border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all duration-200">
+
+                <div class="w-16 h-16 rounded-2xl bg-brand-indigo/10 border border-brand-indigo/30 flex items-center justify-center mx-auto mb-4 text-brand-cyan">
+                  <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+
+                <h3 class="text-base font-bold text-white mb-1">
+                  {{ isDirectEditorMode() ? 'Tek veya Çoklu Videoyu Bırakın → Birleştir & Editörde Aç' : 'Tek veya Çoklu Video Parçalarını Buraya Sürükleyin / Seçin' }}
+                </h3>
+                <p class="text-xs text-slate-400 mb-4">MP4, MOV, WEBM veya MKV • Birden fazla parça seçip sırasını dizebilirsiniz (Azami 50 GB)</p>
+
+                <button 
+                  type="button"
+                  (click)="fileInput.click()"
+                  class="px-5 py-2.5 rounded-xl bg-brand-blue hover:bg-blue-600 text-white font-medium text-xs transition-all shadow-glow-sm">
+                  Video Dosyası Seç (Tek veya Çoklu)
+                </button>
               </div>
 
-              <h3 class="text-base font-bold text-white mb-1">
-                {{ isDirectEditorMode() ? 'Videoyu Sürükleyin → Anında Editörde Açılacak (0sn)' : 'Videoyu Buraya Sürükleyin veya Seçin' }}
-              </h3>
-              <p class="text-xs text-slate-400 mb-4">MP4, MOV, WEBM veya MKV (Azami 50 GB)</p>
-              
-              <button 
-                type="button"
-                (click)="fileInput.click()"
-                class="px-5 py-2.5 rounded-xl bg-brand-blue hover:bg-blue-600 text-white font-medium text-xs transition-all shadow-glow-sm">
-                Video Dosyası Seç
-              </button>
-            </div>
+              <!-- Sıralanabilir Çoklu / Tekli Yükleme Kuyruğu -->
+              <div *ngIf="stagedFiles().length > 0"
+                   (dragover)="onDragOver($event)"
+                   (dragleave)="onDragLeave($event)"
+                   (drop)="onFileDrop($event)"
+                   class="space-y-3 rounded-2xl p-4 bg-dark-900/70 border border-slate-700/90">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="px-2 py-0.5 rounded-md bg-brand-cyan/15 text-brand-cyan font-extrabold border border-brand-cyan/30">
+                      {{ stagedFiles().length }} Parça Seçildi
+                    </span>
+                    <span class="text-slate-300 font-mono" *ngIf="totalStagedDurationSec() > 0">
+                      ⏱ {{ formatDurationReadable(totalStagedDurationSec()) }}
+                    </span>
+                    <span class="text-slate-400 font-mono">
+                      💾 {{ formatBytes(totalStagedSizeBytes()) }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" (click)="fileInput.click()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 cursor-pointer">
+                      ➕ Parça Ekle
+                    </button>
+                    <button type="button" (click)="clearStagedFiles()" class="px-2.5 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 text-[11px] font-semibold border border-rose-500/30 cursor-pointer">
+                      Temizle
+                    </button>
+                  </div>
+                </div>
+
+                <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  <div *ngFor="let part of stagedFiles(); let i = index"
+                       draggable="true"
+                       (dragstart)="onPartDragStart(i)"
+                       (dragover)="onPartDragOver($event, i)"
+                       (drop)="onPartDrop($event, i)"
+                       (dragend)="dragPartIndex = null"
+                       [ngClass]="part.status === 'error' ? 'border-rose-500/60 bg-rose-950/20' : 'border-slate-700/80 bg-dark-950/80 hover:border-slate-500'"
+                       class="flex items-center gap-3 p-2.5 rounded-xl border transition-colors cursor-grab active:cursor-grabbing">
+                    <div class="w-6 h-6 rounded-full bg-brand-indigo/25 border border-brand-indigo/40 text-brand-cyan text-[11px] font-black flex items-center justify-center shrink-0">
+                      {{ i + 1 }}
+                    </div>
+                    <div class="w-20 h-12 rounded-lg bg-black overflow-hidden shrink-0 border border-slate-800 flex items-center justify-center">
+                      <img *ngIf="part.thumbnailUrl" [src]="part.thumbnailUrl" [alt]="part.name" class="w-full h-full object-cover" />
+                      <span *ngIf="!part.thumbnailUrl" class="text-lg">🎬</span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <div class="text-xs font-bold text-white truncate">{{ part.name }}</div>
+                      <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono mt-0.5">
+                        <span *ngIf="part.width && part.height">{{ part.width }}x{{ part.height }}</span>
+                        <span *ngIf="part.durationSec">{{ formatDurationReadable(part.durationSec) }}</span>
+                        <span>{{ formatBytes(part.sizeBytes) }}</span>
+                        <span *ngIf="part.status === 'done'" class="text-emerald-400 font-bold">✓ Yüklendi</span>
+                        <span *ngIf="part.status === 'error'" class="text-rose-400 font-bold">✕ Hata: {{ part.errorMessage }}</span>
+                      </div>
+                      <div *ngIf="part.status === 'uploading'" class="mt-1.5 w-full h-1.5 rounded bg-slate-800 overflow-hidden">
+                        <div class="h-full bg-brand-cyan transition-all" [style.width.%]="part.uploadProgress"></div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" (click)="movePart(i, -1)" [disabled]="i === 0" class="w-7 h-7 rounded bg-dark-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 text-xs cursor-pointer" title="Yukarı Taşı">↑</button>
+                      <button type="button" (click)="movePart(i, 1)" [disabled]="i === stagedFiles().length - 1" class="w-7 h-7 rounded bg-dark-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 text-xs cursor-pointer" title="Aşağı Taşı">↓</button>
+                      <button *ngIf="part.status === 'error'" type="button" (click)="retryPartUpload(part.id)" class="px-2 h-7 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-[10px] font-bold cursor-pointer">↻</button>
+                      <button type="button" (click)="removePart(part.id)" class="w-7 h-7 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white text-xs cursor-pointer" title="Listeden Kaldır">✕</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800">
+                  <p class="text-[11px] text-slate-400">
+                    {{ stagedFiles().length >= 2 ? 'Parçaları sürükleyip sıralayın; başlatıldığında otomatik birleştirilip Oto-Edit başlar.' : 'İsterseniz "+ Parça Ekle" ile ek video ekleyip birleştirebilirsiniz.' }}
+                  </p>
+                  <button
+                    type="button"
+                    (click)="startQueuedUploadAndProcess()"
+                    class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-blue to-cyan-500 hover:brightness-110 text-white font-extrabold text-xs shadow-glow-sm cursor-pointer transition-all">
+                    <ng-container *ngIf="stagedFiles().length >= 2; else singleStartBtn">
+                      🎬 {{ stagedFiles().length }} Videoyu Birleştir &amp; {{ isDirectEditorMode() ? 'Editöre Geç' : 'Oto-Editi Başlat' }}
+                    </ng-container>
+                    <ng-template #singleStartBtn>
+                      🚀 Videoyu Yükle &amp; {{ isDirectEditorMode() ? 'Editöre Geç' : 'Oto-Editi Başlat' }}
+                    </ng-template>
+                  </button>
+                </div>
+              </div>
+            </ng-container>
 
             <!-- Uploading State -->
-            <div *ngIf="uploading()" class="p-8 rounded-2xl bg-dark-800/60 border border-slate-700 text-center">
-              <h4 class="text-sm font-semibold text-white mb-2">Video Yükleniyor...</h4>
+            <div *ngIf="uploading()" class="p-6 rounded-2xl bg-dark-800/60 border border-slate-700 space-y-3 text-center">
+              <h4 class="text-sm font-semibold text-white">{{ uploadStageLabel() }}</h4>
               <app-progress-bar [percentage]="uploadPercentage()" label="Yükleme İlerlemesi"></app-progress-bar>
+              <div *ngIf="stagedFiles().length >= 2" class="space-y-1.5 pt-2 text-left max-h-44 overflow-y-auto">
+                <div *ngFor="let part of stagedFiles(); let i = index" class="flex items-center justify-between text-[11px] px-2 py-1 rounded bg-dark-900/70 border border-slate-800">
+                  <span class="truncate text-slate-300">#{{ i + 1 }} {{ part.name }}</span>
+                  <span class="font-mono shrink-0 ml-2"
+                        [ngClass]="part.status === 'done' ? 'text-emerald-400' : (part.status === 'error' ? 'text-rose-400' : 'text-brand-cyan')">
+                    {{ part.status === 'done' ? '✓ %100' : (part.status === 'error' ? '✕ Hata' : ('%' + part.uploadProgress)) }}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <!-- Video Yüklü İse Bilgi Kartı -->
-            <div *ngIf="project()?.hasVideo && !uploading()" class="p-5 rounded-xl bg-dark-800 border border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
+            <div *ngIf="project()?.hasVideo && !uploading() && stagedFiles().length === 0" class="p-5 rounded-xl bg-dark-800 border border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
                   <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -526,12 +636,12 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
                 </button>
                 <button 
                   type="button"
-                  (click)="reUpload(fileInput)" 
+                  (click)="reUpload(replaceFileInput)" 
                   class="text-xs text-slate-400 hover:text-white px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-700 transition-colors">
-                  Videoyu Değiştir
+                  Videoyu Değiştir / Çoklu Yükle
                 </button>
               </div>
-              <input type="file" #fileInput (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
+              <input type="file" #replaceFileInput multiple (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
             </div>
           </div>
 
@@ -653,6 +763,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   readonly templates = signal<TemplateDto[]>([]);
   readonly uploading = signal<boolean>(false);
   readonly uploadPercentage = signal<number>(0);
+  readonly uploadStageLabel = signal<string>('Video Yükleniyor...');
+  readonly stagedFiles = signal<StagedVideoPart[]>([]);
+  readonly totalStagedSizeBytes = computed(() => this.stagedFiles().reduce((s, p) => s + (p.sizeBytes || 0), 0));
+  readonly totalStagedDurationSec = computed(() => this.stagedFiles().reduce((s, p) => s + (p.durationSec || 0), 0));
+  dragPartIndex: number | null = null;
+  private pendingDirectNavigateToEditor = false;
   readonly analysisPercentage = signal<number>(0);
   readonly analysisStageMessage = signal<string>('Analiz başlıyor...');
   readonly isAnalyzing = signal<boolean>(false);
@@ -880,7 +996,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
       next: (raw) => {
         const p = this.normalizeProject(raw);
         this.project.set(p);
-        if (p.durum === ProjectDurumu.AnalizEdiliyor) {
+        if (p.durum === ProjectDurumu.AnalizEdiliyor || p.durum === ProjectDurumu.VideolarBirlestiriliyor) {
           this.isAnalyzing.set(true);
           this.startAiTimer();
         } else {
@@ -968,6 +1084,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
           this.stopAiTimer();
           this.analysisError.set(null);
           this.analysisPercentage.set(100);
+          if (this.pendingDirectNavigateToEditor) {
+            this.pendingDirectNavigateToEditor = false;
+            this.router.navigate(['/project', projectId, 'editor']);
+            return;
+          }
           this.loadProject(projectId);
         })
     );
@@ -977,6 +1098,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
         .pipe(filter(e => String(e.projectId).toLowerCase() === String(projectId).toLowerCase()))
         .subscribe((e: any) => {
           if (e.durum === 'Failed') {
+            this.pendingDirectNavigateToEditor = false;
             this.isAnalyzing.set(false);
             this.stopAiTimer();
             this.analysisError.set(e.mesaj || 'Analiz sırasında bir hata oluştu.');
@@ -987,8 +1109,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
           this.startAiTimer();
           this.analysisError.set(null);
           const cur = this.project();
-          if (cur && cur.durum !== ProjectDurumu.AnalizEdiliyor) {
-            this.project.set({ ...cur, durum: ProjectDurumu.AnalizEdiliyor });
+          const targetStatus = e.asama === 'VideoBirlestirme'
+            ? ProjectDurumu.VideolarBirlestiriliyor
+            : ProjectDurumu.AnalizEdiliyor;
+          if (cur && cur.durum !== targetStatus) {
+            this.project.set({ ...cur, durum: targetStatus });
           }
           if (typeof e.yuzde === 'number') {
             this.analysisPercentage.set(e.yuzde);
@@ -1054,16 +1179,282 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   onFileDrop(e: DragEvent): void {
     e.preventDefault();
     this.isDragging = false;
+    if (this.dragPartIndex !== null) return;
     if (e.dataTransfer?.files.length) {
-      this.uploadFile(e.dataTransfer.files[0]);
+      this.stageVideoFiles(Array.from(e.dataTransfer.files));
     }
   }
 
   onFileSelected(e: Event): void {
     const input = e.target as HTMLInputElement;
     if (input.files?.length) {
-      this.uploadFile(input.files[0]);
+      this.stageVideoFiles(Array.from(input.files));
+      input.value = '';
     }
+  }
+
+  private stageVideoFiles(files: File[]): void {
+    const valid = files.filter(f =>
+      f.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(f.name)
+    );
+    if (!valid.length) return;
+
+    const newParts: StagedVideoPart[] = valid.map(f => ({
+      id: `part_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      file: f,
+      name: f.name,
+      sizeBytes: f.size,
+      durationSec: null,
+      width: null,
+      height: null,
+      thumbnailUrl: null,
+      uploadProgress: 0,
+      status: 'pending'
+    }));
+
+    this.stagedFiles.update(list => [...list, ...newParts]);
+    for (const part of newParts) {
+      this.probeStagedPartMetadata(part.id, part.file);
+    }
+  }
+
+  private probeStagedPartMetadata(partId: string, file: File): void {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    let settled = false;
+
+    const finish = (dur: number | null, w: number | null, h: number | null, thumb: string | null) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      this.stagedFiles.update(list =>
+        list.map(p => (p.id === partId ? { ...p, durationSec: dur, width: w, height: h, thumbnailUrl: thumb } : p))
+      );
+    };
+
+    const timer = setTimeout(() => finish(null, null, null, null), 4500);
+
+    video.onloadedmetadata = () => {
+      const dur = isFinite(video.duration) && video.duration > 0 ? parseFloat(video.duration.toFixed(1)) : null;
+      const w = video.videoWidth || null;
+      const h = video.videoHeight || null;
+      try {
+        video.currentTime = Math.min(0.5, (video.duration || 1) * 0.15);
+      } catch {
+        clearTimeout(timer);
+        finish(dur, w, h, null);
+      }
+    };
+
+    video.onseeked = () => {
+      clearTimeout(timer);
+      const dur = isFinite(video.duration) && video.duration > 0 ? parseFloat(video.duration.toFixed(1)) : null;
+      const w = video.videoWidth || null;
+      const h = video.videoHeight || null;
+      let thumb: string | null = null;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 160;
+        canvas.height = 90;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, 160, 90);
+          thumb = canvas.toDataURL('image/jpeg', 0.7);
+        }
+      } catch {}
+      finish(dur, w, h, thumb);
+    };
+
+    video.onerror = () => {
+      clearTimeout(timer);
+      finish(null, null, null, null);
+    };
+    video.src = url;
+  }
+
+  movePart(index: number, delta: -1 | 1): void {
+    const list = [...this.stagedFiles()];
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    const [moved] = list.splice(index, 1);
+    list.splice(target, 0, moved);
+    this.stagedFiles.set(list);
+  }
+
+  removePart(partId: string): void {
+    this.stagedFiles.update(list => list.filter(p => p.id !== partId));
+  }
+
+  clearStagedFiles(): void {
+    this.stagedFiles.set([]);
+  }
+
+  onPartDragStart(index: number): void {
+    this.dragPartIndex = index;
+  }
+
+  onPartDragOver(event: DragEvent, index: number): void {
+    if (this.dragPartIndex === null) return;
+    event.preventDefault();
+  }
+
+  onPartDrop(event: DragEvent, dropIndex: number): void {
+    if (this.dragPartIndex === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const from = this.dragPartIndex;
+    this.dragPartIndex = null;
+    if (from === dropIndex) return;
+    const list = [...this.stagedFiles()];
+    const [moved] = list.splice(from, 1);
+    list.splice(dropIndex, 0, moved);
+    this.stagedFiles.set(list);
+  }
+
+  formatBytes(bytes: number): string {
+    if (!bytes || bytes <= 0) return '0 MB';
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  formatDurationReadable(totalSec: number): string {
+    const s = Math.max(0, Math.round(totalSec));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (hrs > 0) return `${hrs}:${mins.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}`;
+    return `${mins}:${rem.toString().padStart(2, '0')}`;
+  }
+
+  async startQueuedUploadAndProcess(): Promise<void> {
+    const parts = this.stagedFiles();
+    if (!parts.length) return;
+    if (parts.length === 1) {
+      const f = parts[0].file;
+      this.stagedFiles.set([]);
+      this.uploadFile(f);
+      return;
+    }
+
+    const p = this.project();
+    if (!p) return;
+
+    this.analysisError.set(null);
+    this.uploading.set(true);
+    this.uploadPercentage.set(0);
+    this.uploadStageLabel.set(`Çoklu Video Yükleniyor (0/${parts.length})...`);
+
+    const totalAllBytes = Math.max(1, parts.reduce((sum, item) => sum + item.sizeBytes, 0));
+
+    for (let idx = 0; idx < parts.length; idx++) {
+      const curPart = this.stagedFiles()[idx];
+      if (!curPart) continue;
+      if (curPart.status === 'done' && curPart.partKey) {
+        continue;
+      }
+
+      this.uploadStageLabel.set(`Parça ${idx + 1}/${parts.length} yükleniyor: ${curPart.name}`);
+      const ok = await this.uploadSinglePartAsync(p.id, curPart.id, curPart.file, totalAllBytes);
+      if (!ok) {
+        this.uploading.set(false);
+        return;
+      }
+    }
+
+    const finalParts = this.stagedFiles();
+    const orderedKeys = finalParts.map(item => item.partKey).filter((k): k is string => Boolean(k));
+    if (orderedKeys.length < 2) {
+      this.uploading.set(false);
+      return;
+    }
+
+    const directMode = this.isDirectEditorMode();
+    this.uploadStageLabel.set('Birleştirme ve Oto-Edit komutu gönderiliyor...');
+    this.uploadPercentage.set(100);
+
+    try {
+      await lastValueFrom(
+        this.videoService.mergeAndStart(p.id, {
+          orderedPartKeys: orderedKeys,
+          fileName: `${p.ad || 'merged'}.mp4`,
+          totalSizeBytes: totalAllBytes,
+          autoJumpcut: this.autoJumpcut,
+          autoRetake: this.autoRetake,
+          autoBroll: this.autoBroll,
+          autoSubtitles: this.autoSubtitles,
+          audioEnhancementEnabled: this.audioEnhancementEnabled,
+          gestureCommandsEnabled: this.gestureCommandsEnabled,
+          autoDirectorEnabled: this.autoDirectorEnabled,
+          directToEditor: directMode
+        })
+      );
+      this.stagedFiles.set([]);
+      this.uploading.set(false);
+      this.pendingDirectNavigateToEditor = directMode;
+      this.isAnalyzing.set(true);
+      this.analysisPercentage.set(2);
+      this.analysisStageMessage.set('Video parçaları sunucuda birleştiriliyor...');
+      this.startAiTimer();
+      this.loadProject(p.id);
+    } catch (err: any) {
+      this.uploading.set(false);
+      alert('Birleştirme başlatılamadı: ' + (err?.error?.detail || err?.message || 'Bilinmeyen hata'));
+    }
+  }
+
+  async retryPartUpload(partId: string): Promise<void> {
+    const p = this.project();
+    const part = this.stagedFiles().find(item => item.id === partId);
+    if (!p || !part) return;
+    const totalAllBytes = Math.max(1, this.totalStagedSizeBytes());
+    await this.uploadSinglePartAsync(p.id, part.id, part.file, totalAllBytes);
+  }
+
+  private async uploadSinglePartAsync(
+    projectId: string,
+    partId: string,
+    file: File,
+    totalAllBytes: number
+  ): Promise<boolean> {
+    this.stagedFiles.update(list =>
+      list.map(p => (p.id === partId ? { ...p, status: 'uploading', uploadProgress: 0, errorMessage: undefined } : p))
+    );
+
+    return await new Promise<boolean>((resolve) => {
+      this.videoService.uploadVideoPart(projectId, file).subscribe({
+        next: (event) => {
+          if (event.type === HttpEventType.UploadProgress && event.total) {
+            const pct = Math.round((100 * event.loaded) / event.total);
+            this.stagedFiles.update(list =>
+              list.map(p => (p.id === partId ? { ...p, uploadProgress: pct } : p))
+            );
+            const uploadedSoFar = this.stagedFiles().reduce(
+              (acc, item) => acc + (item.status === 'done' ? item.sizeBytes : (item.sizeBytes * item.uploadProgress) / 100),
+              0
+            );
+            this.uploadPercentage.set(Math.min(99, Math.round((uploadedSoFar / totalAllBytes) * 100)));
+          } else if (event.type === HttpEventType.Response && event.body) {
+            this.stagedFiles.update(list =>
+              list.map(p =>
+                p.id === partId
+                  ? { ...p, status: 'done', uploadProgress: 100, partKey: event.body!.partKey }
+                  : p
+              )
+            );
+            resolve(true);
+          }
+        },
+        error: (err) => {
+          const msg = err?.error?.detail || err?.error?.message || err?.message || 'Yükleme başarısız';
+          this.stagedFiles.update(list =>
+            list.map(p => (p.id === partId ? { ...p, status: 'error', errorMessage: msg } : p))
+          );
+          resolve(false);
+        }
+      });
+    });
   }
 
   reUpload(input: HTMLInputElement): void {

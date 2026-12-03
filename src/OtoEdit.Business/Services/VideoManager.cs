@@ -92,6 +92,25 @@ public class VideoManager : IVideoService
             await _fileStorageService.UploadFileAsync(objectKey, stream, file.ContentType, cancellationToken);
         }
 
+        // Mevcut proje videosu varsa UNIQUE kısıtı (idx_videos_project_id) ihlalini önlemek için önce kaldır
+        var existingVideo = await _videoRepository.GetByProjectIdAsync(projectId, asNoTracking: false);
+        if (existingVideo != null)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(existingVideo.DosyaYolu))
+                    await _fileStorageService.DeleteFileAsync(existingVideo.DosyaYolu, cancellationToken);
+                if (!string.IsNullOrEmpty(existingVideo.TemizSesYolu))
+                    await _fileStorageService.DeleteFileAsync(existingVideo.TemizSesYolu, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Önceki video silinirken uyarı: ProjectId={ProjectId}", projectId);
+            }
+            _videoRepository.Delete(existingVideo);
+            await _videoRepository.SaveChangesAsync();
+        }
+
         // 2. Video entity oluştur ve DB'ye kaydet
         var video = new Video
         {
@@ -155,6 +174,155 @@ public class VideoManager : IVideoService
         }, cancellationToken);
 
         _logger.LogInformation("VideoUploadedEvent publish edildi: VideoId={VideoId}, ProjectId={ProjectId}", video.Id, projectId);
+
+        return new VideoListDto
+        {
+            Id = video.Id,
+            ProjectId = video.ProjectId,
+            Baslik = video.Baslik,
+            DosyaBoyutu = video.DosyaBoyutu,
+            IslemDurumu = video.IslemDurumu,
+            OlusturmaTarihi = video.OlusturmaTarihi
+        };
+    }
+
+    public async Task<VideoPartUploadResultDto> UploadVideoPartAsync(
+        Guid projectId,
+        IFormFile file,
+        CancellationToken cancellationToken = default)
+    {
+        var project = await _projectRepository.GetByIdAsync(projectId);
+        if (project == null)
+        {
+            throw new NotFoundException("Proje bulunamadı", projectId);
+        }
+
+        if (file == null || file.Length == 0)
+        {
+            throw new BusinessException("Video parçası boş olamaz.");
+        }
+
+        if (file.Length > MaxFileSize)
+        {
+            throw new BusinessException("Video parçası boyutu maksimum 50GB olabilir.");
+        }
+
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (!AllowedExtensions.Contains(ext))
+        {
+            throw new BusinessException($"Geçersiz video formatı. İzin verilenler: {string.Join(", ", AllowedExtensions)}");
+        }
+
+        var partId = Guid.NewGuid();
+        var objectKey = $"videos/{projectId}/parts/{partId}{ext}";
+
+        using (var stream = file.OpenReadStream())
+        {
+            await _fileStorageService.UploadFileAsync(objectKey, stream, file.ContentType, cancellationToken);
+        }
+
+        return new VideoPartUploadResultDto
+        {
+            PartKey = objectKey,
+            FileName = file.FileName,
+            SizeBytes = file.Length
+        };
+    }
+
+    public async Task<VideoListDto> MergeAndStartAsync(
+        Guid projectId,
+        MergeVideosAndStartDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var project = await _projectRepository.GetByIdAsync(projectId);
+        if (project == null)
+        {
+            throw new NotFoundException("Proje bulunamadı", projectId);
+        }
+
+        if (dto?.OrderedPartKeys == null || dto.OrderedPartKeys.Count < 2)
+        {
+            throw new BusinessException("Birleştirme için en az 2 video parçası sırası gereklidir.");
+        }
+
+        var expectedPrefix = $"videos/{projectId}/parts/";
+        foreach (var key in dto.OrderedPartKeys)
+        {
+            if (string.IsNullOrWhiteSpace(key) || !key.StartsWith(expectedPrefix, StringComparison.Ordinal))
+            {
+                throw new BusinessException($"Geçersiz parça anahtarı: {key}");
+            }
+        }
+
+        var existingVideo = await _videoRepository.GetByProjectIdAsync(projectId, asNoTracking: false);
+        if (existingVideo != null)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(existingVideo.DosyaYolu))
+                    await _fileStorageService.DeleteFileAsync(existingVideo.DosyaYolu, cancellationToken);
+                if (!string.IsNullOrEmpty(existingVideo.TemizSesYolu))
+                    await _fileStorageService.DeleteFileAsync(existingVideo.TemizSesYolu, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Önceki video silinirken uyarı (merge): ProjectId={ProjectId}", projectId);
+            }
+            _videoRepository.Delete(existingVideo);
+            await _videoRepository.SaveChangesAsync();
+        }
+
+        var videoId = Guid.NewGuid();
+        var canonicalKey = $"videos/{projectId}/{videoId}.mp4";
+        var baseTitle = string.IsNullOrWhiteSpace(dto.FileName)
+            ? $"Birlestirilmis Video ({dto.OrderedPartKeys.Count} Parça)"
+            : Path.GetFileNameWithoutExtension(dto.FileName);
+
+        var video = new Video
+        {
+            Id = videoId,
+            ProjectId = projectId,
+            Baslik = baseTitle,
+            DosyaYolu = canonicalKey,
+            DosyaBoyutu = Math.Max(0, dto.TotalSizeBytes),
+            IslemDurumu = VideoIslemDurumu.Bekliyor,
+            OlusturmaTarihi = DateTime.UtcNow
+        };
+
+        await _videoRepository.AddAsync(video);
+        await _videoRepository.SaveChangesAsync();
+
+        bool effectiveAudioEnhancement = dto.AudioEnhancementEnabled ?? project.AudioEnhancementEnabled;
+        bool effectiveGesture = dto.GestureCommandsEnabled ?? project.GestureCommandsEnabled;
+        bool isDirectMode = dto.DirectToEditor || (
+            !dto.AutoJumpcut && !dto.AutoRetake && !dto.AutoBroll && !dto.AutoSubtitles &&
+            !effectiveAudioEnhancement && !effectiveGesture && !dto.AutoDirectorEnabled
+        );
+
+        await _projectRepository.UpdateStatusAsync(projectId, ProjectDurumu.VideolarBirlestiriliyor);
+        if (_cacheService != null)
+        {
+            await _cacheService.RemoveAsync($"project:{projectId}", cancellationToken);
+        }
+
+        await _publishEndpoint.Publish(new VideoUploadedEvent
+        {
+            VideoId = video.Id,
+            ProjectId = projectId,
+            DosyaYolu = canonicalKey,
+            SourcePartKeys = dto.OrderedPartKeys,
+            VideoFormati = (int)project.VideoFormati,
+            GestureCommandsEnabled = effectiveGesture,
+            AudioEnhancementEnabled = effectiveAudioEnhancement,
+            AutoJumpcutEnabled = dto.AutoJumpcut,
+            AutoRetakeEnabled = dto.AutoRetake,
+            AutoBrollEnabled = dto.AutoBroll,
+            AutoSubtitlesEnabled = dto.AutoSubtitles,
+            AutoDirectorEnabled = dto.AutoDirectorEnabled,
+            DirectToEditor = isDirectMode
+        }, cancellationToken);
+
+        _logger.LogInformation("Multi-video MergeAndStart publish edildi: VideoId={VideoId}, Parts={Count}", video.Id, dto.OrderedPartKeys.Count);
 
         return new VideoListDto
         {

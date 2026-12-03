@@ -280,8 +280,17 @@ class ImageOverlay:
                 img_input = ffmpeg.input(input_path_for_node)
 
             if is_fullscreen:
-                scale_w = base_w if base_w % 2 == 0 else base_w + 1
-                img_input = img_input.filter("scale", max(2, scale_w), -1)
+                even_w = base_w if base_w % 2 == 0 else base_w + 1
+                even_h = base_h if base_h % 2 == 0 else base_h + 1
+                if is_video:
+                    img_input = (
+                        img_input
+                        .filter("scale", even_w, even_h, force_original_aspect_ratio="decrease")
+                        .filter("pad", even_w, even_h, "(ow-iw)/2", "(oh-ih)/2", color="black")
+                        .filter("setsar", "1")
+                    )
+                else:
+                    img_input = img_input.filter("scale", max(2, even_w), -1)
             else:
                 is_text_badge = bool(ov.get("isTextBadge") or ov.get("is_text_badge"))
                 if is_text_badge:
@@ -294,8 +303,8 @@ class ImageOverlay:
                         nat_w = int(base_w * 0.25)
                     scale_w = int(round(nat_w * (base_w / 1920.0) * badge_scale))
                 else:
-                    # UI'da scale=1.0 demek, 860px genişliğindeki player'da 160px-200px genişlik kaplamak demek
-                    base_ui_ratio = (200.0 / 860.0) if is_video else (160.0 / 860.0)
+                    # Önizleme ile %100 birebir eşleşme: video için 220/860, görsel için 160/860
+                    base_ui_ratio = (220.0 / 860.0) if is_video else (160.0 / 860.0)
                     norm_scale = (scale / 100.0) if scale > 2.5 else scale
                     scale_w = int(base_w * base_ui_ratio * norm_scale)
                 scale_w = scale_w if scale_w % 2 == 0 else scale_w + 1
