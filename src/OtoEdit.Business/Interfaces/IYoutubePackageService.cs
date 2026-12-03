@@ -51,4 +51,23 @@ public interface IYoutubePackageService
         Guid projectId,
         CoverDesignDto coverDesign,
         CancellationToken cancellationToken = default);
+
+    Task<SpeakerCutoutResultDto> CutoutUploadedAssetAsync(
+        string scopeId,
+        CutoutAssetRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<SpeakerCutoutResultDto> HarmonizePortraitAsync(
+        string scopeId,
+        HarmonizePortraitRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<AiCompositePortraitResultDto> AiCompositePortraitAsync(
+        string scopeId,
+        AiCompositePortraitRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<FreeformImageResultDto> GenerateFreeformImageAsync(
+        GenerateFreeformImageRequestDto request,
+        CancellationToken cancellationToken = default);
 }

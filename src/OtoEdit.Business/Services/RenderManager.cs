@@ -121,6 +121,43 @@ public class RenderManager : IRenderService
         };
     }
 
+    public async Task<List<RenderStatusDto>> GetProjectRendersAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        var jobs = await _context.RenderJobs
+            .AsNoTracking()
+            .Where(r => r.ProjectId == projectId)
+            .OrderByDescending(r => r.BaslangicZamani)
+            .Take(30)
+            .ToListAsync(cancellationToken);
+
+        return jobs.Select(renderJob =>
+        {
+            _liveProgress.TryGetValue(renderJob.Id, out var live);
+            var effectiveDurum = renderJob.Durum;
+            if (effectiveDurum == RenderDurumu.Kuyrukta && live != null && live.Yuzde > 0)
+            {
+                effectiveDurum = RenderDurumu.RenderEdiliyor;
+            }
+
+            return new RenderStatusDto
+            {
+                RenderJobId = renderJob.Id,
+                ProjectId = renderJob.ProjectId,
+                Durum = effectiveDurum,
+                CiktiYolu = renderJob.CiktiYolu,
+                BaslangicZamani = renderJob.BaslangicZamani,
+                BitisZamani = renderJob.BitisZamani,
+                SureMs = renderJob.SureMs,
+                HataMesaji = renderJob.HataMesaji,
+                Yuzde = effectiveDurum == RenderDurumu.Tamamlandi ? 100 : live?.Yuzde,
+                AsamaMesaji = live?.Mesaj,
+                KalanSaniye = effectiveDurum == RenderDurumu.Tamamlandi ? 0 : live?.KalanSaniye,
+                TamamlananAdim = live?.TamamlananAdim,
+                ToplamAdim = live?.ToplamAdim
+            };
+        }).ToList();
+    }
+
     public async Task<RenderStatusDto> GetRenderStatusAsync(Guid projectId, Guid renderJobId, CancellationToken cancellationToken = default)
     {
         var renderJob = await _context.RenderJobs

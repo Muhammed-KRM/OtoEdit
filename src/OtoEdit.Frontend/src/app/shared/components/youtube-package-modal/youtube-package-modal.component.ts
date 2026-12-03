@@ -330,6 +330,7 @@ import {
           <app-cover-studio
             [projectId]="projectId"
             [projectTitle]="projectTitle"
+            [videoTitleInput]="selectedVideoTitle || coverDesignData()?.videoTitle || projectTitle"
             [currentEditorTime]="currentEditorTime"
             [videoDuration]="videoDuration"
             [initialDesign]="coverDesignData()"
@@ -351,6 +352,7 @@ export class YoutubePackageModalComponent implements OnChanges {
   @Input() currentEditorTime = 0;
   @Input() videoDuration = 1200;
   @Input() initialTab: 'description' | 'cover' = 'description';
+  @Input() selectedVideoTitle = '';
 
   @Output() closed = new EventEmitter<void>();
   @Output() seekToSourceTime = new EventEmitter<number>();
@@ -466,7 +468,8 @@ export class YoutubePackageModalComponent implements OnChanges {
         customInstruction: this.customInstruction.trim() || undefined,
         topHashtagCount: this.topHashtagCount,
         bottomHashtagCount: this.bottomHashtagCount,
-        referenceLinksOverride: validLinks
+        referenceLinksOverride: validLinks,
+        videoTitleOverride: this.selectedVideoTitle?.trim() || this.coverDesignData()?.videoTitle || undefined
       })
       .subscribe({
         next: (desc) => {

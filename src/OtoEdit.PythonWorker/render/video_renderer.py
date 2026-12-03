@@ -465,6 +465,96 @@ class VideoRenderer:
 
         return cleanup_files, per_seg_effective_durations, merge_concat_path
 
+    @staticmethod
+    def _extract_transition_bridges(
+        keep_segments: List[Tuple[float, float]],
+        pre_durations: Optional[List[float]],
+        post_durations: Optional[List[float]],
+    ) -> List[Dict[str, float]]:
+        """Duraklatmalı geçişlerde (hold bridge) eklenen köprülerin render zaman aralıklarını hesaplar."""
+        if not keep_segments or not pre_durations or not post_durations:
+            return []
+
+        bridges: List[Dict[str, float]] = []
+        acc = 0.0
+        count = min(len(pre_durations), len(post_durations))
+        for i in range(count):
+            pre_d = float(pre_durations[i])
+            post_d = float(post_durations[i])
+            bridge_d = post_d - pre_d
+            if bridge_d > 0.05 and i < len(keep_segments):
+                src_a_end = float(keep_segments[i][1])
+                src_b_start = float(keep_segments[i + 1][0]) if (i + 1) < len(keep_segments) else src_a_end
+                bridges.append({
+                    "seg_idx": float(i),
+                    "bridge_render_start": round(acc + pre_d, 3),
+                    "bridge_dur": round(bridge_d, 3),
+                    "src_a_end": src_a_end,
+                    "src_b_start": src_b_start,
+                })
+            acc += post_d
+        return bridges
+
+    @staticmethod
+    def _map_sfx_clips_for_render(
+        sfx_clips: List[Dict[str, Any]],
+        keep_segments: List[Tuple[float, float]],
+        actual_durations: Optional[List[float]],
+        sfx_master_vol: float,
+        transition_bridges: Optional[List[Dict[str, float]]] = None,
+    ) -> List[Dict[str, Any]]:
+        """SFX kliplerini kesimli render zaman çizgisine ve hold-geçiş köprülerine hizalar."""
+        mapped_sfx_clips: List[Dict[str, Any]] = []
+        bridges = transition_bridges or []
+        for sfx in (sfx_clips or []):
+            if not isinstance(sfx, dict):
+                continue
+            new_sfx = dict(sfx)
+            new_sfx["masterGain"] = sfx_master_vol
+            if keep_segments:
+                raw_s = float(sfx.get("start") if sfx.get("start") is not None else sfx.get("timestamp", 0.0))
+                dur_s = float(sfx.get("duration") if sfx.get("duration") is not None else 0.8)
+
+                sfx_token = f"{sfx.get('presetId') or ''} {sfx.get('synthPreset') or ''} {sfx.get('sourceUrl') or ''}".lower()
+                is_tr_sfx = (
+                    bool(sfx.get("isTransitionSfx"))
+                    or str(sfx.get("category") or "").lower() in ("whoosh", "transition")
+                    or any(tok in sfx_token for tok in ("whoosh", "swish", "swoosh"))
+                )
+
+                if is_tr_sfx and bridges:
+                    best_br = None
+                    best_dist = 0.65
+                    for br in bridges:
+                        dist = min(abs(raw_s - br["src_a_end"]), abs(raw_s - br["src_b_start"]))
+                        if dist <= best_dist:
+                            best_dist = dist
+                            best_br = br
+                    if best_br is not None:
+                        aligned_start = round(max(0.0, best_br["bridge_render_start"]), 3)
+                        new_sfx["start"] = aligned_start
+                        new_sfx["timestamp"] = aligned_start
+                        new_sfx["duration"] = round(max(0.15, dur_s), 3)
+                        logger.info(
+                            f"🔊 Geçiş SFX hold-köprüsüne hizalandı ({sfx.get('id', '?')}): "
+                            f"raw={raw_s:.3f}s -> render={aligned_start:.3f}s (dur={new_sfx['duration']:.2f}s)"
+                        )
+                        mapped_sfx_clips.append(new_sfx)
+                        continue
+
+                mapped_sfx_range = TimelineMapper.remap_range(
+                    raw_s, raw_s + max(0.05, dur_s), keep_segments, actual_durations
+                )
+                if mapped_sfx_range is None:
+                    logger.info(f"🔇 SFX kesim bölgesinde kaldığı için atlandı: start={raw_s:.2f}s")
+                    continue
+                m_start, m_end = mapped_sfx_range
+                new_sfx["start"] = round(max(0.0, m_start), 3)
+                new_sfx["timestamp"] = new_sfx["start"]
+                new_sfx["duration"] = round(max(0.1, m_end - m_start), 3)
+            mapped_sfx_clips.append(new_sfx)
+        return mapped_sfx_clips
+
     def render(
         self,
         edl_json: Dict[str, Any],
@@ -533,6 +623,7 @@ class VideoRenderer:
         actual_durations = None
         segment_files: List[str] = []
         merge_concat = None
+        transition_bridges: List[Dict[str, float]] = []
 
         active_video_clips = [
             c for c in (video_clips or [])
@@ -569,12 +660,16 @@ class VideoRenderer:
 
             if transitions and len(segment_files) >= 2:
                 _emit(73, "Sahne geçiş efektleri uygulanıyor...")
+                pre_transition_durations = list(actual_durations) if actual_durations else []
                 segment_files, actual_durations, merge_concat = self.apply_transitions_between_segments(
                     segment_files=segment_files,
                     actual_durations=actual_durations,
                     keep_segments=keep_segments,
                     transitions=transitions,
                     temp_dir=temp_dir,
+                )
+                transition_bridges = self._extract_transition_bridges(
+                    keep_segments, pre_transition_durations, actual_durations
                 )
 
             trimmed_duration = sum(actual_durations) if actual_durations else trimmed_duration
@@ -594,12 +689,16 @@ class VideoRenderer:
 
             if transitions and len(segment_files) >= 2:
                 _emit(73, "Sahne geçiş efektleri uygulanıyor...")
+                pre_transition_durations = list(actual_durations) if actual_durations else []
                 segment_files, actual_durations, merge_concat = self.apply_transitions_between_segments(
                     segment_files=segment_files,
                     actual_durations=actual_durations,
                     keep_segments=keep_segments,
                     transitions=transitions,
                     temp_dir=temp_dir,
+                )
+                transition_bridges = self._extract_transition_bridges(
+                    keep_segments, pre_transition_durations, actual_durations
                 )
 
             trimmed_duration = sum(actual_durations) if actual_durations else trimmed_duration
@@ -777,27 +876,13 @@ class VideoRenderer:
 
         sfx_clips = [] if sfx_master_vol <= 0.001 else (edl_json.get("sfxClips") or settings.get("sfxClips") or [])
         if sfx_clips:
-            mapped_sfx_clips = []
-            for sfx in sfx_clips:
-                if not isinstance(sfx, dict):
-                    continue
-                new_sfx = dict(sfx)
-                new_sfx["masterGain"] = sfx_master_vol
-                if keep_segments:
-                    raw_s = float(sfx.get("start") if sfx.get("start") is not None else sfx.get("timestamp", 0.0))
-                    dur_s = float(sfx.get("duration") if sfx.get("duration") is not None else 0.8)
-                    mapped_sfx_range = TimelineMapper.remap_range(
-                        raw_s, raw_s + max(0.05, dur_s), keep_segments, actual_durations
-                    )
-                    if mapped_sfx_range is None:
-                        logger.info(f"🔇 SFX kesim bölgesinde kaldığı için atlandı: start={raw_s:.2f}s")
-                        continue
-                    m_start, m_end = mapped_sfx_range
-                    new_sfx["start"] = round(max(0.0, m_start), 3)
-                    new_sfx["timestamp"] = new_sfx["start"]
-                    new_sfx["duration"] = round(max(0.1, m_end - m_start), 3)
-                mapped_sfx_clips.append(new_sfx)
-            sfx_clips = mapped_sfx_clips
+            sfx_clips = self._map_sfx_clips_for_render(
+                sfx_clips=sfx_clips,
+                keep_segments=keep_segments,
+                actual_durations=actual_durations,
+                sfx_master_vol=sfx_master_vol,
+                transition_bridges=transition_bridges,
+            )
 
         # Video katmanlarının (B-Roll / PiP type == 'video') kendi seslerini (volume > 0) ses mikserine dahil et
         video_overlay_audio_clips = []

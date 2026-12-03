@@ -1743,7 +1743,13 @@ export class StudioEngineService {
       if (safeVol <= 0.001) {
         return;
       }
-      const rawId = (presetId || 'capcut-swish-large').trim();
+      let rawId = (presetId || '').trim();
+      if (!rawId && customUrl && customUrl.startsWith('sfx://')) {
+        rawId = customUrl.slice(6).replace(/^\/+/, '').trim();
+      }
+      if (!rawId) {
+        rawId = 'capcut-swish-large';
+      }
       const wavIdMap: Record<string, string> = {
         'keyboard-type': 'keyboard-type',
         'keyboard': 'keyboard-type',

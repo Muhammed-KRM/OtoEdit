@@ -192,22 +192,42 @@ class BackgroundRemoverService:
                         keep_mask |= (labels == lbl_idx)
                 alpha = np.where(keep_mask, alpha, 0).astype(np.uint8)
 
-        # 2. Çok zayıf hayalet pikselleri (<10) sıfırla ve kenarı 1px anti-alias yumuşat
-        alpha = np.where(alpha < 10, 0, alpha).astype(np.uint8)
-        soft_alpha = cv2.GaussianBlur(alpha, (3, 3), 0.65)
+        # 1B. Kıyafet / gövde içinde oluşan küçük kapalı delikleri (pinhole) doldur, dış kenarları koru
+        h_img, w_img = alpha.shape
+        total_fg_px = int(np.sum(alpha > 18))
+        inv_mask = (alpha <= 18).astype(np.uint8)
+        inv_num, inv_labels, inv_stats, _ = cv2.connectedComponentsWithStats(inv_mask, connectivity=8)
+        max_hole_area = max(900, int(total_fg_px * 0.008))
+        for h_idx in range(1, inv_num):
+            hx = int(inv_stats[h_idx, cv2.CC_STAT_LEFT])
+            hy = int(inv_stats[h_idx, cv2.CC_STAT_TOP])
+            hw = int(inv_stats[h_idx, cv2.CC_STAT_WIDTH])
+            hh = int(inv_stats[h_idx, cv2.CC_STAT_HEIGHT])
+            harea = int(inv_stats[h_idx, cv2.CC_STAT_AREA])
+            touches_border = hx <= 0 or hy <= 0 or (hx + hw) >= w_img or (hy + hh) >= h_img
+            if not touches_border and harea < max_hole_area:
+                alpha[inv_labels == h_idx] = 255
+
+        # 2. Dış beyaz saç halosu temizliği (1px kenar kırpma + yumuşak anti-alias)
+        alpha = np.where(alpha < 12, 0, alpha).astype(np.uint8)
+        kernel_edge = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        eroded_solid = cv2.erode((alpha > 200).astype(np.uint8), kernel_edge, iterations=1)
+        allowed_band = cv2.dilate(eroded_solid, kernel_edge, iterations=1)
+        alpha = np.where(allowed_band > 0, alpha, 0).astype(np.uint8)
+        soft_alpha = cv2.GaussianBlur(alpha, (3, 3), 0.55)
         alpha = np.where(alpha > 245, alpha, soft_alpha).astype(np.uint8)
 
-        # 3. Foreground Color Decontamination (Mavi/Gri arka plan yansımasını saç/gömlek kenarından sil)
+        # 3. Güçlendirilmiş Foreground Color Decontamination (Saç kenarına gerçek iç saç/ten rengini taşı)
         rgb = out[:, :, :3].astype(np.float32)
-        solid = (alpha >= 232).astype(np.uint8)
-        edge_zone = (alpha > 0) & (alpha < 232)
+        solid = (alpha >= 242).astype(np.uint8)
+        edge_zone = (alpha > 0) & (alpha < 242)
 
         if np.any(solid) and np.any(edge_zone):
             kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
             propagated_rgb = rgb.copy()
             valid = solid.copy()
 
-            for _ in range(4):
+            for _ in range(6):
                 dilated_rgb = cv2.dilate(propagated_rgb * valid[:, :, None], kernel)
                 dilated_valid = cv2.dilate(valid, kernel)
                 newly_filled = (valid == 0) & (dilated_valid > 0)
@@ -216,8 +236,8 @@ class BackgroundRemoverService:
                 propagated_rgb[newly_filled] = dilated_rgb[newly_filled]
                 valid[newly_filled] = 1
 
-            # Yarı saydam kenarlarda arka plan rengini gerçek saç/ten rengiyle değiştir
-            blend_w = np.clip((232.0 - alpha.astype(np.float32)) / 232.0, 0.0, 0.92)[:, :, None]
+            # Yarı saydam saç ve omuz kenarlarında arka plan rengini gerçek iç renkle %98 değiştir
+            blend_w = np.clip((242.0 - alpha.astype(np.float32)) / 242.0, 0.0, 0.98)[:, :, None]
             has_prop = (valid > 0) & edge_zone
             rgb_blended = rgb * (1.0 - blend_w) + propagated_rgb * blend_w
             rgb = np.where(has_prop[:, :, None], rgb_blended, rgb)
@@ -225,6 +245,179 @@ class BackgroundRemoverService:
         out[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
         out[:, :, 3] = alpha
         return out
+
+    @classmethod
+    def _enhance_portrait_clarity(cls, rgba_np: np.ndarray) -> np.ndarray:
+        """Video karesindeki sıkıştırma yumuşaklığını giderip stüdyo netliği (bilateral + unsharp + hafif CLAHE) ekler."""
+        if rgba_np is None or rgba_np.ndim != 3 or rgba_np.shape[2] != 4:
+            return rgba_np
+
+        out = rgba_np.copy()
+        rgb = out[:, :, :3]
+        alpha = out[:, :, 3]
+        fg_mask = (alpha > 15)[:, :, None]
+
+        # 1. Cilt dostu gürültü azaltma + mikro keskinlik (Unsharp Mask)
+        smooth = cv2.bilateralFilter(rgb, d=5, sigmaColor=20, sigmaSpace=20)
+        base = cv2.addWeighted(rgb, 0.72, smooth, 0.28, 0)
+        blurred = cv2.GaussianBlur(base, (0, 0), sigmaX=1.15)
+        sharpened = cv2.addWeighted(base, 1.45, blurred, -0.45, 0)
+
+        # 2. Yalnızca parlaklık (L) kanalında hafif lokal kontrast dengeleme
+        lab = cv2.cvtColor(sharpened, cv2.COLOR_RGB2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=1.35, tileGridSize=(8, 8))
+        l_clahe = clahe.apply(l_ch)
+        l_mix = cv2.addWeighted(l_ch, 0.68, l_clahe, 0.32, 0)
+        enhanced_rgb = cv2.cvtColor(cv2.merge((l_mix, a_ch, b_ch)), cv2.COLOR_LAB2RGB)
+
+        out[:, :, :3] = np.where(fg_mask, enhanced_rgb, rgb)
+        return out
+
+    @classmethod
+    def harmonize_portrait_to_background(
+        cls,
+        portrait_path: str,
+        bg_path: str,
+        output_path: str,
+        rim_side: str = "left",
+        rim_color_hex: Optional[str] = None,
+        rim_strength: float = 0.55,
+        color_match_strength: float = 0.45,
+        ambient_wrap_strength: float = 0.35,
+        bottom_fade_strength: float = 0.30,
+    ) -> Tuple[str, int, int]:
+        """
+        Dekupe edilmiş portreyi arka plan sahnesinin ışık yönü, parlaklığı ve renk sıcaklığına
+        uyarlar; yönlü kenar ışığı (rim light), ortam ışık sarması (light wrap) ve alt karartma uygular.
+        """
+        if not os.path.isfile(portrait_path):
+            raise FileNotFoundError(f"Portre görseli bulunamadı: {portrait_path}")
+        if not os.path.isfile(bg_path):
+            raise FileNotFoundError(f"Arka plan görseli bulunamadı: {bg_path}")
+
+        with Image.open(portrait_path) as p_im:
+            p_rgba = np.array(p_im.convert("RGBA"))
+        with Image.open(bg_path) as b_im:
+            bg_rgb = np.array(b_im.convert("RGB"))
+
+        h, w = p_rgba.shape[:2]
+        rgb = p_rgba[:, :, :3].astype(np.float32)
+        alpha_u8 = p_rgba[:, :, 3]
+        alpha_f = alpha_u8.astype(np.float32) / 255.0
+        fg_bool = alpha_u8 > 32
+
+        if not np.any(fg_bool):
+            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+            Image.fromarray(p_rgba, mode="RGBA").save(output_path, format="PNG", optimize=True)
+            return output_path, w, h
+
+        # 1. Arka plan ışık ve palet analizi
+        bg_small = cv2.resize(bg_rgb, (320, 180), interpolation=cv2.INTER_AREA)
+        bg_lab = cv2.cvtColor(bg_small, cv2.COLOR_RGB2LAB).astype(np.float32)
+        bg_luma = float(np.mean(bg_lab[:, :, 0])) * (100.0 / 255.0)
+        bg_a_mean = float(np.mean(bg_lab[:, :, 1]))
+        bg_b_mean = float(np.mean(bg_lab[:, :, 2]))
+
+        side = (rim_side or "left").lower().strip()
+        if rim_color_hex:
+            rc = _parse_hex_rgb(rim_color_hex, default=(245, 196, 108))
+            rim_rgb = np.array(rc, dtype=np.float32)
+        else:
+            half_w = bg_small.shape[1] // 2
+            region = bg_small[:, :half_w] if side != "right" else bg_small[:, half_w:]
+            hsv_reg = cv2.cvtColor(region, cv2.COLOR_RGB2HSV).astype(np.float32)
+            # Doygun ve parlak vurgu piksellerini seç (kararmış siyahtan ziyade sahnenin ışık rengi)
+            score_map = hsv_reg[:, :, 1] * 0.6 + hsv_reg[:, :, 2] * 0.8
+            thresh = np.percentile(score_map, 85)
+            bright_px = region[score_map >= thresh]
+            if len(bright_px) > 0:
+                med_rgb = np.median(bright_px, axis=0).astype(np.float32)
+                # Çok koyu kalırsa sıcak stüdyo ışığına doğru dengele
+                if np.max(med_rgb) < 90:
+                    med_rgb = med_rgb * 0.5 + np.array([235.0, 185.0, 110.0], dtype=np.float32) * 0.5
+                rim_rgb = np.clip(med_rgb * 1.25, 40.0, 255.0)
+            else:
+                rim_rgb = np.array([245.0, 196.0, 115.0], dtype=np.float32)
+
+        # 2. Adaptif pozlama ve renk sıcaklığı eşitleme
+        cm_strength = max(0.0, min(1.0, float(color_match_strength)))
+        fg_u8 = np.clip(rgb, 0, 255).astype(np.uint8)
+        fg_lab = cv2.cvtColor(fg_u8, cv2.COLOR_RGB2LAB).astype(np.float32)
+        fg_luma = float(np.mean(fg_lab[:, :, 0][fg_bool])) * (100.0 / 255.0)
+        fg_a_mean = float(np.mean(fg_lab[:, :, 1][fg_bool]))
+        fg_b_mean = float(np.mean(fg_lab[:, :, 2][fg_bool]))
+
+        # Canlı ten rengi ve net parlaklık korunur: yüzü asla grileştirmeden yalnızca aşırı patlamayı yumuşat
+        if bg_luma < 52.0 and fg_luma > bg_luma + 8.0:
+            ratio = min(1.0, (fg_luma - bg_luma) / 65.0)
+            rgb_norm = np.clip(rgb / 255.0, 0.0, 1.0)
+            knee_k = 0.09 * cm_strength * ratio
+            curved = (rgb_norm / (1.0 + knee_k * rgb_norm)) * (1.0 + knee_k * 0.65)
+            rgb = np.clip(curved * 255.0, 0.0, 255.0).astype(np.float32)
+
+        # Doğal sıcaklığı/canlılığı koru (çamurlaşma önleyici sıkı sınırlar) + hafif vibrance artışı
+        hsv_fg = cv2.cvtColor(np.clip(rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2HSV).astype(np.float32)
+        hsv_fg[:, :, 1] = np.clip(hsv_fg[:, :, 1] * (1.0 + 0.08 * cm_strength), 0.0, 255.0)
+        rgb = cv2.cvtColor(hsv_fg.astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32)
+
+        fg_lab = cv2.cvtColor(np.clip(rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
+        shift_a = np.clip((bg_a_mean - fg_a_mean) * cm_strength * 0.18, -5.0, 5.0)
+        shift_b = np.clip((bg_b_mean - fg_b_mean) * cm_strength * 0.22, -7.0, 7.0)
+        fg_lab[:, :, 1] = np.clip(fg_lab[:, :, 1] + shift_a, 0.0, 255.0)
+        fg_lab[:, :, 2] = np.clip(fg_lab[:, :, 2] + shift_b, 0.0, 255.0)
+        rgb = cv2.cvtColor(fg_lab.astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+
+        # 3. Yönlü kenar ışığı (Directional Rim Light) + 4. Ortam Işık Sarması (Ambient Light Wrap)
+        solid_mask = (alpha_u8 > 128).astype(np.uint8)
+        dist_in = cv2.distanceTransform(solid_mask, cv2.DIST_L2, 5).astype(np.float32)
+        soft_a = cv2.GaussianBlur(alpha_f, (15, 15), 4.0)
+        gx = cv2.Sobel(soft_a, cv2.CV_32F, 1, 0, ksize=5)
+        gy = cv2.Sobel(soft_a, cv2.CV_32F, 0, 1, ksize=5)
+        grad_mag = np.sqrt(gx * gx + gy * gy) + 1e-6
+        nx = gx / grad_mag
+        ny = gy / grad_mag
+
+        rim_width = max(5.0, w * 0.018)
+        edge_falloff = np.exp(-dist_in / rim_width) * (dist_in > 0.0).astype(np.float32)
+
+        if side == "right":
+            dir_weight = np.clip(-nx * 0.85 - ny * 0.25 + 0.15, 0.0, 1.0)
+        elif side == "both":
+            dir_weight = np.clip(np.abs(nx) * 0.8 + np.maximum(0.0, -ny) * 0.3, 0.0, 1.0)
+        else:
+            dir_weight = np.clip(nx * 0.88 + np.maximum(0.0, -ny) * 0.35 + 0.12, 0.0, 1.0)
+
+        r_str = max(0.0, min(1.0, float(rim_strength)))
+        if r_str > 0.01:
+            rim_mask = (edge_falloff * dir_weight * alpha_f * (r_str * 0.55))[:, :, None]
+            rim_layer = rim_rgb[None, None, :]
+            screened = 255.0 - ((255.0 - rgb) * (255.0 - rim_layer) / 255.0)
+            rgb = rgb * (1.0 - rim_mask) + screened * rim_mask
+
+        wrap_str = max(0.0, min(1.0, float(ambient_wrap_strength)))
+        if wrap_str > 0.01:
+            bg_fit = cv2.resize(bg_rgb, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            k_blur = max(15, (min(w, h) // 24) | 1)
+            bg_blurred = cv2.GaussianBlur(bg_fit, (k_blur, k_blur), 0)
+            wrap_band = np.exp(-dist_in / max(3.5, w * 0.009)) * alpha_f * (wrap_str * 0.28)
+            wrap_w = wrap_band[:, :, None]
+            rgb = rgb * (1.0 - wrap_w) + bg_blurred * wrap_w
+
+        # 5. Alt gövde zemin gölgesi (kapak altına doğal oturtma)
+        bf_str = max(0.0, min(1.0, float(bottom_fade_strength)))
+        if bf_str > 0.01:
+            y_idx = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+            bottom_ramp = np.clip((y_idx - 0.80) / 0.20, 0.0, 1.0)
+            darken = 1.0 - (bottom_ramp * (0.38 * bf_str))
+            rgb = rgb * darken[:, :, None]
+
+        out = p_rgba.copy()
+        out[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        Image.fromarray(out, mode="RGBA").save(output_path, format="PNG", optimize=True)
+        logger.info(f"[BG_REMOVE:HARMONIZE] Portre arka planla uyumlandı ({w}x{h}, rim={side}, str={r_str:.2f}) -> {output_path}")
+        return output_path, w, h
 
     @classmethod
     def remove_portrait_studio(
@@ -250,7 +443,7 @@ class BackgroundRemoverService:
             output_path = os.path.join(dir_name, f"{base_name}_studio_cutout.png")
 
         cache_key = cls._get_cache_key(
-            "remove_portrait_studio_v2",
+            "remove_portrait_studio_v5",
             image_path,
             {"crop": auto_crop, "nanobanana": use_nanobanana_enhance},
         )
@@ -288,6 +481,7 @@ class BackgroundRemoverService:
                     )
                     rgba_np = np.array(cut_pil.convert("RGBA"))
                     refined_np = cls._decontaminate_and_refine_alpha(rgba_np)
+                    refined_np = cls._enhance_portrait_clarity(refined_np)
                     rgba_img = Image.fromarray(refined_np, mode="RGBA")
 
             if rgba_img is None:
@@ -334,8 +528,10 @@ class BackgroundRemoverService:
 
         endpoint = f"{base_root}/v1beta/models/gemini-3.1-flash-image:generateContent?key={proxy_key}"
         prompt_text = (
-            "Keep this exact person's face, expression, clothing, and hand pose 100% identical without altering identity. "
-            "Place the person cleanly isolated on a pure flat solid white background (#FFFFFF) with crisp professional YouTube studio rim lighting and sharp focus."
+            "Keep this exact person's face, identity, glasses/hair, clothing, and hand pose 100% identical. "
+            "Remove harsh webcam glare and blown highlights on skin and shirt; re-render with crisp 85mm DSLR editorial documentary portrait sharpness, "
+            "rich natural skin tones, balanced soft studio key light from the left and gentle shadow falloff on the right, "
+            "cleanly isolated on a pure flat solid white background (#FFFFFF) with zero artifacts."
         )
         body = json.dumps({
             "contents": [{

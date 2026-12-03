@@ -28,9 +28,46 @@ export interface YoutubeDescriptionData {
 }
 
 export interface CoverHeadlineSuggestion {
+  videoTitle?: string;
+  angleTag?: string;
   topWhiteLine: string;
   middleYellowLine: string;
   bottomRedBadge: string;
+  backgroundPrompt?: string;
+  visualRationale?: string;
+}
+
+export interface HarmonizePortraitRequest {
+  portraitAssetKey: string;
+  backgroundAssetKey: string;
+  rimSide?: 'left' | 'right' | 'both' | string;
+  rimColorHex?: string;
+  rimStrength?: number;
+  colorMatchStrength?: number;
+}
+
+export interface GenerateFreeformImageRequest {
+  prompt: string;
+  aspectRatio?: string;
+  stylePreset?: string;
+  includeText?: boolean;
+  textOverlayInstruction?: string;
+  projectId?: string;
+}
+
+export interface FreeformImageResult {
+  assetKey: string;
+  width: number;
+  height: number;
+  promptUsed: string;
+  providerUsed: string;
+  projectScope: string;
+}
+
+export interface CoverEraseStroke {
+  points: number[];
+  size: number;
+  hardness?: number;
 }
 
 export interface CoverConceptResult {
@@ -79,7 +116,8 @@ export type CoverLayerType =
   | 'shape_rect'
   | 'text'
   | 'frame_border'
-  | 'image';
+  | 'image'
+  | 'brush';
 
 export interface CoverLayer {
   id: string;
@@ -92,6 +130,7 @@ export interface CoverLayer {
   scaleX: number;
   scaleY: number;
   rotation: number;
+  skewX?: number;
   opacity: number;
   visible: boolean;
   locked: boolean;
@@ -128,10 +167,28 @@ export interface CoverLayer {
   shadowOffsetX?: number;
   shadowOffsetY?: number;
   shadowOpacity?: number;
+
+  // Photoshop Katman Stili, Karışım Modu & Non-Destructive Renk/Maske Özellikleri
+  blendMode?: string;
+  saturation?: number;
+  hue?: number;
+  warmth?: number;
+  sharpen?: number;
+  rimGlowColor?: string;
+  rimGlowBlur?: number;
+  rimGlowOpacity?: number;
+  gradientColor1?: string;
+  gradientColor2?: string;
+  gradientAngle?: number;
+  shapeKind?: 'rect' | 'circle' | 'line' | 'arrow' | 'gradient_vignette' | string;
+  points?: number[];
+  eraseStrokes?: CoverEraseStroke[];
+  baseAssetKey?: string | null;
 }
 
 export interface CoverDesign {
   templateId: string;
+  videoTitle?: string;
   canvasWidth: number;
   canvasHeight: number;
   aiPrompt?: string;
@@ -152,6 +209,7 @@ export interface GenerateYoutubeDescriptionRequest {
   bottomHashtagCount?: number;
   overrideProvider?: string;
   referenceLinksOverride?: YoutubeReferenceLink[];
+  videoTitleOverride?: string;
 }
 
 export interface SaveYoutubeDescriptionRequest {
@@ -170,4 +228,18 @@ export interface ChannelYoutubePreset {
   referenceSectionHeader: string;
   chaptersSectionHeader: string;
   referenceLinks: YoutubeReferenceLink[];
+}
+
+export interface AiCompositePortraitRequest {
+  backgroundAssetKey: string;
+  portraitAssetKey: string;
+  speakerSide?: 'left' | 'right';
+  customInstruction?: string;
+}
+
+export interface AiCompositePortraitResult {
+  assetKey: string;
+  providerUsed: string;
+  width: number;
+  height: number;
 }

@@ -6,6 +6,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/project-list/project-list.component').then(m => m.ProjectListComponent)
   },
   {
+    path: 'photo-studio',
+    loadComponent: () => import('./features/photo-studio/photo-studio-page.component').then(m => m.PhotoStudioPageComponent)
+  },
+  {
     path: 'project/:id',
     loadComponent: () => import('./features/project-detail/project-detail.component').then(m => m.ProjectDetailComponent)
   },

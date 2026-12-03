@@ -28,6 +28,17 @@ public class RenderController : ControllerBase
     }
 
     /// <summary>
+    /// Projeye ait geçmiş ve aktif render işlerini en yeniden eskiye doğru listeler.
+    /// </summary>
+    [HttpGet("api/projects/{projectId:guid}/renders")]
+    [ProducesResponseType(typeof(List<RenderStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetProjectRenders(Guid projectId, CancellationToken cancellationToken)
+    {
+        var list = await _renderService.GetProjectRendersAsync(projectId, cancellationToken);
+        return Ok(list);
+    }
+
+    /// <summary>
     /// Belirtilen render işinin durumunu getirir.
     /// </summary>
     [HttpGet("api/projects/{projectId:guid}/render/{renderJobId:guid}")]

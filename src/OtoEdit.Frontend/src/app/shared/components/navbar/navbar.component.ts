@@ -58,6 +58,12 @@ import { SettingsModalComponent } from '../settings-modal/settings-modal.compone
             <span class="text-slate-400 hidden sm:inline">{{ signalr.isConnected() ? 'Canlı Senkron' : 'Bağlanıyor...' }}</span>
           </div>
 
+          <a
+            routerLink="/photo-studio"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-amber-500/15 to-purple-500/15 hover:from-amber-500/25 hover:to-purple-500/25 text-amber-300 border border-amber-500/30 transition-all">
+            🎨 Foto Stüdyo
+          </a>
+
           <a routerLink="/" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">
             Projelerim
           </a>

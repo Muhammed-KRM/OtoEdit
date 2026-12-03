@@ -121,10 +121,57 @@ class VisionRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, res)
                 return
 
+            if self.path == "/internal/vision/harmonize-portrait":
+                from services.bg_remover import BackgroundRemoverService
+                from services.minio_client import MinioClient
+                project_id = str(data.get("projectId") or "photo-studio").strip()
+                portrait_key = str(data.get("portraitAssetKey") or "").strip()
+                bg_key = str(data.get("backgroundAssetKey") or "").strip()
+                if not portrait_key or not bg_key:
+                    self._send_json(400, {"error": "portraitAssetKey ve backgroundAssetKey zorunludur."})
+                    return
+
+                rim_side = str(data.get("rimSide") or "left").strip()
+                rim_color_hex = data.get("rimColorHex")
+                rim_strength = float(data.get("rimStrength") if data.get("rimStrength") is not None else 0.55)
+                color_match_strength = float(data.get("colorMatchStrength") if data.get("colorMatchStrength") is not None else 0.45)
+
+                minio = MinioClient()
+                tmp_dir = tempfile.mkdtemp(prefix="harmonize_")
+                try:
+                    p_path = os.path.join(tmp_dir, "portrait.png")
+                    b_path = os.path.join(tmp_dir, "background" + (os.path.splitext(bg_key)[1] or ".jpg"))
+                    out_path = os.path.join(tmp_dir, "harmonized.png")
+                    minio.download_file(portrait_key, p_path)
+                    minio.download_file(bg_key, b_path)
+                    _, w, h = BackgroundRemoverService.harmonize_portrait_to_background(
+                        portrait_path=p_path,
+                        bg_path=b_path,
+                        output_path=out_path,
+                        rim_side=rim_side,
+                        rim_color_hex=rim_color_hex,
+                        rim_strength=rim_strength,
+                        color_match_strength=color_match_strength,
+                    )
+                    import time
+                    out_key = f"assets/{project_id}/cover_speaker_harmonized_{int(time.time()*1000)}.png"
+                    minio.upload_file(out_path, out_key, content_type="image/png")
+                    self._send_json(200, {
+                        "assetKey": out_key,
+                        "width": w,
+                        "height": h,
+                        "timestampSec": 0.0,
+                        "engine": "studio-harmonize-v1",
+                    })
+                finally:
+                    import shutil
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                return
+
             if self.path == "/internal/vision/cutout-asset":
                 from services.bg_remover import BackgroundRemoverService
                 from services.minio_client import MinioClient
-                project_id = str(data.get("projectId") or "").strip()
+                project_id = str(data.get("projectId") or "photo-studio").strip()
                 source_asset_key = str(data.get("sourceAssetKey") or "").strip()
                 if not project_id or not source_asset_key:
                     self._send_json(400, {"error": "projectId ve sourceAssetKey zorunludur."})

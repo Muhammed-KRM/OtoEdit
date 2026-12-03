@@ -23,14 +23,23 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
           <p class="text-slate-400 text-sm mt-1">Yapay zeka ile düzenlenen videolarınız ve kurgu projeleriniz.</p>
         </div>
 
-        <button 
-          (click)="showCreateModal.set(true)"
-          class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-blue to-brand-indigo hover:from-blue-600 hover:to-indigo-600 text-white font-medium text-sm shadow-glow-sm hover:shadow-glow-md transition-all active:scale-95">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
-          </svg>
-          Yeni Proje Oluştur
-        </button>
+        <div class="flex flex-wrap items-center gap-3">
+          <a
+            routerLink="/photo-studio"
+            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-brand-cyan/20 hover:from-amber-500/35 hover:to-purple-500/35 text-amber-200 border border-amber-400/40 font-semibold text-sm transition-all">
+            <span>🎨</span>
+            <span>Fotoğraf &amp; AI Görsel Stüdyosu</span>
+          </a>
+
+          <button 
+            (click)="showCreateModal.set(true)"
+            class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-blue to-brand-indigo hover:from-blue-600 hover:to-indigo-600 text-white font-medium text-sm shadow-glow-sm hover:shadow-glow-md transition-all active:scale-95">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+            </svg>
+            Yeni Proje Oluştur
+          </button>
+        </div>
       </div>
 
       <!-- Loading State -->

@@ -126,7 +126,9 @@ public class YoutubePackageManager : IYoutubePackageService
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
 
-        string projectTitle = project?.Ad ?? "Video Projesi";
+        string projectTitle = !string.IsNullOrWhiteSpace(request.VideoTitleOverride)
+            ? request.VideoTitleOverride.Trim()
+            : (project?.Ad ?? "Video Projesi");
         var preset = await GetChannelPresetAsync(cancellationToken);
 
         var referenceLinks = (request.ReferenceLinksOverride != null && request.ReferenceLinksOverride.Count > 0)
@@ -1311,97 +1313,209 @@ public class YoutubePackageManager : IYoutubePackageService
     {
         var edlDto = await _edlService.GetEdlAsync(projectId, cancellationToken);
         var project = await _dbContext.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
-        string projectTitle = project?.Ad ?? "Video Projesi";
+        string rawProjectTitle = project?.Ad ?? "Video Projesi";
+        string targetVideoTitle = !string.IsNullOrWhiteSpace(request?.VideoTitle)
+            ? request.VideoTitle.Trim()
+            : rawProjectTitle;
 
         var pkg = await GetYoutubePackageAsync(projectId, cancellationToken);
-        string contextText;
+        var proj = SequenceTimelineProjector.Project(edlDto.Edl);
+
+        var ctxSb = new StringBuilder(8500);
+        if (pkg.Description?.Chapters != null && pkg.Description.Chapters.Count > 0)
+        {
+            ctxSb.AppendLine("=== VİDEO BÖLÜM BAŞLIKLARI ===");
+            foreach (var ch in pkg.Description.Chapters)
+            {
+                ctxSb.AppendLine($"- [{ch.FormattedTime}] {ch.Title}");
+            }
+            ctxSb.AppendLine();
+        }
         if (pkg.Description?.SummaryParagraphs != null && pkg.Description.SummaryParagraphs.Count > 0)
         {
-            contextText = string.Join("\n\n", pkg.Description.SummaryParagraphs);
+            ctxSb.AppendLine("=== VİDEO ÖZETİ ===");
+            ctxSb.AppendLine(string.Join("\n\n", pkg.Description.SummaryParagraphs));
+            ctxSb.AppendLine();
         }
-        else
+
+        if (proj.Lines.Count > 0)
         {
-            var proj = SequenceTimelineProjector.Project(edlDto.Edl);
-            contextText = string.Join(' ', proj.Lines.Take(40).Select(l => l.Text));
-            if (contextText.Length > 6000) contextText = contextText[..6000];
+            ctxSb.AppendLine("=== VİDEODAN ÖRNEK KONUŞMALAR (BAŞ, ORTA, ZİRVE, KAPANIŞ) ===");
+            int step = Math.Max(1, proj.Lines.Count / 42);
+            for (int i = 0; i < proj.Lines.Count; i += step)
+            {
+                var line = proj.Lines[i];
+                ctxSb.AppendLine($"[{line.FormattedRenderTime}] {line.Text}");
+                if (ctxSb.Length >= 7800) break;
+            }
         }
+
+        string contextText = ctxSb.ToString();
+        if (contextText.Length > 8200) contextText = contextText[..8200];
 
         string sysPrompt = """
-            Sen "Arayış" YouTube kanalının kapak (thumbnail) sanat yönetmenisin.
-            Kanalın imza kapak şablonu sol tarafta 3 ayrı metin katmanından, sağ tarafta konuşmacı portresinden ve arkada konuya özel sinematik bir konsept görselden oluşur.
+            Sen "Arayış" YouTube kanalının (belgesel derinlikli felsefe, psikoloji, bilim ve İslam düşüncesi kanalı) baş editörü ve kapak (thumbnail) sanat yönetmenisin.
+            Kanalın imza kapak düzeni:
+            - Sol tarafta 3 satırlı çarpıcı tipografi (1. Beyaz üst satır, 2. Sarı büyük vurgu satırı, 3. Beyaz dikdörtgen rozet içinde KIRMIZI seri/konu başlığı)
+            - Sağ tarafta konuşmacının net fotoğrafı
+            - Arkada ise videonun gerçek fikrine oturan, SİNEMATİK & GERÇEKÇİ (ASLA ucuz "AI slop" olmayan!) bir atmosferik sahne yer alır.
 
-            GÖREVİN:
-            1. Videonun konusuna tam oturan, merak ve tıklama oranı (CTR) çok yüksek 5 FARKLI Türkçe kapak başlığı seti üret:
-               - "topWhiteLine": Üstteki beyaz kalın satır (1 ila 3 kısa kelime, BÜYÜK HARF, örn: "BEYNİMİZ BİZDEN", "BENCE", "KARARLARIMIZI")
-               - "middleYellowLine": Ortadaki sarı dev vurgu satırı (1 ila 4 vurucu kelime, BÜYÜK HARF, 2 satırsa arasına \n koy, örn: "ÖNCE Mİ KARAR\nVERİYOR?", "MANTIKSIZ !", "ALGORİTMALAR MI\nYÖNETİYOR?")
-               - "bottomRedBadge": Beyaz şerit içindeki bordo seri/konu başlığı (2 ila 4 kelime, BÜYÜK HARF, örn: "ÖZGÜR İRADE #3", "MANTIK İLMİ NEDİR?")
-            2. Nano Banana 2 (gemini-3.1-flash-image) görsel üretim modeli için zengin bir İNGİLİZCE konsept arka plan istemi ("backgroundPrompt") yaz:
-               - Videonun felsefi/bilimsel metaforlarını (ör. kukla ipleri, parlayan nöron ağları, dijital gözetim kodları, antik/İslam filozofları silüetleri vb. konuya göre) sol ve orta kadrajda dramatik sinematik ışıkla betimle.
-               - SAĞ ÜÇTE BİRLİK ALAN konuşmacı portresi yerleşeceği için daha sade, koyu ve atmosferik bırakılmalı ("darker clean atmospheric space on the right third for a portrait subject").
-               - Görselde KESİNLİKLE YAZI OLMAMALI ("strictly NO text, NO letters, NO words, NO numbers, NO watermarks, 16:9 widescreen").
+            KRİTİK TİPOGRAFİ KURALLARI (ASLA TAŞMA OLMASIN!):
+            - "topWhiteLine": EN FAZLA 15 KARAKTER, 1-2 KISA KELİME, BÜYÜK HARF. (Örn: "KARARLARIMIZ", "KAPISI AÇIK", "BEYNİN SENİ", "DÜŞÜNÜYORUM"). Uzun tek kelimeler veya 3+ kelimelik satırlar YASAK!
+            - "middleYellowLine": 1 veya 2 satır (arada \n), HER SATIR EN FAZLA 14 KARAKTER, BÜYÜK HARF. (Örn: "SANA AİT\nDEĞİL Mİ?", "DİJİTAL\nHÜCRE!", "KUKLA MI\nSEÇİCİ Mİ?", "ÖZGÜR\nMÜYÜZ?"). Her kelimenin satıra sığması zorunludur!
+            - "bottomRedBadge": Beyaz zemin üzerine kırmızı yazılacak kısa konu/seri rozeti, EN FAZLA 24 KARAKTER, BÜYÜK HARF. Kullanıcının belirttiği video ismi/seri varsa ondan türet (Örn: "ÖZGÜR İRADE #3").
+            - "videoTitle": YouTube aramaları ve anasayfa için 52-74 karakterlik, clickbait olmayan ama merak uyandıran güçlü Türkçe YouTube video başlığı önerisi.
+            - "angleTag": 1-2 kelimelik yaklaşım etiketi (Örn: "Psikopolitika", "Algoritma Tuzağı", "Zihinsel Kale").
+            - "visualRationale": Bu kapağın ve görsel metaforun neden videonun gerçek içeriğine oturduğunu açıklayan 1 cümlelik Türkçe gerekçe.
 
-            SADECE AŞAĞIDAKİ GEÇERLİ JSON ŞEMASINI DÖNDÜR:
+            KRİTİK GÖRSEL SANAT YÖNETMENLİĞİ ("backgroundPrompt" - SOMUT ANLATIM, SOL ODAK + TEMİZ SAĞ ALAN):
+            - İzleyici kapağa 0.5 saniye baktığında konuyu hemen anlamalı! Karmaşık, soyut, ne anlattığı belirsiz semboller (anlamsız daireler, geometrik soyutlamalar) YASAK!
+            - SOMUT NESNE & SAHNE: Konunun tam merkezindeki somut, tanıdık bir objeyi/sahneyi seç (ör. algoritma videosuysa parlayan bir akıllı telefon / ekran akışı ve ekrandan inip bir insanı çeken kukla ipleri; beyin videosuysa MRI ekranı/sinapslar; zaman videosuysa çatlayan kum saati).
+            - KOMPOZİSYON YERLEŞİMİ (ÇOK KRİTİK): Ana dikkat çekici obje mutlaka **SOL ve ORTA-SOL alana (x: %5 ile %58 arası)** yerleştirilmeli! SAĞ üçte birlik alan (`x: %58..%100`) temiz, sade ve koyu gece mavisi atmosferde bırakılmalı çünkü orada öndeki konuşmacı portresi duracak — asla konuşmacının arkasına önemli bir nesne koyup gizleme!
+            - RENK TEORİSİ: Derin gece mavisi / lacivert zemin (#060C18) üzerinde sol/orta-sol nesneden taşan yüksek kontrastlı sıcak altın/turuncu ve camgöbeği/elektrik mavisi ışık vurguları kullan; sol üst yazı alanı koyu ve sakin kalsın.
+            - Görselde KESİNLİKLE YAZI OLMAMALI: "concrete immediately understandable subject positioned clearly on the LEFT side, clean dark atmospheric backdrop on the RIGHT side for foreground speaker, deep midnight navy background with high-contrast amber-gold and cyan lighting, strictly NO text, NO letters, NO words, NO numbers, NO watermarks, 16:9 widescreen".
+
+            SADECE AŞAĞIDAKİ GEÇERLİ JSON ŞEMASINI DÖNDÜR (5 farklı konsept):
             {
               "headlines": [
                 {
-                  "topWhiteLine": "BEYNİMİZ BİZDEN",
-                  "middleYellowLine": "ÖNCE Mİ KARAR\nVERİYOR?",
-                  "bottomRedBadge": "ÖZGÜR İRADE #3"
+                  "angleTag": "Psikopolitika",
+                  "videoTitle": "Özgür İrade Bir Yanılsama mı? Algoritmalar, Hukuk ve İrade",
+                  "topWhiteLine": "KAPISI AÇIK",
+                  "middleYellowLine": "DİJİTAL\nHÜCRE!",
+                  "bottomRedBadge": "ÖZGÜR İRADE #3",
+                  "visualRationale": "Byung-Chul Han'ın gözetim hapishanesi yerine konforlu dijital hücre metaforunu somutlaştırır.",
+                  "backgroundPrompt": "..."
                 }
               ],
-              "backgroundPrompt": "16:9 widescreen dark cinematic conceptual scene..."
+              "backgroundPrompt": "..."
             }
             """;
 
         string hintLine = string.IsNullOrWhiteSpace(request?.CustomHint)
             ? string.Empty
-            : $"\nKullanıcının Özel Kapak Notu: {request.CustomHint.Trim()}";
+            : $"\nKullanıcının Özel Kapak Yönergesi: {request.CustomHint.Trim()}";
 
-        string usrPrompt = $"Proje Başlığı: {projectTitle}{hintLine}\n\nVideo İçerik Özeti:\n{contextText}";
+        string usrPrompt = $"Hedef Video Başlığı / Seri: {targetVideoTitle} (Proje: {rawProjectTitle}){hintLine}\n\nVideonun Tam İçerik Haritası:\n{contextText}";
 
         var aiSettings = await _aiSettingsService.GetSettingsAsync(cancellationToken);
         string proxyUrl = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyUrl) ? aiSettings.AntigravityProxyUrl : _proxyUrlFallback;
         string? proxyKey = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyKey) ? aiSettings.AntigravityProxyKey : _proxyKeyFallback;
+        string configuredProxyModel = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyModel) ? aiSettings.AntigravityProxyModel : _proxyModelFallback;
 
-        // %100 Gemini zinciri (Claude kullanılmaz!)
-        var geminiChain = new[] { "gemini-3.8-flash-tiered", "gemini-3.8-flash-high", "gemini-4-argon-high", "gemini-3.5-flash-lite" };
-        foreach (var modelName in geminiChain)
+        var attempts = new List<(string ProviderName, Func<Task<string?>> Call)>();
+
+        if (!string.IsNullOrWhiteSpace(proxyUrl) && !string.IsNullOrWhiteSpace(proxyKey))
         {
-            if (string.IsNullOrWhiteSpace(proxyUrl) || string.IsNullOrWhiteSpace(proxyKey))
-                break;
+            var proxyModels = new List<(string Model, int TimeoutSec)>();
+            if (!string.IsNullOrWhiteSpace(configuredProxyModel) &&
+                !configuredProxyModel.StartsWith("claude", StringComparison.OrdinalIgnoreCase))
+            {
+                proxyModels.Add((configuredProxyModel, 22));
+            }
+            foreach (var fb in new[]
+            {
+                ("gemini-3.5-flash-lite", 20),
+                ("gemini-2.5-flash", 20),
+                ("gemini-3.8-flash-high", 22),
+                ("gemini-4-argon-high", 22)
+            })
+            {
+                if (!proxyModels.Any(x => x.Model.Equals(fb.Item1, StringComparison.OrdinalIgnoreCase)))
+                {
+                    proxyModels.Add(fb);
+                }
+            }
 
+            foreach (var (mName, tSec) in proxyModels)
+            {
+                string capturedModel = mName;
+                int capturedTimeout = tSec;
+                attempts.Add(($"antigravity:{capturedModel}", () => CallOpenAiCompatibleAsync(
+                    proxyUrl, proxyKey, capturedModel, sysPrompt, usrPrompt, capturedTimeout, cancellationToken)));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(aiSettings.OpenRouterApiKey))
+        {
+            attempts.Add(($"openrouter:{aiSettings.OpenRouterModel}", () => CallOpenAiCompatibleAsync(
+                aiSettings.OpenRouterBaseUrl,
+                aiSettings.OpenRouterApiKey,
+                aiSettings.OpenRouterModel,
+                sysPrompt,
+                usrPrompt,
+                timeoutSeconds: 25,
+                cancellationToken,
+                new Dictionary<string, string>
+                {
+                    ["HTTP-Referer"] = "https://otoedit.local",
+                    ["X-Title"] = "OtoEdit"
+                })));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_groqApiKey) && _groqApiKey.StartsWith("gsk_", StringComparison.Ordinal))
+        {
+            attempts.Add(($"groq:{_groqModel}", () => CallOpenAiCompatibleAsync(
+                "https://api.groq.com/openai/v1", _groqApiKey, _groqModel, sysPrompt, usrPrompt, 25, cancellationToken)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(_geminiApiKey) && _geminiApiKey.StartsWith("AIza", StringComparison.Ordinal))
+        {
+            attempts.Add(($"gemini:{_geminiModel}", async () =>
+            {
+                var googleAi = new GoogleAI(_geminiApiKey);
+                var model = googleAi.GenerativeModel(_geminiModel);
+                var resp = await model.GenerateContent($"{sysPrompt}\n\n{usrPrompt}");
+                return resp.Text;
+            }));
+        }
+
+        foreach (var (providerName, callFn) in attempts)
+        {
             try
             {
-                string? raw = await CallOpenAiCompatibleAsync(proxyUrl, proxyKey, modelName, sysPrompt, usrPrompt, 45, cancellationToken);
+                string? raw = await callFn();
                 if (!string.IsNullOrWhiteSpace(raw))
                 {
                     string cleaned = ExtractJsonObject(raw);
                     var parsed = JsonSerializer.Deserialize<CoverConceptResultDto>(cleaned, JsonOpts);
-                    if (parsed != null && parsed.Headlines.Count > 0 && !string.IsNullOrWhiteSpace(parsed.BackgroundPrompt))
+                    if (parsed != null && parsed.Headlines.Count > 0)
                     {
-                        parsed.ProviderUsed = $"antigravity:{modelName}";
+                        if (string.IsNullOrWhiteSpace(parsed.BackgroundPrompt))
+                        {
+                            parsed.BackgroundPrompt = parsed.Headlines[0].BackgroundPrompt
+                                ?? "35mm editorial documentary film still, moody chiaroscuro obsidian architectural corridor with warm amber tungsten light beam on the left and subtle dark glass reflections, calm dark atmospheric negative space on the right third, natural film grain, strictly NO text, NO letters, NO words, NO watermark, 16:9 widescreen.";
+                        }
+                        foreach (var h in parsed.Headlines)
+                        {
+                            if (string.IsNullOrWhiteSpace(h.BackgroundPrompt))
+                                h.BackgroundPrompt = parsed.BackgroundPrompt;
+                        }
+                        parsed.ProviderUsed = providerName;
                         return parsed;
                     }
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning("Kapak konsepti üretiminde {Model} uyarısı: {Message}", modelName, ex.Message);
+                _logger.LogWarning("Kapak konsepti üretiminde {Provider} uyarısı: {Message}", providerName, ex.Message);
             }
         }
 
         // Yerel emniyet yedeği
-        string upperTitle = projectTitle.ToUpper(TrCulture);
+        string upperTitle = targetVideoTitle.ToUpper(TrCulture);
+        if (upperTitle.Length > 24) upperTitle = rawProjectTitle.ToUpper(TrCulture);
+        string fallbackBgPrompt = "35mm editorial documentary photograph of an empty dimly lit classical hall blending into sleek dark glass reflections on the left, subtle warm amber rim light illuminating dust motes and antique brass balance scales in shadow, calm dark atmospheric negative space on the right third for portrait integration, shallow depth of field, natural film grain, strictly NO text, NO letters, NO words, NO watermark, 16:9 widescreen.";
         return new CoverConceptResultDto
         {
             ProviderUsed = "fallback",
             Headlines = new List<CoverHeadlineSuggestionDto>
             {
-                new() { TopWhiteLine = "GERÇEKTEN", MiddleYellowLine = "ÖZGÜR MÜYÜZ?", BottomRedBadge = upperTitle },
-                new() { TopWhiteLine = "KARARLARIMIZI", MiddleYellowLine = "KİM VERİYOR?", BottomRedBadge = upperTitle },
-                new() { TopWhiteLine = "GÖRÜNMEZ", MiddleYellowLine = "KUŞATMA !", BottomRedBadge = upperTitle }
+                new() { AngleTag = "İrade Sorgusu", VideoTitle = $"{targetVideoTitle}: Seçimlerimiz Gerçekten Bize mi Ait?", TopWhiteLine = "SEÇİMLERİN", MiddleYellowLine = "SANA AİT\nDEĞİL Mİ?", BottomRedBadge = upperTitle, BackgroundPrompt = fallbackBgPrompt, VisualRationale = "Videonun ana sorusunu net ve taşmasız tipografiyle vurgular." },
+                new() { AngleTag = "Psikopolitika", VideoTitle = $"Algoritma Çağında Hürriyet: {targetVideoTitle}", TopWhiteLine = "KAPISI AÇIK", MiddleYellowLine = "DİJİTAL\nHÜCRE!", BottomRedBadge = upperTitle, BackgroundPrompt = fallbackBgPrompt, VisualRationale = "Modern görünmez yönlendirme ve rıza yanılsamasını öne çıkarır." },
+                new() { AngleTag = "Zihinsel Kale", VideoTitle = $"Yapay Zeka ve Hür İrade Çatışması ({targetVideoTitle})", TopWhiteLine = "ZİHİNSEL", MiddleYellowLine = "KALE\nSAVUNMASI", BottomRedBadge = upperTitle, BackgroundPrompt = fallbackBgPrompt, VisualRationale = "Gazzâlî, Mâtürîdî ve İkbal eksenindeki çıkış yoluna odaklanır." }
             },
-            BackgroundPrompt = "16:9 widescreen dark cinematic conceptual philosophical illustration, glowing neural pathways and subtle puppet strings in deep navy and warm gold rim light on the left, darker clean atmospheric negative space on the right third for portrait placement, strictly NO text, NO letters, NO words, NO watermark."
+            BackgroundPrompt = fallbackBgPrompt
         };
     }
 
@@ -1419,8 +1533,96 @@ public class YoutubePackageManager : IYoutubePackageService
 
         string enforcedPrompt = rawPrompt.Contains("no text", StringComparison.OrdinalIgnoreCase)
             ? rawPrompt
-            : $"{rawPrompt}. 16:9 widescreen aspect ratio, darker clean space on the right side, strictly NO text, NO letters, NO words, NO watermark.";
+            : $"{rawPrompt}. 35mm editorial cinema look, calm dark space on the right third for portrait blending, strictly NO text, NO letters, NO words, NO watermark.";
 
+        var (imageBytes, mimeType, providerUsed) = await GenerateImageBytesWithFallbackAsync(
+            enforcedPrompt, "16:9", 1920, 1080, allowText: false, cancellationToken);
+
+        string ext = mimeType.Contains("png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
+        long stamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string assetKey = $"assets/{projectId}/cover_bg_{stamp}.{ext}";
+
+        using var ms = new MemoryStream(imageBytes);
+        await _fileStorageService.UploadFileAsync(assetKey, ms, mimeType, cancellationToken);
+
+        return new CoverBackgroundResultDto
+        {
+            AssetKey = assetKey,
+            PromptUsed = enforcedPrompt,
+            ProviderUsed = providerUsed
+        };
+    }
+
+    public async Task<FreeformImageResultDto> GenerateFreeformImageAsync(
+        GenerateFreeformImageRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        string rawPrompt = request?.Prompt?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPrompt))
+        {
+            throw new BusinessException("Görsel üretmek için bir istem (prompt) yazmalısınız.");
+        }
+
+        string ratio = string.IsNullOrWhiteSpace(request?.AspectRatio) ? "16:9" : request.AspectRatio.Trim();
+        var (w, h) = ratio switch
+        {
+            "9:16" => (1080, 1920),
+            "1:1" => (1080, 1080),
+            "4:5" => (1080, 1350),
+            "4:3" => (1440, 1080),
+            _ => (1920, 1080)
+        };
+
+        string styleSuffix = (request?.StylePreset ?? "editorial_cinema").ToLowerInvariant() switch
+        {
+            "photorealistic" => "high-resolution editorial DSLR photography, realistic textures, natural depth of field, authentic lighting",
+            "minimal_studio" => "clean minimalist photography studio aesthetic, balanced softbox lighting, refined composition",
+            "fine_art" => "museum quality fine-art editorial illustration, rich chiaroscuro lighting, painterly depth",
+            "freeform" => "high resolution, crisp details",
+            _ => "35mm documentary cinema photography, natural color grading, dramatic chiaroscuro lighting, film grain, authentic tactile mood"
+        };
+
+        bool includeText = request?.IncludeText ?? false;
+        string textDirective = includeText
+            ? (!string.IsNullOrWhiteSpace(request?.TextOverlayInstruction)
+                ? $"Cleanly integrate this typography into the composition: \"{request.TextOverlayInstruction.Trim()}\"."
+                : "Integrate typography cleanly if requested in the prompt.")
+            : "strictly NO text, NO letters, NO words, NO watermarks.";
+
+        string finalPrompt = $"{rawPrompt}. Style: {styleSuffix}. Composition aspect ratio {ratio} ({w}x{h}). {textDirective}";
+
+        var (imageBytes, mimeType, providerUsed) = await GenerateImageBytesWithFallbackAsync(
+            finalPrompt, ratio, w, h, allowText: includeText, cancellationToken);
+
+        string scope = string.IsNullOrWhiteSpace(request?.ProjectId)
+            ? "photo-studio"
+            : request.ProjectId.Trim().Trim('/');
+        string ext = mimeType.Contains("png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
+        long stamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string assetKey = $"assets/{scope}/studio_ai_{stamp}.{ext}";
+
+        using var ms = new MemoryStream(imageBytes);
+        await _fileStorageService.UploadFileAsync(assetKey, ms, mimeType, cancellationToken);
+
+        return new FreeformImageResultDto
+        {
+            AssetKey = assetKey,
+            Width = w,
+            Height = h,
+            PromptUsed = finalPrompt,
+            ProviderUsed = providerUsed,
+            ProjectScope = scope
+        };
+    }
+
+    private async Task<(byte[] Bytes, string MimeType, string ProviderUsed)> GenerateImageBytesWithFallbackAsync(
+        string prompt,
+        string aspectRatio,
+        int width,
+        int height,
+        bool allowText,
+        CancellationToken cancellationToken)
+    {
         var aiSettings = await _aiSettingsService.GetSettingsAsync(cancellationToken);
         string proxyUrl = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyUrl) ? aiSettings.AntigravityProxyUrl : _proxyUrlFallback;
         string? proxyKey = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyKey) ? aiSettings.AntigravityProxyKey : _proxyKeyFallback;
@@ -1429,12 +1631,15 @@ public class YoutubePackageManager : IYoutubePackageService
         string mimeType = "image/jpeg";
         string providerUsed = "";
 
-        // 1. Öncelik: Yerel Antigravity Proxy -> Nano Banana 2 (models/gemini-3.1-flash-image) /v1beta uç noktası
+        string modelInstruction = allowText
+            ? $"Generate a high-resolution {aspectRatio} visual image: {prompt}"
+            : $"Generate a high-resolution {aspectRatio} image with no text: {prompt}";
+
         if (!string.IsNullOrWhiteSpace(proxyUrl) && !string.IsNullOrWhiteSpace(proxyKey))
         {
             try
             {
-                var res = await CallNanoBananaV1BetaAsync(proxyUrl, proxyKey, "gemini-3.1-flash-image", enforcedPrompt, cancellationToken);
+                var res = await CallNanoBananaV1BetaAsync(proxyUrl, proxyKey, "gemini-3.1-flash-image", modelInstruction, cancellationToken);
                 if (res != null && res.Value.Bytes.Length > 2048)
                 {
                     imageBytes = res.Value.Bytes;
@@ -1447,12 +1652,11 @@ public class YoutubePackageManager : IYoutubePackageService
                 _logger.LogWarning("Proxy v1beta Nano Banana 2 uyarısı: {Message}", ex.Message);
             }
 
-            // 1.B: Proxy /v1/chat/completions gemini-3.1-flash-image yedeği
             if (imageBytes == null)
             {
                 try
                 {
-                    var resChat = await CallNanoBananaChatFormatAsync(proxyUrl, proxyKey, "gemini-3.1-flash-image", enforcedPrompt, cancellationToken);
+                    var resChat = await CallNanoBananaChatFormatAsync(proxyUrl, proxyKey, "gemini-3.1-flash-image", modelInstruction, cancellationToken);
                     if (resChat != null && resChat.Value.Bytes.Length > 2048)
                     {
                         imageBytes = resChat.Value.Bytes;
@@ -1467,7 +1671,6 @@ public class YoutubePackageManager : IYoutubePackageService
             }
         }
 
-        // 2. Öncelik: Doğrudan Resmi Google Gemini Image API (Nano Banana 2 / Nano Banana)
         if (imageBytes == null && !string.IsNullOrWhiteSpace(_geminiApiKey))
         {
             foreach (var directModel in new[] { "gemini-3.1-flash-image", "gemini-2.5-flash-image" })
@@ -1478,7 +1681,7 @@ public class YoutubePackageManager : IYoutubePackageService
                         "https://generativelanguage.googleapis.com",
                         _geminiApiKey,
                         directModel,
-                        enforcedPrompt,
+                        modelInstruction,
                         cancellationToken);
                     if (resDirect != null && resDirect.Value.Bytes.Length > 2048)
                     {
@@ -1495,16 +1698,15 @@ public class YoutubePackageManager : IYoutubePackageService
             }
         }
 
-        // 3. Öncelik: Kesintisiz Pollinations Flux 1920x1080 Yedeği
         if (imageBytes == null)
         {
             try
             {
                 var client = _httpClientFactory.CreateClient();
                 client.Timeout = TimeSpan.FromSeconds(35);
-                string encoded = Uri.EscapeDataString(enforcedPrompt);
+                string encoded = Uri.EscapeDataString(prompt);
                 int seed = Random.Shared.Next(1000, 999999);
-                string fluxUrl = $"https://image.pollinations.ai/prompt/{encoded}?width=1920&height=1080&model=flux&nologo=true&seed={seed}";
+                string fluxUrl = $"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&model=flux&nologo=true&seed={seed}";
                 var bytes = await client.GetByteArrayAsync(fluxUrl, cancellationToken);
                 if (bytes.Length > 2048)
                 {
@@ -1515,28 +1717,16 @@ public class YoutubePackageManager : IYoutubePackageService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Flux yedek arka plan üretimi de başarısız oldu.");
+                _logger.LogError(ex, "Flux yedek görsel üretimi de başarısız oldu.");
             }
         }
 
         if (imageBytes == null || imageBytes.Length == 0)
         {
-            throw new BusinessException("Arka plan görseli üretilemedi. Lütfen Antigravity Proxy bağlantısını kontrol edin.");
+            throw new BusinessException("Görsel üretilemedi. Lütfen Antigravity Proxy veya Gemini API bağlantısını kontrol edin.");
         }
 
-        string ext = mimeType.Contains("png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
-        long stamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        string assetKey = $"assets/{projectId}/cover_bg_{stamp}.{ext}";
-
-        using var ms = new MemoryStream(imageBytes);
-        await _fileStorageService.UploadFileAsync(assetKey, ms, mimeType, cancellationToken);
-
-        return new CoverBackgroundResultDto
-        {
-            AssetKey = assetKey,
-            PromptUsed = enforcedPrompt,
-            ProviderUsed = providerUsed
-        };
+        return (imageBytes, mimeType, providerUsed);
     }
 
     public async Task<SpeakerCutoutResultDto> CutoutSpeakerAtTimestampAsync(
@@ -1566,8 +1756,14 @@ public class YoutubePackageManager : IYoutubePackageService
             cancellationToken);
     }
 
-    public async Task<SpeakerCutoutResultDto> CutoutUploadedAssetAsync(
+    public Task<SpeakerCutoutResultDto> CutoutUploadedAssetAsync(
         Guid projectId,
+        CutoutAssetRequestDto request,
+        CancellationToken cancellationToken = default)
+        => CutoutUploadedAssetAsync(projectId.ToString(), request, cancellationToken);
+
+    public async Task<SpeakerCutoutResultDto> CutoutUploadedAssetAsync(
+        string scopeId,
         CutoutAssetRequestDto request,
         CancellationToken cancellationToken = default)
     {
@@ -1578,7 +1774,7 @@ public class YoutubePackageManager : IYoutubePackageService
 
         var payload = new
         {
-            projectId = projectId.ToString(),
+            projectId = string.IsNullOrWhiteSpace(scopeId) ? "photo-studio" : scopeId.Trim(),
             sourceAssetKey = request.SourceAssetKey.Trim()
         };
 
@@ -1586,6 +1782,34 @@ public class YoutubePackageManager : IYoutubePackageService
             "/internal/vision/cutout-asset",
             payload,
             timeoutSec: 55,
+            cancellationToken);
+    }
+
+    public async Task<SpeakerCutoutResultDto> HarmonizePortraitAsync(
+        string scopeId,
+        HarmonizePortraitRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request?.PortraitAssetKey) || string.IsNullOrWhiteSpace(request?.BackgroundAssetKey))
+        {
+            throw new BusinessException("Portre uyumlama için portraitAssetKey ve backgroundAssetKey gereklidir.");
+        }
+
+        var payload = new
+        {
+            projectId = string.IsNullOrWhiteSpace(scopeId) ? "photo-studio" : scopeId.Trim(),
+            portraitAssetKey = request.PortraitAssetKey.Trim(),
+            backgroundAssetKey = request.BackgroundAssetKey.Trim(),
+            rimSide = string.IsNullOrWhiteSpace(request.RimSide) ? "left" : request.RimSide.Trim(),
+            rimColorHex = request.RimColorHex,
+            rimStrength = Math.Clamp(request.RimStrength, 0.0, 1.0),
+            colorMatchStrength = Math.Clamp(request.ColorMatchStrength, 0.0, 1.0)
+        };
+
+        return await PostToVisionWorkerAsync<SpeakerCutoutResultDto>(
+            "/internal/vision/harmonize-portrait",
+            payload,
+            timeoutSec: 45,
             cancellationToken);
     }
 
@@ -1639,12 +1863,143 @@ public class YoutubePackageManager : IYoutubePackageService
         return coverDesign;
     }
 
+    public async Task<AiCompositePortraitResultDto> AiCompositePortraitAsync(
+        string scopeId,
+        AiCompositePortraitRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request?.BackgroundAssetKey) || string.IsNullOrWhiteSpace(request?.PortraitAssetKey))
+        {
+            throw new BusinessException("AI sahne bütünleştirme için hem backgroundAssetKey hem portraitAssetKey gereklidir.");
+        }
+
+        string safeScope = string.IsNullOrWhiteSpace(scopeId)
+            ? "photo-studio"
+            : scopeId.Trim().Trim('/').Replace("..", "");
+
+        static string InferMime(string key) =>
+            key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                ? "image/png"
+                : (key.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/jpeg");
+
+        async Task<(byte[] Bytes, string MimeType)> ReadAssetAsync(string key)
+        {
+            await using var stream = await _fileStorageService.DownloadFileAsync(key.Trim().TrimStart('/'), cancellationToken);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, cancellationToken);
+            var bytes = ms.ToArray();
+            if (bytes.Length == 0)
+            {
+                throw new BusinessException($"Görsel okunamadı: {key}");
+            }
+            return (bytes, InferMime(key));
+        }
+
+        var bgImg = await ReadAssetAsync(request.BackgroundAssetKey);
+        var portraitImg = await ReadAssetAsync(request.PortraitAssetKey);
+
+        bool speakerOnLeft = string.Equals(request.SpeakerSide, "left", StringComparison.OrdinalIgnoreCase);
+        string sidePhrase = speakerOnLeft ? "LEFT" : "RIGHT";
+        string visualSide = speakerOnLeft ? "RIGHT" : "LEFT";
+        string extraNote = string.IsNullOrWhiteSpace(request.CustomInstruction)
+            ? string.Empty
+            : $"\nExtra user instruction: {request.CustomInstruction.Trim()}";
+
+        string prompt = $"""
+            You are an expert studio photo compositor and retoucher.
+            Image 1 is a 16:9 widescreen background scene. Image 2 is a foreground speaker cutout portrait.
+            Task: Seamlessly composite and relight the EXACT person from Image 2 into the {sidePhrase} side of Image 1 (16:9 widescreen, occupying roughly 42%-46% width on the {sidePhrase} side, torso bottom flush cleanly against the bottom edge of the frame).
+            STRICT RULES:
+            1) PRESERVE IDENTITY 100%: Keep the exact face, eyes, eyebrows, nose, mouth expression, facial hair, hand gesture, lapel microphone, and neutral beige t-shirt from Image 2 untouched in identity and proportions. Do NOT alter who he is, do NOT change his pose.
+            2) HEAL CUTOUT & HAIR EDGES: Completely fix and remove any leftover white/blue cutout fringe, jagged mask edges, or sticker halos around his hair, ears, neck, and arms so fine natural hair strands blend seamlessly into Image 1's dark atmosphere.
+            3) NATURAL SCENE RELIGHTING: Match exposure, color temperature, shadow depth, and directional rim light from Image 1's glowing light sources on the {visualSide} onto the side of his hair, cheek, jaw, and shoulder so he genuinely looks photographed inside this environment.
+            4) KEEP {visualSide} CLEAR: Keep all visual elements on the {visualSide} half of Image 1 clearly visible and unobstructed (headlines will be placed over the {visualSide} later).
+            5) STRICTLY NO text, NO words, NO letters, NO numbers, NO borders, NO frames, NO watermarks.{extraNote}
+            """;
+
+        var aiSettings = await _aiSettingsService.GetSettingsAsync(cancellationToken);
+        string proxyUrl = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyUrl) ? aiSettings.AntigravityProxyUrl : _proxyUrlFallback;
+        string? proxyKey = !string.IsNullOrWhiteSpace(aiSettings.AntigravityProxyKey) ? aiSettings.AntigravityProxyKey : _proxyKeyFallback;
+
+        var inputImages = new List<(byte[] Bytes, string MimeType)> { bgImg, portraitImg };
+        byte[]? resultBytes = null;
+        string resultMime = "image/jpeg";
+        string providerUsed = "";
+
+        if (!string.IsNullOrWhiteSpace(proxyUrl) && !string.IsNullOrWhiteSpace(proxyKey))
+        {
+            try
+            {
+                var res = await CallNanoBananaV1BetaAsync(proxyUrl, proxyKey, "gemini-3.1-flash-image", prompt, cancellationToken, inputImages);
+                if (res != null && res.Value.Bytes.Length > 2048)
+                {
+                    resultBytes = res.Value.Bytes;
+                    resultMime = res.Value.MimeType;
+                    providerUsed = "antigravity:gemini-3.1-flash-image (AI Composite)";
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Proxy Nano Banana AI composite uyarısı: {Message}", ex.Message);
+            }
+        }
+
+        if (resultBytes == null && !string.IsNullOrWhiteSpace(_geminiApiKey))
+        {
+            foreach (var directModel in new[] { "gemini-3.1-flash-image", "gemini-2.5-flash-image" })
+            {
+                try
+                {
+                    var resDirect = await CallNanoBananaV1BetaAsync(
+                        "https://generativelanguage.googleapis.com",
+                        _geminiApiKey,
+                        directModel,
+                        prompt,
+                        cancellationToken,
+                        inputImages);
+                    if (resDirect != null && resDirect.Value.Bytes.Length > 2048)
+                    {
+                        resultBytes = resDirect.Value.Bytes;
+                        resultMime = resDirect.Value.MimeType;
+                        providerUsed = $"gemini-direct:{directModel} (AI Composite)";
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("Direct {Model} AI composite uyarısı: {Message}", directModel, ex.Message);
+                }
+            }
+        }
+
+        if (resultBytes == null || resultBytes.Length == 0)
+        {
+            throw new BusinessException("AI Sahne + Portre bütünleştirme yanıt üretemedi. Lütfen birkaç saniye sonra tekrar deneyin.");
+        }
+
+        string ext = resultMime.Contains("png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
+        long stamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string outKey = $"assets/{safeScope}/cover_ai_composite_{stamp}.{ext}";
+
+        await using var uploadStream = new MemoryStream(resultBytes);
+        await _fileStorageService.UploadFileAsync(outKey, uploadStream, resultMime, cancellationToken);
+
+        return new AiCompositePortraitResultDto
+        {
+            AssetKey = outKey,
+            ProviderUsed = providerUsed,
+            Width = 1920,
+            Height = 1080
+        };
+    }
+
     private async Task<(byte[] Bytes, string MimeType)?> CallNanoBananaV1BetaAsync(
         string baseOrProxyUrl,
         string apiKey,
         string modelName,
         string prompt,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<(byte[] Bytes, string MimeType)>? inputImages = null)
     {
         string root = baseOrProxyUrl.TrimEnd('/');
         if (root.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
@@ -1654,7 +2009,24 @@ public class YoutubePackageManager : IYoutubePackageService
 
         string url = $"{root}/v1beta/models/{modelName}:generateContent?key={Uri.EscapeDataString(apiKey)}";
         var client = _httpClientFactory.CreateClient();
-        client.Timeout = TimeSpan.FromSeconds(45);
+        client.Timeout = TimeSpan.FromSeconds(inputImages is { Count: > 0 } ? 75 : 45);
+
+        var partsList = new List<object>();
+        if (inputImages != null)
+        {
+            foreach (var img in inputImages)
+            {
+                partsList.Add(new
+                {
+                    inlineData = new
+                    {
+                        mimeType = img.MimeType,
+                        data = Convert.ToBase64String(img.Bytes)
+                    }
+                });
+            }
+        }
+        partsList.Add(new { text = prompt });
 
         var bodyObj = new
         {
@@ -1663,10 +2035,7 @@ public class YoutubePackageManager : IYoutubePackageService
                 new
                 {
                     role = "user",
-                    parts = new[]
-                    {
-                        new { text = $"Generate a high-resolution 16:9 YouTube thumbnail background image: {prompt}" }
-                    }
+                    parts = partsList
                 }
             },
             generationConfig = new
@@ -1736,7 +2105,7 @@ public class YoutubePackageManager : IYoutubePackageService
                 model = modelName,
                 messages = new[]
                 {
-                    new { role = "user", content = $"Generate a 16:9 widescreen background image, no text: {prompt}" }
+                    new { role = "user", content = prompt }
                 }
             }),
             Encoding.UTF8,

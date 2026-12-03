@@ -13,6 +13,10 @@ export class RenderService {
     return this.api.post<RenderStatusDto>(`/projects/${projectId}/render`, dto || {});
   }
 
+  getProjectRenders(projectId: string): Observable<RenderStatusDto[]> {
+    return this.api.get<RenderStatusDto[]>(`/projects/${projectId}/renders`);
+  }
+
   getRenderStatus(projectId: string, renderJobId: string): Observable<RenderStatusDto> {
     return this.api.get<RenderStatusDto>(`/projects/${projectId}/render/${renderJobId}`);
   }

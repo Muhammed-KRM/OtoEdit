@@ -8,6 +8,7 @@ import { VideoService } from '../../core/services/video.service';
 import { EdlService } from '../../core/services/edl.service';
 import { ChatService } from '../../core/services/chat.service';
 import { RenderService } from '../../core/services/render.service';
+import { RenderDurumu, RenderStatusDto } from '../../core/models/render.model';
 import { AssetService } from '../../core/services/asset.service';
 import { SignalrService } from '../../core/services/signalr.service';
 import { ProjectDetailDto } from '../../core/models/project.model';
@@ -19,6 +20,10 @@ import { ChatMessageDto, FormFieldDto } from '../../core/models/chat.model';
 import { ProjectAssetDto } from '../../core/models/asset.model';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
 import { YoutubePackageModalComponent } from '../../shared/components/youtube-package-modal/youtube-package-modal.component';
+import { CoverStudioComponent } from '../../shared/components/cover-studio/cover-studio.component';
+import { autoLayoutSignatureTypography } from '../../shared/components/cover-studio/cover-studio.utils';
+import { YoutubePackageService } from '../../core/services/youtube-package.service';
+import { CoverDesign, CoverHeadlineSuggestion } from '../../core/models/youtube-package.model';
 import { DurationPipe } from '../../shared/pipes/duration.pipe';
 import { ClipWaveformDirective } from './clip-waveform.directive';
 import { StudioEngineService, StudioFontOption, FontOption, TextTemplatePreset, SfxLibraryItem, StickerLibraryItem, TransitionLibraryItem } from './studio-engine.service';
@@ -38,7 +43,7 @@ export interface ContextMenuState {
 @Component({
   selector: 'app-editor',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, YoutubePackageModalComponent, DurationPipe, ClipWaveformDirective],
+  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, YoutubePackageModalComponent, CoverStudioComponent, DurationPipe, ClipWaveformDirective],
   template: `
     <app-navbar [projectTitle]="project()?.ad"></app-navbar>
 
@@ -161,19 +166,30 @@ export interface ContextMenuState {
             </div>
           </div>
 
+          <!-- Eski Renderlar (Render Geçmişi) Butonu -->
+          <button
+            type="button"
+            (click)="openRenderHistoryModal()"
+            class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-700 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+            title="Bu projenin geçmişte alınmış tüm render çıktılarını görüntüle, sonuca git veya indir">
+            <span>🎬</span>
+            <span class="text-[11px]">Eski Renderlar</span>
+            <span *ngIf="renderHistory().length > 0" class="px-1.5 py-0.2 rounded-full bg-brand-cyan/20 text-brand-cyan text-[10px] font-mono">{{ renderHistory().length }}</span>
+          </button>
+
           <!-- YouTube Yayın Paketi (Açıklama, Etiket & Saniyeli Bölümler) Butonu -->
           <button
             type="button"
-            (click)="showYoutubePackageModal.set(true)"
+            (click)="youtubePackageInitialTab.set('description'); showYoutubePackageModal.set(true)"
             class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500/20 via-amber-500/20 to-purple-500/20 hover:from-rose-500 hover:to-amber-500 text-rose-200 hover:text-slate-950 border border-rose-400/40 font-extrabold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
             title="Videoya özel YouTube Açıklaması (<= 5000 karakter), Etiketler ve Kesim Sonrası Saniyeli Bölümler (Chapters) üret">
             <span>📦</span>
             <span class="text-[11px]">YouTube Paketi</span>
           </button>
 
-          <!-- Render / Dışa Aktar Butonu -->
+          <!-- Render / Dışa Aktar Butonu (Önce Başlık & AI Kapak Öneri Penceresini Açar) -->
           <button 
-            (click)="requestExport()"
+            (click)="openPreRenderModal()"
             [disabled]="rendering()"
             class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-purple hover:from-blue-600 hover:to-purple-600 text-white font-bold text-xs shadow-glow-sm hover:shadow-glow-purple transition-all active:scale-95 flex items-center gap-2 cursor-pointer">
             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -272,6 +288,15 @@ export interface ContextMenuState {
                 </div>
               </div>
             </div>
+
+            <!-- Editör İçi AI Görsel Üret & Foto Stüdyo Butonu -->
+            <button
+              type="button"
+              (click)="showPhotoStudioModal.set(true)"
+              class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-brand-cyan/20 hover:from-amber-500/35 hover:to-purple-500/35 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+              <span>🎨</span>
+              <span>AI Görsel Tasarla / Foto Stüdyo</span>
+            </button>
 
             <!-- Yüklenen Dosyalar (Her Zaman Görünür Ekleme Butonları) -->
             <div *ngIf="assets().length > 0" class="space-y-1.5 pt-1">
@@ -2633,6 +2658,9 @@ export interface ContextMenuState {
               <button (click)="addTextOverlay()" class="w-full py-2 rounded-lg bg-brand-cyan text-slate-900 font-bold text-xs hover:bg-cyan-400 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
                 <span class="font-black">T</span> + Yeni Yazı Ekle
               </button>
+              <button (click)="showPhotoStudioModal.set(true)" class="w-full py-2 rounded-lg bg-gradient-to-r from-amber-500 to-purple-600 text-white font-bold text-xs hover:from-amber-400 hover:to-purple-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+                <span>🎨</span> + AI Görsel Tasarla / Üret
+              </button>
               <button (click)="triggerAssetUpload('pip')" class="w-full py-2 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
                 <span>🖼️</span> + Görsel / PiP Video Yükle
               </button>
@@ -4731,12 +4759,232 @@ export interface ContextMenuState {
         [isOpen]="showYoutubePackageModal()"
         [projectId]="projectId"
         [projectTitle]="project()?.ad || ''"
+        [initialTab]="youtubePackageInitialTab()"
+        [selectedVideoTitle]="preRenderVideoTitle()"
         [canSeekInEditor]="true"
         [currentEditorTime]="currentTime()"
         [videoDuration]="edl()?.duration || 1200"
         (closed)="showYoutubePackageModal.set(false)"
         (seekToSourceTime)="seekToTranscript($event)">
       </app-youtube-package-modal>
+
+      <!-- Video Editör İçi Gelişmiş Photoshop / AI Görsel Üretim Stüdyosu Modalı -->
+      <div
+        *ngIf="showPhotoStudioModal()"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4"
+        (click)="showPhotoStudioModal.set(false)">
+        <div
+          class="bg-[#0b0e14] border border-slate-700/90 rounded-2xl w-full max-w-7xl shadow-2xl overflow-hidden flex flex-col h-[92vh]"
+          (click)="$event.stopPropagation()">
+          <div class="px-5 py-2.5 border-b border-slate-800 flex items-center justify-between bg-[#111622] shrink-0">
+            <div class="flex items-center gap-2">
+              <span class="text-lg">🎨</span>
+              <span class="text-sm font-extrabold text-white">Editör İçi AI Görsel &amp; Foto Stüdyosu</span>
+              <span class="text-[10px] text-slate-400">Ürettiğiniz veya düzenlediğiniz görseli tek tıkla videonun o anına katman olarak ekleyin</span>
+            </div>
+            <button type="button" (click)="showPhotoStudioModal.set(false)" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+          </div>
+          <div class="flex-1 min-h-0 overflow-hidden">
+            <app-cover-studio
+              mode="video_overlay"
+              [projectId]="projectId"
+              [projectTitle]="project()?.ad || ''"
+              [currentEditorTime]="currentTime()"
+              [videoDuration]="edl()?.duration || 1200"
+              (insertToVideo)="onInsertStudioImageToTimeline($event)">
+            </app-cover-studio>
+          </div>
+        </div>
+      </div>
+
+      <!-- Render Öncesi Video İsmi Belirleme & AI Kapak Öneri Modu Modalı -->
+      <div
+        *ngIf="showPreRenderModal()"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+        (click)="showPreRenderModal.set(false)">
+        <div
+          class="bg-dark-900 border border-slate-700/90 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          (click)="$event.stopPropagation()">
+          <div class="px-6 py-4 border-b border-slate-800 bg-dark-950/90 flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-extrabold text-white flex items-center gap-2">
+                <span>🚀</span>
+                <span>Render Öncesi Video Başlığı &amp; AI Kapak Öneri Modu</span>
+              </h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">
+                Videonun adını/seri rozetini belirleyin veya AI'ın videoyu inceleyip ilgi çekici başlık &amp; kapak önermesini isteyin.
+              </p>
+            </div>
+            <button type="button" (click)="showPreRenderModal.set(false)" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+          </div>
+
+          <div class="p-6 overflow-y-auto space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-200 mb-1.5">Video İsmi / Kapak Seri Yazısı</label>
+              <div class="flex gap-2">
+                <input
+                  type="text"
+                  [ngModel]="preRenderVideoTitle()"
+                  (ngModelChange)="preRenderVideoTitle.set($event)"
+                  placeholder="Örn: Özgür İrade #3"
+                  class="flex-1 px-3.5 py-2 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white font-semibold focus:border-brand-cyan focus:outline-none" />
+                <button
+                  type="button"
+                  [disabled]="preRenderAiLoading()"
+                  (click)="runPreRenderAiSuggestions()"
+                  class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50 shrink-0 flex items-center gap-1.5">
+                  <span *ngIf="!preRenderAiLoading()">🧠</span>
+                  <span *ngIf="preRenderAiLoading()" class="animate-spin">⏳</span>
+                  <span>{{ preRenderAiLoading() ? 'Video İnceleniyor...' : 'AI Öneri Modu (Videoyu İncele)' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- AI Öneri Listesi -->
+            <div *ngIf="preRenderSuggestions().length > 0" class="space-y-2">
+              <div class="text-[11px] font-bold text-purple-300">Videonuza Özel İlgi Çekici Başlık &amp; Kapak Önerileri (Seçmek için tıklayın):</div>
+              <div class="grid grid-cols-1 gap-2 max-h-64 overflow-y-auto pr-1">
+                <div
+                  *ngFor="let sug of preRenderSuggestions(); let idx = index"
+                  (click)="selectPreRenderSuggestion(sug, idx)"
+                  [ngClass]="selectedPreRenderIdx() === idx ? 'border-brand-cyan bg-brand-cyan/10' : 'border-slate-800 bg-dark-950/90 hover:border-purple-400/60'"
+                  class="p-3 rounded-xl border cursor-pointer transition-all space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span *ngIf="sug.angleTag" class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[10px] font-bold">{{ sug.angleTag }}</span>
+                    <span class="text-[10px] font-bold text-brand-cyan">{{ selectedPreRenderIdx() === idx ? '✓ Seçildi' : 'Seç' }}</span>
+                  </div>
+                  <div class="text-xs font-bold text-white">{{ sug.videoTitle || sug.middleYellowLine }}</div>
+                  <div class="flex flex-wrap items-center gap-2 text-[10px] font-black">
+                    <span class="text-white">{{ sug.topWhiteLine }}</span>
+                    <span class="text-amber-300">{{ sug.middleYellowLine.replace('\n', ' ') }}</span>
+                    <span class="px-2 py-0.5 rounded bg-white text-[#B91C1C]">{{ sug.bottomRedBadge }}</span>
+                  </div>
+                  <p *ngIf="sug.visualRationale" class="text-[10px] text-slate-400">{{ sug.visualRationale }}</p>
+                </div>
+              </div>
+            </div>
+
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+              <input type="checkbox" [ngModel]="preRenderApplyToCover()" (ngModelChange)="preRenderApplyToCover.set(!!$event)" class="rounded accent-cyan-400" />
+              <span>Belirlenen başlık ve kapak yazısını projenin kapak tasarımına otomatik kaydet</span>
+            </label>
+          </div>
+
+          <div class="px-6 py-4 border-t border-slate-800 bg-dark-950/80 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              (click)="openCoverFromPreRender()"
+              class="px-3.5 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 text-purple-200 border border-purple-500/40 text-xs font-bold cursor-pointer">
+              🎨 Kapak Stüdyosunda Aç
+            </button>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="showPreRenderModal.set(false)"
+                class="px-4 py-2 rounded-xl bg-dark-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">
+                İptal
+              </button>
+              <button
+                type="button"
+                [disabled]="rendering()"
+                (click)="confirmPreRenderAndExport()"
+                class="px-5 py-2 rounded-xl bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-purple hover:from-blue-500 hover:to-purple-500 text-white font-extrabold text-xs shadow-glow-sm cursor-pointer disabled:opacity-50">
+                {{ rendering() ? 'Kuyruğa Alınıyor...' : '🚀 Nihai Videoyu Render Et' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Eski Renderlar (Render Geçmişi) Modalı -->
+      <div
+        *ngIf="showRenderHistoryModal()"
+        class="fixed inset-0 z-[96] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        (click)="showRenderHistoryModal.set(false)">
+        <div
+          class="w-full max-w-2xl bg-[#0e121b] border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+          (click)="$event.stopPropagation()">
+          <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-gradient-to-r from-brand-cyan/10 via-blue-500/10 to-purple-500/10">
+            <div>
+              <h3 class="text-base font-extrabold text-white flex items-center gap-2">
+                <span>🎬 Geçmiş Render Çıktıları</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-brand-cyan/20 text-brand-cyan font-mono">{{ renderHistory().length }} kayıt</span>
+              </h3>
+              <p class="text-[11px] text-slate-400">Yeniden render başlatmadan önceki tamamlanmış videoları açabilir veya indirebilirsiniz.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                [disabled]="loadingRenderHistory()"
+                (click)="loadRenderHistory()"
+                class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold cursor-pointer disabled:opacity-50">
+                {{ loadingRenderHistory() ? '⏳' : '↻ Yenile' }}
+              </button>
+              <button type="button" (click)="showRenderHistoryModal.set(false)" class="text-slate-400 hover:text-white cursor-pointer px-1">✕</button>
+            </div>
+          </div>
+
+          <div class="p-5 overflow-y-auto space-y-2.5">
+            <div *ngIf="loadingRenderHistory() && renderHistory().length === 0" class="py-10 text-center text-xs text-slate-400">
+              Render geçmişi yükleniyor...
+            </div>
+
+            <div *ngIf="!loadingRenderHistory() && renderHistory().length === 0" class="py-10 text-center space-y-2">
+              <div class="text-3xl">🎞️</div>
+              <p class="text-xs font-bold text-slate-300">Bu proje için henüz alınmış bir render bulunmuyor.</p>
+              <p class="text-[11px] text-slate-500">Sağ üstteki "Nihai Videoyu Render Et" butonuyla ilk çıktınızı alabilirsiniz.</p>
+            </div>
+
+            <div
+              *ngFor="let job of renderHistory(); let i = index"
+              class="p-3.5 rounded-xl bg-dark-950/90 border border-slate-800 hover:border-slate-700 flex flex-wrap items-center justify-between gap-3 transition-all">
+              <div class="space-y-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs font-extrabold text-white">#{{ renderHistory().length - i }}</span>
+                  <span
+                    [ngClass]="{
+                      'bg-emerald-500/20 text-emerald-300 border-emerald-500/40': job.durum === RenderDurumuEnum.Tamamlandi,
+                      'bg-amber-500/20 text-amber-300 border-amber-500/40': job.durum === RenderDurumuEnum.RenderEdiliyor || job.durum === RenderDurumuEnum.Kuyrukta,
+                      'bg-rose-500/20 text-rose-300 border-rose-500/40': job.durum === RenderDurumuEnum.Hata
+                    }"
+                    class="px-2 py-0.5 rounded-md border text-[10px] font-bold">
+                    {{ job.durum === RenderDurumuEnum.Tamamlandi ? '✅ Tamamlandı' : (job.durum === RenderDurumuEnum.Hata ? '❌ Hata' : '⏳ ' + job.durum + (job.yuzde ? ' %' + job.yuzde : '')) }}
+                  </span>
+                  <span class="text-[11px] text-slate-300 font-medium">{{ formatRenderDate(job.baslangicZamani) }}</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-dark-800 text-slate-400 font-mono">{{ formatRenderDuration(job) }}</span>
+                </div>
+                <div class="text-[10px] text-slate-500 font-mono truncate">Job ID: {{ job.renderJobId }}</div>
+                <div *ngIf="job.hataMesaji" class="text-[10px] text-rose-400 truncate max-w-md">{{ job.hataMesaji }}</div>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  (click)="openRenderJobResult(job.renderJobId)"
+                  class="px-3 py-1.5 rounded-lg bg-brand-cyan/20 hover:bg-brand-cyan/30 text-brand-cyan border border-brand-cyan/40 text-[11px] font-bold cursor-pointer">
+                  👁️ Sonucu &amp; Stüdyoyu Aç
+                </button>
+                <button
+                  *ngIf="job.durum === RenderDurumuEnum.Tamamlandi"
+                  type="button"
+                  (click)="downloadRenderJob(job.renderJobId)"
+                  class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold cursor-pointer">
+                  ⬇️ İndir
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="px-6 py-3 border-t border-slate-800 bg-dark-950/80 flex justify-end">
+            <button
+              type="button"
+              (click)="showRenderHistoryModal.set(false)"
+              class="px-4 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">
+              Kapat
+            </button>
+          </div>
+        </div>
+      </div>
     </main>
   `,
   styles: [`
@@ -4777,6 +5025,17 @@ export interface ContextMenuState {
 export class EditorComponent implements OnInit, OnDestroy {
   readonly Math = Math;
   readonly showYoutubePackageModal = signal(false);
+  readonly youtubePackageInitialTab = signal<'description' | 'cover'>('description');
+  readonly showPhotoStudioModal = signal(false);
+  readonly showPreRenderModal = signal(false);
+  readonly showRenderHistoryModal = signal(false);
+  readonly loadingRenderHistory = signal(false);
+  readonly renderHistory = signal<RenderStatusDto[]>([]);
+  readonly preRenderVideoTitle = signal('');
+  readonly preRenderAiLoading = signal(false);
+  readonly preRenderSuggestions = signal<CoverHeadlineSuggestion[]>([]);
+  readonly selectedPreRenderIdx = signal<number | null>(null);
+  readonly preRenderApplyToCover = signal(true);
   isScrubbing = false;
   private wasDragging = false;
   private scrubSeekPending = false;
@@ -4922,6 +5181,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.isScrubbing = true;
     this.wasDragging = false;
     this.scrubMoveLogCounter = 0;
+    this.recentlyPlayedTransitionSfxUntilMs.clear();
     const v = this.videoRef?.nativeElement;
     if (this.isHoldingTransition) {
       this.wasPlayingBeforeScrub = this.isPlaying();
@@ -4955,6 +5215,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   private chatService = inject(ChatService);
   private renderService = inject(RenderService);
   private assetService = inject(AssetService);
+  private youtubeService = inject(YoutubePackageService);
   private signalr = inject(SignalrService);
   private diagnostics = inject(DiagnosticsService);
   readonly studio = inject(StudioEngineService);
@@ -6129,7 +6390,42 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
   }
 
-  triggerLiveTransitionPreview(type: string, duration = 0.5, snapshotAlreadyCaptured = false, hold = false): void {
+  /** Duraklatmalı geçiş sırasında tetiklenen geçiş SFX'leri için tekrar çalmayı önleyen soğuma süresi (ms). */
+  private recentlyPlayedTransitionSfxUntilMs = new Map<string, number>();
+
+  private isTransitionSfxClip(sfx: EdlSfxClip): boolean {
+    if (!sfx) return false;
+    if ((sfx as any).isTransitionSfx) return true;
+    const cat = String(sfx.category || '').toLowerCase();
+    if (cat === 'whoosh' || cat === 'transition') return true;
+    const token = `${sfx.presetId || ''} ${sfx.synthPreset || ''} ${sfx.sourceUrl || ''}`.toLowerCase();
+    return token.includes('whoosh') || token.includes('swish') || token.includes('swoosh');
+  }
+
+  private triggerTransitionSfxForBoundary(boundaryTimes: number[]): void {
+    const validTimes = (boundaryTimes || []).filter(t => Number.isFinite(t));
+    if (validTimes.length === 0) return;
+
+    const allSfx = this.activeEdl()?.sfxClips || this.sfxClips();
+    const nowMs = performance.now();
+    for (const sfx of allSfx) {
+      if (!this.isTransitionSfxClip(sfx)) continue;
+      const sfxStart = Number(sfx.start) || 0;
+      if (!validTimes.some(bt => Math.abs(sfxStart - bt) <= 0.65)) continue;
+      if ((this.recentlyPlayedTransitionSfxUntilMs.get(sfx.id) || 0) > nowMs) continue;
+
+      this.recentlyPlayedTransitionSfxUntilMs.set(sfx.id, nowMs + 1500);
+      this.playedSfxIdsInPass.add(sfx.id);
+
+      const effVol = this.getEffectiveSfxVolume(sfx.volume);
+      if (effVol > 0.001) {
+        const sfxDur = Math.max(0.25, Number(sfx.duration) || 0.5);
+        this.studioEngine.playSynthesizedSfx(sfx.presetId || sfx.synthPreset || 'whoosh-fast', effVol, sfx.sourceUrl, sfxDur);
+      }
+    }
+  }
+
+  triggerLiveTransitionPreview(type: string, duration = 0.5, snapshotAlreadyCaptured = false, hold = false, boundaryTimes?: number[]): void {
     const alreadyHolding = this.isHoldingTransition;
     if (this.liveTransitionTimer) {
       clearInterval(this.liveTransitionTimer);
@@ -6153,7 +6449,7 @@ export class EditorComponent implements OnInit, OnDestroy {
         curVideo.muted = false;
       }
     }
-    const wasPlaying = hold && (alreadyHolding || (!!holdVideo && !holdVideo.paused));
+    const wasPlaying = hold && (alreadyHolding || (!!holdVideo && !holdVideo.paused) || this.isPlaying());
     if (holdVideo && wasPlaying) {
       this.isHoldingTransition = true;
       holdVideo.muted = true;
@@ -6161,6 +6457,9 @@ export class EditorComponent implements OnInit, OnDestroy {
         holdVideo.pause();
       }
       this.bgmAudioRef?.nativeElement?.pause();
+    }
+    if (wasPlaying && boundaryTimes && boundaryTimes.length > 0) {
+      this.triggerTransitionSfxForBoundary(boundaryTimes);
     }
     const endHold = () => {
       if (!this.isHoldingTransition) return;
@@ -7490,6 +7789,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.loadEdl();
       this.loadChatHistory();
       this.loadAssets();
+      this.loadRenderHistory();
       this.loadAiProviderSettings();
       this.signalr.joinProjectGroup(this.projectId);
     }
@@ -7507,6 +7807,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.liveTransitionTimer = null;
     }
     this.isHoldingTransition = false;
+    this.recentlyPlayedTransitionSfxUntilMs.clear();
     if (this.playbackRafTimer) {
       clearInterval(this.playbackRafTimer);
       this.playbackRafTimer = null;
@@ -7757,6 +8058,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   skipSeconds(seconds: number): void {
     const video = this.videoRef?.nativeElement;
     if (!video) return;
+    this.recentlyPlayedTransitionSfxUntilMs.clear();
     const shouldResume = this.isHoldingTransition && this.isPlaying();
     if (this.isHoldingTransition) {
       this.cancelTransitionHold();
@@ -7788,6 +8090,7 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   seekToTranscript(time: number): void {
     console.log(`[TRANSCRIPT:SEEK] Transkript üzerinden süreye atlandı: ${time.toFixed(2)}s`);
+    this.recentlyPlayedTransitionSfxUntilMs.clear();
     const shouldResume = this.isHoldingTransition && this.isPlaying();
     if (this.isHoldingTransition) {
       this.cancelTransitionHold();
@@ -9056,7 +9359,8 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.isSwappingVideoSlot = false;
 
       if (matchedTr) {
-        this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true, true);
+        const trBt = matchedTr.boundaryTime ?? matchedTr.boundarySourceTime ?? targetJumpTime;
+        this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true, true, [trBt, targetJumpTime, cutEntryStart]);
       }
       return;
     }
@@ -9069,7 +9373,8 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.currentTime.set(safeDirectJump);
 
     if (matchedTr) {
-      this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true, true);
+      const trBt = matchedTr.boundaryTime ?? matchedTr.boundarySourceTime ?? targetJumpTime;
+      this.triggerLiveTransitionPreview(matchedTr.type, matchedTr.duration || 0.5, true, true, [trBt, targetJumpTime, cutEntryStart]);
     }
   }
 
@@ -9114,8 +9419,9 @@ export class EditorComponent implements OnInit, OnDestroy {
           this.lastTriggeredTransitionKey = trKey;
           this.lastTriggeredTransitionAtMs = nowMs;
           this.captureTransitionSnapshot();
-          this.triggerLiveTransitionPreview(tr.type, tr.duration || 0.5, true, true);
-          break;
+          this.triggerLiveTransitionPreview(tr.type, tr.duration || 0.5, true, true, [bTime, t]);
+          this.lastContinuousCheckTime = t;
+          return;
         }
       }
     }
@@ -9159,7 +9465,22 @@ export class EditorComponent implements OnInit, OnDestroy {
     // 4. Canlı SFX Tetikleme (A2 SFX Kanalı — Yalnızca görünür/kesilmemiş kliplerde ve kendi süresince tetiklenir!)
     if (!video.paused) {
       const sfxList = this.sfxClips();
+      const nowMs = performance.now();
+      const activeTransitions = this.transitions();
       for (const sfx of sfxList) {
+        if ((this.recentlyPlayedTransitionSfxUntilMs.get(sfx.id) || 0) > nowMs) {
+          continue;
+        }
+        if (this.isTransitionSfxClip(sfx)) {
+          const sfxStart = Number(sfx.start) || 0;
+          const waitForUpcomingHold = activeTransitions.some(tr => {
+            const bTime = tr.boundaryTime ?? tr.boundarySourceTime ?? 0;
+            return Math.abs(sfxStart - bTime) <= 0.65 && (bTime - t) > 0.04 && (bTime - t) <= 0.55;
+          });
+          if (waitForUpcomingHold) {
+            continue;
+          }
+        }
         const sfxDur = Math.max(0.25, Number(sfx.duration) || 0.5);
         const triggerWindow = Math.max(0.55, sfxDur);
         if (t >= sfx.start - 0.06 && t <= sfx.start + triggerWindow) {
@@ -11580,6 +11901,198 @@ export class EditorComponent implements OnInit, OnDestroy {
     };
     this.applyOptimisticPatch(patch);
     this.edlService.patchEdl(this.projectId, patch).subscribe();
+  }
+
+  onInsertStudioImageToTimeline(evt: { dataUrl: string; assetKey?: string; name: string }): void {
+    if (!evt?.dataUrl || !this.projectId) return;
+    fetch(evt.dataUrl)
+      .then((r) => r.blob())
+      .then((blob) => {
+        const file = new File([blob], `studio_${Date.now()}.png`, { type: 'image/png' });
+        this.youtubeService.uploadCoverImage(this.projectId, file, false).subscribe({
+          next: (res) => {
+            const url = this.youtubeService.buildCoverAssetUrl(this.projectId, res.assetKey);
+            this.addImageOverlayFromUrl(url, evt.name || 'AI Stüdyo Görseli');
+            this.showPhotoStudioModal.set(false);
+          },
+          error: () => {
+            this.addImageOverlayFromUrl(evt.dataUrl, evt.name || 'AI Stüdyo Görseli');
+            this.showPhotoStudioModal.set(false);
+          }
+        });
+      })
+      .catch(() => {
+        this.addImageOverlayFromUrl(evt.dataUrl, evt.name || 'AI Stüdyo Görseli');
+        this.showPhotoStudioModal.set(false);
+      });
+  }
+
+  loadRenderHistory(): void {
+    if (!this.projectId) return;
+    this.loadingRenderHistory.set(true);
+    this.renderService.getProjectRenders(this.projectId).subscribe({
+      next: (list) => {
+        this.loadingRenderHistory.set(false);
+        this.renderHistory.set(list || []);
+      },
+      error: () => {
+        this.loadingRenderHistory.set(false);
+      }
+    });
+  }
+
+  openRenderHistoryModal(): void {
+    this.showRenderHistoryModal.set(true);
+    this.loadRenderHistory();
+  }
+
+  openRenderJobResult(jobId: string): void {
+    if (!this.projectId || !jobId) return;
+    this.showRenderHistoryModal.set(false);
+    this.router.navigate(['/project', this.projectId, 'render', jobId]);
+  }
+
+  downloadRenderJob(jobId: string): void {
+    if (!this.projectId || !jobId) return;
+    this.renderService.getDownloadUrl(this.projectId, jobId).subscribe({
+      next: (res) => {
+        if (res?.downloadUrl) {
+          window.open(res.downloadUrl, '_blank');
+        }
+      },
+      error: (err) => {
+        console.error('Render indirme URL alınamadı:', err);
+      }
+    });
+  }
+
+  formatRenderDate(iso?: string): string {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
+  formatRenderDuration(job: RenderStatusDto): string {
+    const ms = job.sureMs ?? 0;
+    if (ms <= 0 || ms > 86_400_000) return 'Hazır';
+    const totalSec = Math.round(ms / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return mins > 0 ? `${mins} dk ${secs} sn` : `${secs} sn`;
+  }
+
+  readonly RenderDurumuEnum = RenderDurumu;
+
+  openPreRenderModal(): void {
+    const savedTitle = (this.activeEdl() as any)?.youtubePackage?.coverDesign?.videoTitle || this.project()?.ad || '';
+    this.preRenderVideoTitle.set(savedTitle);
+    const existingSugs = (this.activeEdl() as any)?.youtubePackage?.coverDesign?.headlineSuggestions || [];
+    if (existingSugs.length && this.preRenderSuggestions().length === 0) {
+      this.preRenderSuggestions.set(existingSugs);
+    }
+    this.showPreRenderModal.set(true);
+  }
+
+  runPreRenderAiSuggestions(): void {
+    if (!this.projectId || this.preRenderAiLoading()) return;
+    this.preRenderAiLoading.set(true);
+    this.youtubeService
+      .generateCoverConcept(this.projectId, undefined, this.preRenderVideoTitle().trim() || undefined)
+      .subscribe({
+        next: (res) => {
+          this.preRenderAiLoading.set(false);
+          this.preRenderSuggestions.set(res.headlines || []);
+          if (res.headlines?.length) {
+            this.selectPreRenderSuggestion(res.headlines[0], 0);
+          }
+        },
+        error: () => {
+          this.preRenderAiLoading.set(false);
+        }
+      });
+  }
+
+  selectPreRenderSuggestion(sug: CoverHeadlineSuggestion, idx: number): void {
+    this.selectedPreRenderIdx.set(idx);
+    if (sug.videoTitle) {
+      this.preRenderVideoTitle.set(sug.videoTitle);
+    }
+  }
+
+  openCoverFromPreRender(): void {
+    this.showPreRenderModal.set(false);
+    this.youtubePackageInitialTab.set('cover');
+    this.showYoutubePackageModal.set(true);
+  }
+
+  confirmPreRenderAndExport(): void {
+    const title = this.preRenderVideoTitle().trim();
+    const selIdx = this.selectedPreRenderIdx();
+    const chosenSug = selIdx !== null ? this.preRenderSuggestions()[selIdx] : null;
+    const applyToCover = this.preRenderApplyToCover();
+
+    if (!applyToCover || (!title && !chosenSug)) {
+      this.showPreRenderModal.set(false);
+      this.requestExport();
+      return;
+    }
+
+    this.youtubeService.getPackage(this.projectId).subscribe({
+      next: (pkg) => {
+        const existingCover: CoverDesign | null = pkg?.coverDesign || null;
+        if (!existingCover?.layers?.length) {
+          this.showPreRenderModal.set(false);
+          this.requestExport();
+          return;
+        }
+        const badgeText = (chosenSug?.bottomRedBadge || title || this.project()?.ad || 'ARAYIŞ')
+          .toLocaleUpperCase('tr-TR')
+          .slice(0, 26);
+
+        const updatedLayers = autoLayoutSignatureTypography(
+          existingCover.layers.map((l) => {
+            if (chosenSug && (l.id === 'layer_headline_white' || l.id === 'txt_top')) {
+              return { ...l, text: chosenSug.topWhiteLine };
+            }
+            if (chosenSug && (l.id === 'layer_headline_yellow' || l.id === 'txt_mid')) {
+              return { ...l, text: chosenSug.middleYellowLine };
+            }
+            if (l.id === 'layer_badge_text' || l.id === 'badge_txt') {
+              return { ...l, text: badgeText };
+            }
+            return l;
+          })
+        );
+
+        this.youtubeService
+          .saveCoverDesign(this.projectId, {
+            ...existingCover,
+            videoTitle: title || existingCover.videoTitle,
+            layers: updatedLayers
+          })
+          .subscribe({
+            next: () => {
+              this.showPreRenderModal.set(false);
+              this.requestExport();
+            },
+            error: () => {
+              this.showPreRenderModal.set(false);
+              this.requestExport();
+            }
+          });
+      },
+      error: () => {
+        this.showPreRenderModal.set(false);
+        this.requestExport();
+      }
+    });
   }
 
   requestExport(): void {

@@ -3,12 +3,17 @@ import { Observable } from 'rxjs';
 import { ApiService } from './api.service';
 import { environment } from '../../../environments/environment';
 import {
+  AiCompositePortraitRequest,
+  AiCompositePortraitResult,
   AutoBestPosesResult,
   ChannelYoutubePreset,
   CoverBackgroundResult,
   CoverConceptResult,
   CoverDesign,
+  FreeformImageResult,
+  GenerateFreeformImageRequest,
   GenerateYoutubeDescriptionRequest,
+  HarmonizePortraitRequest,
   SaveYoutubeDescriptionRequest,
   SpeakerCutoutResult,
   YoutubeDescriptionData,
@@ -53,12 +58,48 @@ export class YoutubePackageService {
     return this.api.put<ChannelYoutubePreset>('/settings/youtube-preset', preset);
   }
 
-  // AŞAMA 2: Katmanlı Yapay Zekâ Kapak Stüdyosu API Çağrıları
-  generateCoverConcept(projectId: string, customHint?: string): Observable<CoverConceptResult> {
+  // AŞAMA 2: Katmanlı Yapay Zekâ Kapak Stüdyosu & Bağımsız Foto Stüdyosu API Çağrıları
+  generateCoverConcept(projectId: string, customHint?: string, videoTitle?: string): Observable<CoverConceptResult> {
     return this.api.post<CoverConceptResult>(
       `/projects/${projectId}/youtube-package/cover/generate-concept`,
-      { customHint }
+      { customHint, videoTitle }
     );
+  }
+
+  harmonizePortrait(
+    projectId: string,
+    request: HarmonizePortraitRequest
+  ): Observable<SpeakerCutoutResult> {
+    if (!projectId || projectId === 'photo-studio') {
+      return this.api.post<SpeakerCutoutResult>(
+        `/photo-studio/harmonize-portrait?scope=${encodeURIComponent(projectId || 'photo-studio')}`,
+        request
+      );
+    }
+    return this.api.post<SpeakerCutoutResult>(
+      `/projects/${projectId}/youtube-package/cover/harmonize-portrait`,
+      request
+    );
+  }
+
+  aiCompositePortrait(
+    projectId: string,
+    request: AiCompositePortraitRequest
+  ): Observable<AiCompositePortraitResult> {
+    if (!projectId || projectId === 'photo-studio') {
+      return this.api.post<AiCompositePortraitResult>(
+        `/photo-studio/ai-composite?scope=${encodeURIComponent(projectId || 'photo-studio')}`,
+        request
+      );
+    }
+    return this.api.post<AiCompositePortraitResult>(
+      `/projects/${projectId}/youtube-package/cover/ai-composite`,
+      request
+    );
+  }
+
+  generateFreeformImage(request: GenerateFreeformImageRequest): Observable<FreeformImageResult> {
+    return this.api.post<FreeformImageResult>('/photo-studio/generate-image', request);
   }
 
   generateCoverBackground(projectId: string, prompt: string): Observable<CoverBackgroundResult> {
@@ -104,6 +145,12 @@ export class YoutubePackageService {
   ): Observable<{ assetKey: string; width: number; height: number; removedBg: boolean }> {
     const fd = new FormData();
     fd.append('file', file, file.name);
+    if (!projectId || projectId === 'photo-studio') {
+      return this.api.post<{ assetKey: string; width: number; height: number; removedBg: boolean }>(
+        `/photo-studio/upload-image?removeBackground=${removeBackground}&scope=photo-studio`,
+        fd
+      );
+    }
     return this.api.post<{ assetKey: string; width: number; height: number; removedBg: boolean }>(
       `/projects/${projectId}/youtube-package/cover/upload-image?removeBackground=${removeBackground}`,
       fd
@@ -111,8 +158,11 @@ export class YoutubePackageService {
   }
 
   buildCoverAssetUrl(projectId: string, assetKey?: string | null): string {
-    if (!projectId || !assetKey) return '';
+    if (!assetKey) return '';
     const apiKey = environment.apiKey || 'SUPER_SECRET_OTOEDIT_KEY_123!';
+    if (!projectId || projectId === 'photo-studio') {
+      return `${environment.apiUrl}/photo-studio/asset?key=${encodeURIComponent(assetKey)}&apiKey=${encodeURIComponent(apiKey)}`;
+    }
     return `${environment.apiUrl}/projects/${projectId}/youtube-package/asset?key=${encodeURIComponent(assetKey)}&apiKey=${encodeURIComponent(apiKey)}`;
   }
 }

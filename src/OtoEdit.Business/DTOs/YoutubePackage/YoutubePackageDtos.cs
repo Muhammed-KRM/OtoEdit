@@ -73,6 +73,12 @@ public class YoutubeDescriptionDto
 
 public class CoverHeadlineSuggestionDto
 {
+    [JsonPropertyName("videoTitle")]
+    public string? VideoTitle { get; set; }
+
+    [JsonPropertyName("angleTag")]
+    public string? AngleTag { get; set; }
+
     [JsonPropertyName("topWhiteLine")]
     public string TopWhiteLine { get; set; } = string.Empty;
 
@@ -81,12 +87,126 @@ public class CoverHeadlineSuggestionDto
 
     [JsonPropertyName("bottomRedBadge")]
     public string BottomRedBadge { get; set; } = string.Empty;
+
+    [JsonPropertyName("backgroundPrompt")]
+    public string? BackgroundPrompt { get; set; }
+
+    [JsonPropertyName("visualRationale")]
+    public string? VisualRationale { get; set; }
 }
 
 public class GenerateCoverConceptRequestDto
 {
     [JsonPropertyName("customHint")]
     public string? CustomHint { get; set; }
+
+    [JsonPropertyName("videoTitle")]
+    public string? VideoTitle { get; set; }
+}
+
+public class HarmonizePortraitRequestDto
+{
+    [JsonPropertyName("portraitAssetKey")]
+    public string PortraitAssetKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("backgroundAssetKey")]
+    public string BackgroundAssetKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("rimSide")]
+    public string RimSide { get; set; } = "left";
+
+    [JsonPropertyName("rimColorHex")]
+    public string? RimColorHex { get; set; }
+
+    [JsonPropertyName("rimStrength")]
+    public double RimStrength { get; set; } = 0.55;
+
+    [JsonPropertyName("colorMatchStrength")]
+    public double ColorMatchStrength { get; set; } = 0.45;
+}
+
+public class AiCompositePortraitRequestDto
+{
+    [JsonPropertyName("backgroundAssetKey")]
+    public string BackgroundAssetKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("portraitAssetKey")]
+    public string PortraitAssetKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("speakerSide")]
+    public string SpeakerSide { get; set; } = "right";
+
+    [JsonPropertyName("customInstruction")]
+    public string? CustomInstruction { get; set; }
+}
+
+public class AiCompositePortraitResultDto
+{
+    [JsonPropertyName("assetKey")]
+    public string AssetKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("providerUsed")]
+    public string ProviderUsed { get; set; } = string.Empty;
+
+    [JsonPropertyName("width")]
+    public int Width { get; set; } = 1920;
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; } = 1080;
+}
+
+public class GenerateFreeformImageRequestDto
+{
+    [JsonPropertyName("prompt")]
+    public string Prompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("aspectRatio")]
+    public string AspectRatio { get; set; } = "16:9";
+
+    [JsonPropertyName("stylePreset")]
+    public string StylePreset { get; set; } = "editorial_cinema";
+
+    [JsonPropertyName("includeText")]
+    public bool IncludeText { get; set; }
+
+    [JsonPropertyName("textOverlayInstruction")]
+    public string? TextOverlayInstruction { get; set; }
+
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; set; }
+}
+
+public class FreeformImageResultDto
+{
+    [JsonPropertyName("assetKey")]
+    public string AssetKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("width")]
+    public int Width { get; set; }
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; }
+
+    [JsonPropertyName("promptUsed")]
+    public string PromptUsed { get; set; } = string.Empty;
+
+    [JsonPropertyName("providerUsed")]
+    public string ProviderUsed { get; set; } = string.Empty;
+
+    [JsonPropertyName("projectScope")]
+    public string ProjectScope { get; set; } = "photo-studio";
+}
+
+public class CoverEraseStrokeDto
+{
+    [JsonPropertyName("points")]
+    public List<double> Points { get; set; } = new();
+
+    [JsonPropertyName("size")]
+    public double Size { get; set; } = 36;
+
+    [JsonPropertyName("hardness")]
+    public double Hardness { get; set; } = 0.6;
 }
 
 public class CoverConceptResultDto
@@ -235,6 +355,9 @@ public class CoverLayerDto
     [JsonPropertyName("rotation")]
     public double Rotation { get; set; }
 
+    [JsonPropertyName("skewX")]
+    public double SkewX { get; set; }
+
     [JsonPropertyName("opacity")]
     public double Opacity { get; set; } = 1.0;
 
@@ -322,12 +445,61 @@ public class CoverLayerDto
 
     [JsonPropertyName("shadowOpacity")]
     public double ShadowOpacity { get; set; } = 0.6;
+
+    // Photoshop Katman Stili, Karışım Modu & Renk Düzenleme (Non-destructive)
+    [JsonPropertyName("blendMode")]
+    public string? BlendMode { get; set; }
+
+    [JsonPropertyName("saturation")]
+    public double Saturation { get; set; }
+
+    [JsonPropertyName("hue")]
+    public double Hue { get; set; }
+
+    [JsonPropertyName("warmth")]
+    public double Warmth { get; set; }
+
+    [JsonPropertyName("sharpen")]
+    public double Sharpen { get; set; }
+
+    [JsonPropertyName("rimGlowColor")]
+    public string? RimGlowColor { get; set; }
+
+    [JsonPropertyName("rimGlowBlur")]
+    public double RimGlowBlur { get; set; }
+
+    [JsonPropertyName("rimGlowOpacity")]
+    public double RimGlowOpacity { get; set; }
+
+    [JsonPropertyName("gradientColor1")]
+    public string? GradientColor1 { get; set; }
+
+    [JsonPropertyName("gradientColor2")]
+    public string? GradientColor2 { get; set; }
+
+    [JsonPropertyName("gradientAngle")]
+    public double GradientAngle { get; set; }
+
+    [JsonPropertyName("shapeKind")]
+    public string? ShapeKind { get; set; }
+
+    [JsonPropertyName("points")]
+    public List<double>? Points { get; set; }
+
+    [JsonPropertyName("eraseStrokes")]
+    public List<CoverEraseStrokeDto>? EraseStrokes { get; set; }
+
+    [JsonPropertyName("baseAssetKey")]
+    public string? BaseAssetKey { get; set; }
 }
 
 public class CoverDesignDto
 {
     [JsonPropertyName("templateId")]
     public string TemplateId { get; set; } = "arayis_signature_v1";
+
+    [JsonPropertyName("videoTitle")]
+    public string? VideoTitle { get; set; }
 
     [JsonPropertyName("canvasWidth")]
     public int CanvasWidth { get; set; } = 1920;
@@ -376,6 +548,9 @@ public class GenerateYoutubeDescriptionRequestDto
 
     [JsonPropertyName("referenceLinksOverride")]
     public List<YoutubeReferenceLinkDto>? ReferenceLinksOverride { get; set; }
+
+    [JsonPropertyName("videoTitleOverride")]
+    public string? VideoTitleOverride { get; set; }
 }
 
 public class SaveYoutubeDescriptionRequestDto

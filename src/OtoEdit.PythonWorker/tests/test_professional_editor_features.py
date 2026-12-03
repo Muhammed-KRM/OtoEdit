@@ -1197,6 +1197,75 @@ def test_barcode_and_blank_cover_detector_and_semantic_transitions():
     assert bounds[1].category == "PRE_EXPLANATION_PIVOT"
 
 
+def test_transition_sfx_aligns_to_hold_bridge_in_render():
+    """Verify transition whoosh SFX align cleanly to the silent hold-transition bridge while speech SFX stay on speech."""
+    keep_segments = [(0.0, 10.0), (15.0, 25.0), (35.0, 45.0)]
+    pre_durations = [10.0, 10.0, 10.0]
+    post_durations = [10.4, 10.0, 10.0]  # 0.4s hold bridge between seg 0 and seg 1 only (seg 1->2 has no bridge)
+
+    bridges = VideoRenderer._extract_transition_bridges(keep_segments, pre_durations, post_durations)
+    assert len(bridges) == 1
+    assert abs(bridges[0]["bridge_render_start"] - 10.0) < 1e-3
+    assert abs(bridges[0]["bridge_dur"] - 0.4) < 1e-3
+
+    sfx_clips = [
+        {
+            "id": "ad_sfx_tr_1",
+            "start": 14.8,
+            "duration": 0.81,
+            "volume": 0.6,
+            "presetId": "capcut-swish-large",
+            "sourceUrl": "sfx://capcut-swish-large",
+            "isTransitionSfx": True,
+        },
+        {
+            "id": "sfx_manual_whoosh",
+            "start": 15.01,
+            "duration": 0.81,
+            "volume": 0.85,
+            "presetId": "whoosh-fast",
+            "category": "whoosh",
+            "sourceUrl": "/assets/sfx/whoosh-fast.wav",
+        },
+        {
+            "id": "sfx_ding_speech",
+            "start": 15.38,
+            "duration": 0.90,
+            "volume": 0.55,
+            "presetId": "ding-bright",
+            "category": "ui",
+            "sourceUrl": "sfx://ding-bright",
+        },
+        {
+            "id": "ad_sfx_tr_inside_cut_no_bridge",
+            "start": 28.0,
+            "duration": 0.81,
+            "volume": 0.6,
+            "presetId": "capcut-swish-large",
+            "isTransitionSfx": True,
+        },
+    ]
+
+    mapped = VideoRenderer._map_sfx_clips_for_render(
+        sfx_clips=sfx_clips,
+        keep_segments=keep_segments,
+        actual_durations=post_durations,
+        sfx_master_vol=0.2,
+        transition_bridges=bridges,
+    )
+    by_id = {c["id"]: c for c in mapped}
+
+    assert abs(by_id["ad_sfx_tr_1"]["start"] - 10.0) < 1e-3
+    assert abs(by_id["ad_sfx_tr_1"]["duration"] - 0.81) < 1e-3
+    assert abs(by_id["sfx_manual_whoosh"]["start"] - 10.0) < 1e-3
+    assert abs(by_id["sfx_manual_whoosh"]["duration"] - 0.81) < 1e-3
+    # Speech overlay ding starts at 15.38 -> 10.4 + 0.38 = 10.78 (on Segment B speech, not moved onto bridge)
+    assert abs(by_id["sfx_ding_speech"]["start"] - 10.78) < 1e-3
+    # Transition SFX inside an actual cut without an active bridge must be skipped
+    assert "ad_sfx_tr_inside_cut_no_bridge" not in by_id
+
+
+
 
 
 
