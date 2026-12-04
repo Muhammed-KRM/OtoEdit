@@ -117,6 +117,7 @@ class RetakeDetector:
                     analysis=analysis,
                     existing_cuts=(silence_cuts or []) + cut_items,
                     aligner_groups=self.aligner.last_groups,
+                    audio_path=audio_path,
                 )
                 if ai_cuts:
                     logger.info(f"🧠 3-Aşamalı Çok Ajanlı Denetçiden {len(ai_cuts)} ek retake/belirsiz kesim eklendi.")

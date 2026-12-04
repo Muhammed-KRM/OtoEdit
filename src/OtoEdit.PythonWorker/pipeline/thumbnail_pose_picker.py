@@ -169,7 +169,7 @@ class ThumbnailPosePicker:
         keep_segments: Optional[List[List[float]]] = None,
         video_object_key: Optional[str] = None,
         top_k: int = 5,
-        sample_count: int = 24,
+        sample_count: int = 36,
     ) -> Dict[str, Any]:
         """
         'Sen Belirle' Modu:
@@ -284,39 +284,59 @@ class ThumbnailPosePicker:
         self,
         keep_segments: Optional[List[List[float]]],
         ffmpeg_input: str,
-        sample_count: int = 24,
+        sample_count: int = 36,
     ) -> List[float]:
+        raw_segs: List[Tuple[float, float]] = []
         valid_segs: List[Tuple[float, float]] = []
         if keep_segments:
             for seg in keep_segments:
                 if isinstance(seg, (list, tuple)) and len(seg) >= 2:
                     s, e = float(seg[0]), float(seg[1])
                     if (e - s) >= 1.2:
+                        raw_segs.append((s, e))
                         # Kesim kenarlarındaki nefes/geçiş anlarından kaçınmak için 0.35s içten örnekle
                         valid_segs.append((s + 0.35, e - 0.35))
 
         if not valid_segs:
             dur = self._probe_duration(ffmpeg_input) or 120.0
             valid_segs = [(1.0, max(2.0, dur - 1.0))]
+            raw_segs = valid_segs
 
         total_kept = sum(max(0.0, e - s) for s, e in valid_segs)
         if total_kept <= 0.5:
             return [valid_segs[0][0]]
 
-        step = total_kept / float(max(1, sample_count))
+        # Örneklerin ~%35'ini uzun cümlelerin sonundaki doğal duraklama/kapalı ağız anlarından (e - 0.12s) seç
+        pause_quota = max(2, int(round(sample_count * 0.35))) if len(raw_segs) >= 3 else 0
+        pause_targets: List[float] = []
+        long_segs = [(s, e) for s, e in raw_segs if (e - s) >= 2.2]
+        if pause_quota > 0 and long_segs:
+            stride = max(1, len(long_segs) // pause_quota)
+            for idx in range(0, len(long_segs), stride):
+                if len(pause_targets) >= pause_quota:
+                    break
+                _, seg_e = long_segs[idx]
+                pause_targets.append(round(max(0.1, seg_e - 0.12), 2))
+
+        body_quota = max(4, sample_count - len(pause_targets))
+        step = total_kept / float(max(1, body_quota))
         timestamps: List[float] = []
         target_accum = step * 0.5
         cur_accum = 0.0
 
         for s, e in valid_segs:
             seg_len = e - s
-            while target_accum <= cur_accum + seg_len and len(timestamps) < sample_count:
+            while target_accum <= cur_accum + seg_len and len(timestamps) < body_quota:
                 offset = target_accum - cur_accum
                 timestamps.append(round(s + offset, 2))
                 target_accum += step
             cur_accum += seg_len
 
-        return timestamps
+        for pt in pause_targets:
+            if all(abs(pt - t) >= 1.2 for t in timestamps):
+                timestamps.append(pt)
+
+        return sorted(timestamps)[:sample_count]
 
     def _score_frames(self, frames: List[Tuple[float, str]]) -> List[Dict[str, Any]]:
         """MediaPipe FaceLandmarker + HandLandmarker (Tasks API) veya legacy solutions + netlik ile poz skorlaması yapar."""
@@ -408,31 +428,47 @@ class ThumbnailPosePicker:
                         face_lm_list = fm_res.multi_face_landmarks[0].landmark
 
                 if face_checked:
+                    face_clean = False
                     if not face_lm_list:
                         # Yüz görünmeyen B-Roll / ara kareleri ciddi cezalandır
-                        score -= 60.0
+                        score -= 65.0
                         reasons.append("Yüz görünmüyor")
                     else:
                         lm = face_lm_list
 
-                        # Göz Açıklık Oranı (EAR) - göz kırpma anlarını ele!
+                        # Göz Açıklık Oranı (EAR) - göz kırpma ve yarı kısık bakışı ele!
                         left_ear = self._calc_ear(lm, [33, 160, 158, 133, 153, 144])
                         right_ear = self._calc_ear(lm, [362, 385, 387, 263, 373, 380])
                         avg_ear = (left_ear + right_ear) * 0.5
 
                         if avg_ear < 0.185:
-                            score -= 80.0
+                            score -= 85.0
                             reasons.append("Göz kapalı/kırpma anı")
+                        elif avg_ear < 0.215:
+                            score -= 30.0
+                            reasons.append("Göz kısık")
+                        elif avg_ear >= 0.245:
+                            score += 18.0
+                            reasons.append("Canlı bakış")
                         else:
-                            score += min(16.0, (avg_ear - 0.18) * 110.0)
+                            score += min(12.0, (avg_ear - 0.185) * 180.0)
 
-                        # Ağız Açıklık Oranı (MAR) - hece ortası garip açık ağızları cezalandır
+                        # Ağız Açıklık Oranı (MAR) - doğal kapalı ifadeyi ödüllendir, konuşma ortasını cezalandır!
                         mar = self._calc_mar(lm)
-                        if mar > 0.38:
-                            score -= 24.0
-                        elif 0.01 <= mar <= 0.22:
-                            score += 14.0
+                        if mar <= 0.10:
+                            score += 24.0
+                            reasons.append("Doğal kapalı ifade")
+                        elif mar <= 0.14:
+                            score += 10.0
                             reasons.append("Net yüz ifadesi")
+                        elif mar > 0.26:
+                            score -= 45.0
+                            reasons.append("Aşırı açık ağız")
+                        elif mar > 0.16:
+                            score -= 22.0
+                            reasons.append("Konuşma ortası")
+
+                        face_clean = (avg_ear >= 0.21) and (mar <= 0.20)
 
                         # Kameraya doğrudan bakış simetrisi (yaw)
                         nose_x = lm[1].x
@@ -457,6 +493,7 @@ class ThumbnailPosePicker:
                         chin_pt = (lm[152].x, lm[152].y)
 
                 # 2. El ve İkonik Jest Analizi (Arayış Kapak İmza Pozları!)
+                face_is_clean = locals().get("face_clean", True)
                 hand_lm_lists: List[Any] = []
                 if hand_landmarker is not None and mp_img is not None:
                     h_res = hand_landmarker.detect(mp_img)
@@ -505,12 +542,15 @@ class ThumbnailPosePicker:
                                 best_hand_label = "Canlı El Jesti"
 
                     if best_hand_bonus > 0:
-                        score += best_hand_bonus
+                        # Yüz ifadesi bozuksa (göz kısık / ağız açık) el jesti bonusu ifadeyi bastırmasın
+                        effective_hand_bonus = best_hand_bonus if face_is_clean else (best_hand_bonus * 0.30)
+                        score += effective_hand_bonus
                         has_gesture = True
                         if best_hand_label:
                             reasons.insert(0, best_hand_label)
 
-                clamped_score = int(round(max(1.0, min(99.0, score))))
+                # 99 tavan sıkışmasını önlemek için ham puanı [0..135] -> [1..99] bandına orantılı ölçekle
+                clamped_score = int(round(max(1.0, min(99.0, score * 0.78))))
                 summary_reason = " • ".join(reasons[:2]) if reasons else "Net Portre"
                 results.append({
                     "timestampSec": round(ts, 2),

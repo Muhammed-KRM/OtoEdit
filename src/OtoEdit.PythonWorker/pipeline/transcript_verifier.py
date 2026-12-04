@@ -17,7 +17,10 @@ Kullanıcının tasarladığı Çok Ajanlı 3-Tur Doğrulama Mimarisi:
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 from typing import List, Dict, Any, Optional, Tuple, Set
 import difflib
+import os
 import re
+import subprocess
+import tempfile
 from models.edl_model import CutItem
 from models.transcript_model import TranscriptResult
 from pipeline.audio_analysis import AudioAnalysis
@@ -33,6 +36,17 @@ class TranscriptVerifier:
 
     UNCERTAIN_CONFIDENCE_THRESHOLD = 0.78
     MAX_VERIFICATION_PASSES = 3
+
+    # Gerçek Türkçe ikilemeler: kesim sınırı iki klibi birleştirse bile asla "çift kelime tekrarı" olarak budanmaz
+    TURKISH_REDUPLICATION_WHITELIST: Set[str] = {
+        "yavaş", "adım", "tek", "az", "bire", "zaman", "yer", "gün", "el", "baş",
+        "yan", "iç", "üst", "arka", "sıra", "parça", "damla", "kat", "renk", "türlü",
+        "çeşit", "teker", "ikişer", "birer", "hep", "yüz", "göz", "omuz", "diz", "kol",
+        "karşı", "peş", "art", "diş", "başka", "ayrı", "ufak", "kısa", "uzun", "derin",
+        "ağır", "hızlı", "sık", "ara", "kimi", "kendi", "küçük", "büyük", "yeni", "eski",
+        "ince", "kalın", "tatlı", "acı", "soğuk", "sıcak", "sessiz", "gizli", "açık",
+        "birbirinden", "birbiri",
+    }
 
     def __init__(self, gemini_client: Optional[GeminiClient] = None):
         self.gemini = gemini_client or GeminiClient()
@@ -415,6 +429,7 @@ class TranscriptVerifier:
         analysis: Optional[AudioAnalysis] = None,
         existing_cuts: Optional[List[CutItem]] = None,
         aligner_groups: Optional[List[RetakeGroup]] = None,
+        audio_path: Optional[str] = None,
     ) -> List[CutItem]:
         """
         3-Aşamalı Çok Ajanlı Retake & Semantik Doğrulama Hattını çalıştırır.
@@ -649,24 +664,120 @@ class TranscriptVerifier:
                             break
 
         # ------------------------------------------------------------------
-        # 4. AŞAMA (SPLICE & SWALLOWED ONSET GUARD):
+        # 4. AŞAMA (SPLICE & SWALLOWED ONSET GUARD + BACK-PRUNE):
         # Silinen tekrar adasının ilk kelimesi, korunan adanın başında STT tarafından
-        # yutulmuşsa (örn. [591.30s 'Nefsani'] -> [596.36s VAD başlangıcı, ama ilk kelime 596.78s 'sefalete']),
-        # korunan adanın başındaki [596.36s - 596.76s] aktif ses aralığına yutulan kelimeyi geri kazandır!
+        # yutulmuşsa yutulan kelimeyi geri kazandır ve eski adada yetim kalan 1. kopyayı buda!
         # ------------------------------------------------------------------
-        self._repair_swallowed_onset_in_transcript(
+        all_active_cuts = (existing_cuts or []) + new_cuts
+        backprune_cuts = self._repair_swallowed_onset_in_transcript(
             transcript=transcript,
             groups=groups,
             all_words=all_words,
             analysis=analysis,
-            all_cuts=(existing_cuts or []) + new_cuts,
+            all_cuts=all_active_cuts,
         )
+        if backprune_cuts:
+            new_cuts.extend(backprune_cuts)
+            all_active_cuts = (existing_cuts or []) + new_cuts
+
+        # ------------------------------------------------------------------
+        # 5. AŞAMA (BOUNDARY MINI RE-STT):
+        # Uzun sessizlik/kesim sonrası açıklanmayan ön ses enerjisi (0.10s..1.15s) olan adalarda
+        # ilk 2 saniyeyi izole FFmpeg + Whisper ile doğrulayıp gizli tekrarları kes veya eksik kelimeyi ekle.
+        # ------------------------------------------------------------------
+        retranscribe_cuts = self._boundary_mini_retranscribe_and_prune(
+            audio_path=audio_path,
+            transcript=transcript,
+            all_words=all_words,
+            analysis=analysis,
+            all_cuts=all_active_cuts,
+        )
+        if retranscribe_cuts:
+            new_cuts.extend(retranscribe_cuts)
+            all_active_cuts = (existing_cuts or []) + new_cuts
+
+        # ------------------------------------------------------------------
+        # 6. AŞAMA (BOUNDARY DUPLICATE WORD GUARD):
+        # Kesim sınırı sonrası sol klibin son kelimesi ile sağ klibin ilk kelimesi aynıysa
+        # (Türkçe ikilemeler hariç) soldaki yetim tekrar kelimesini otomatik kes.
+        # ------------------------------------------------------------------
+        dup_guard_cuts = self._prune_boundary_duplicate_words(
+            all_words=self._extract_flat_words(transcript),
+            all_cuts=all_active_cuts,
+        )
+        if dup_guard_cuts:
+            new_cuts.extend(dup_guard_cuts)
 
         logger.info(
             f"✅ 3-Aşamalı Çok Ajanlı Retake Denetimi tamamlandı: "
             f"{len(new_cuts)} ek kesim üretildi, {len(uncertain_word_ids)} belirsiz kelime işaretlendi."
         )
         return new_cuts
+
+    def _is_reduplication_safe(self, word_str: str) -> bool:
+        """Kelimenin Türkçe gerçek ikileme beyaz listesinde olup olmadığını kontrol eder."""
+        nw = self.aligner.normalize_word(word_str or "")
+        return nw in self.TURKISH_REDUPLICATION_WHITELIST
+
+    @staticmethod
+    def _is_word_cut(word: Dict[str, Any], cuts: List[CutItem]) -> bool:
+        w_mid = (float(word["start"]) + float(word["end"])) / 2.0
+        return any((c.start - 0.02) <= w_mid <= (c.end + 0.02) for c in cuts)
+
+    @staticmethod
+    def _insert_word_into_transcript(
+        transcript: TranscriptResult,
+        word_text: str,
+        r_start: float,
+        r_end: float,
+        anchor_word_start: float,
+    ) -> bool:
+        """Kurtarılan başlangıç kelimesini ilgili segment.words ve transcript.words içine ekler."""
+        segments = getattr(transcript, "segments", None) or []
+        inserted = False
+        for seg in segments:
+            seg_words = getattr(seg, "words", None) or []
+            for sw_idx, sw in enumerate(seg_words):
+                sw_s = float(sw.get("start", 0.0) if isinstance(sw, dict) else getattr(sw, "start", 0.0))
+                if abs(sw_s - anchor_word_start) <= 0.06:
+                    if isinstance(sw, dict):
+                        new_w_entry = {"word": word_text, "start": r_start, "end": r_end, "confidence": 0.95}
+                    else:
+                        from models.transcript_model import WordTimestamp
+                        new_w_entry = WordTimestamp(word=word_text, start=r_start, end=r_end, confidence=0.95)
+                    seg_words.insert(sw_idx, new_w_entry)
+                    seg.start = min(float(seg.start), r_start)
+                    seg.text = " ".join(
+                        (w.get("word", "") if isinstance(w, dict) else getattr(w, "word", "")).strip()
+                        for w in seg_words
+                    )
+                    inserted = True
+                    break
+            if inserted:
+                break
+
+        tr_words_list = getattr(transcript, "words", None)
+        if inserted and isinstance(tr_words_list, list):
+            already_in_tr = any(
+                abs(float(tw.get("start", 0.0) if isinstance(tw, dict) else getattr(tw, "start", 0.0)) - r_start) <= 0.04
+                for tw in tr_words_list
+            )
+            if not already_in_tr:
+                from models.transcript_model import WordTimestamp
+                tw_item = (
+                    {"word": word_text, "start": r_start, "end": r_end, "confidence": 0.95}
+                    if (tr_words_list and isinstance(tr_words_list[0], dict))
+                    else WordTimestamp(word=word_text, start=r_start, end=r_end, confidence=0.95)
+                )
+                ins_pos = 0
+                for idx_tw, tw in enumerate(tr_words_list):
+                    tw_s = float(tw.get("start", 0.0) if isinstance(tw, dict) else getattr(tw, "start", 0.0))
+                    if tw_s > r_start:
+                        ins_pos = idx_tw
+                        break
+                    ins_pos = idx_tw + 1
+                tr_words_list.insert(ins_pos, tw_item)
+        return inserted
 
     def _repair_swallowed_onset_in_transcript(
         self,
@@ -675,20 +786,22 @@ class TranscriptVerifier:
         all_words: List[Dict[str, Any]],
         analysis: Optional[AudioAnalysis],
         all_cuts: List[CutItem],
-    ) -> None:
+    ) -> List[CutItem]:
         """
         Kesilen retake grubunun ilk kelimesi korunan adanın başında akustik olarak söylenmiş
-        fakat STT tarafından yutulmuşsa, korunan VAD adasının başına o kelimeyi onararak ekler
-        ve sessizlik/retake kesimlerinin bu korunan başlangıcı kırpmasını engeller.
+        fakat STT tarafından yutulmuşsa:
+        1) Korunan adanın başına o kelimeyi onararak ekler (lead >= 0.08s),
+        2) Sol taraftaki eski adada aynı kelime yetim kalmışsa (Splice Back-Prune) onu kesime ekler.
         """
+        extra_cuts: List[CutItem] = []
         if analysis is None or not groups or not hasattr(analysis, "find_speech_region_for_word"):
-            return
+            return extra_cuts
 
         segments = getattr(transcript, "segments", None) or []
         if not segments:
-            return
+            return extra_cuts
 
-        for grp in groups:
+        for grp_idx, grp in enumerate(groups, start=1):
             if len(grp.candidates) < 2:
                 continue
             bad_c = grp.candidates[0]
@@ -699,7 +812,6 @@ class TranscriptVerifier:
             bad_first_w = all_words[bad_c.start_word_idx]
             good_first_w = all_words[good_c.start_word_idx]
             if self.aligner.is_word_match(bad_first_w["word"], good_first_w["word"]):
-                # Zaten korunan adanın başında kelime mevcut
                 continue
 
             good_reg = analysis.find_speech_region_for_word(good_first_w["start"], good_first_w["end"])
@@ -707,8 +819,7 @@ class TranscriptVerifier:
                 continue
 
             unexplained_lead = good_first_w["start"] - good_reg.start
-            if 0.22 <= unexplained_lead <= 1.15:
-                # Bu aralıkta başka bir kelime var mı?
+            if 0.08 <= unexplained_lead <= 1.15:
                 has_other = any(
                     w["end"] > good_reg.start + 0.05 and w["start"] < good_first_w["start"] - 0.05
                     for w in all_words
@@ -718,66 +829,205 @@ class TranscriptVerifier:
 
                 restored_word_str = bad_first_w["word"].strip().rstrip(",;:")
                 r_start = round(good_reg.start, 3)
-                r_end = round(max(r_start + 0.18, good_first_w["start"] - 0.02), 3)
+                r_end = round(max(r_start + 0.14, good_first_w["start"] - 0.02), 3)
 
-                # Kesimlerin [r_start, r_end] aralığını yutmadığından emin ol
                 for c in all_cuts:
                     if c.end > r_start - 0.02 and c.start < r_start:
                         c.end = round(max(c.start + 0.02, r_start - 0.03), 3)
 
-                # İlgili segmenti bul ve başına kelimeyi ekle
-                for seg in segments:
-                    seg_words = getattr(seg, "words", None) or []
-                    for sw_idx, sw in enumerate(seg_words):
-                        sw_s = float(sw.get("start", 0.0) if isinstance(sw, dict) else getattr(sw, "start", 0.0))
-                        if abs(sw_s - good_first_w["start"]) <= 0.05:
-                            if isinstance(sw, dict):
-                                new_w_entry = {
-                                    "word": restored_word_str,
-                                    "start": r_start,
-                                    "end": r_end,
-                                    "confidence": 0.95,
-                                }
-                            else:
-                                from models.transcript_model import WordTimestamp
-                                new_w_entry = WordTimestamp(
-                                    word=restored_word_str,
-                                    start=r_start,
-                                    end=r_end,
-                                    confidence=0.95,
+                if self._insert_word_into_transcript(transcript, restored_word_str, r_start, r_end, good_first_w["start"]):
+                    logger.info(
+                        f"🩹 [Splice Onarımı] Korunan adanın başında STT'nin yuttuğu tekrar kelimesi "
+                        f"altyazıya ve sese geri kazandırıldı: '{restored_word_str}' [{r_start:.2f}s - {r_end:.2f}s]"
+                    )
+                    # Splice Back-Prune: Eski adanın hemen solunda aynı kelime yetim kalmışsa kes
+                    if not self._is_reduplication_safe(restored_word_str):
+                        prev_kept = [
+                            w for w in all_words[:bad_c.start_word_idx]
+                            if not self._is_word_cut(w, all_cuts + extra_cuts)
+                        ][-2:]
+                        for pw in reversed(prev_kept):
+                            if self.aligner.is_word_match(pw["word"], restored_word_str) and (good_first_w["start"] - pw["end"]) >= 0.25:
+                                cs = round(max(0.0, float(pw["start"]) - 0.02), 3)
+                                ce = round(float(pw["end"]) + 0.03, 3)
+                                extra_cuts.append(CutItem(
+                                    id=f"cut_splice_bp_{grp_idx}_{pw['id']}",
+                                    start=cs,
+                                    end=ce,
+                                    reason="smart_retake",
+                                    source="splice_backprune",
+                                    command=f"Splice Back-Prune: '{pw['word']}'",
+                                ))
+                                logger.info(
+                                    f"✂️ [Splice Back-Prune] Eski adada yetim kalan başlangıç kelimesi kesildi: "
+                                    f"'{pw['word']}' [{cs:.2f}s - {ce:.2f}s]"
                                 )
-                            seg_words.insert(sw_idx, new_w_entry)
-                            seg.start = min(float(seg.start), r_start)
-                            seg.text = " ".join(
-                                (w.get("word", "") if isinstance(w, dict) else getattr(w, "word", "")).strip()
-                                for w in seg_words
-                            )
-                            # KRİTİK: Jump-Cut v3 (SilenceDetector) ve regenerate_segments_with_cuts doğrudan
-                            # transcript.words listesini okuduğu için kurtarılan cümle başı kelimesini
-                            # transcript.words içine de kronolojik sırada ekle!
-                            tr_words_list = getattr(transcript, "words", None)
-                            if isinstance(tr_words_list, list):
-                                already_in_tr = any(
-                                    abs(float(tw.get("start", 0.0) if isinstance(tw, dict) else getattr(tw, "start", 0.0)) - r_start) <= 0.04
-                                    for tw in tr_words_list
-                                )
-                                if not already_in_tr:
-                                    from models.transcript_model import WordTimestamp
-                                    tw_item = (
-                                        {"word": restored_word_str, "start": r_start, "end": r_end, "confidence": 0.95}
-                                        if (tr_words_list and isinstance(tr_words_list[0], dict))
-                                        else WordTimestamp(word=restored_word_str, start=r_start, end=r_end, confidence=0.95)
-                                    )
-                                    ins_pos = 0
-                                    for idx_tw, tw in enumerate(tr_words_list):
-                                        tw_s = float(tw.get("start", 0.0) if isinstance(tw, dict) else getattr(tw, "start", 0.0))
-                                        if tw_s > r_start:
-                                            ins_pos = idx_tw
-                                            break
-                                        ins_pos = idx_tw + 1
-                                    tr_words_list.insert(ins_pos, tw_item)
-                            logger.info(
-                                f"🩹 [Splice Onarımı] Korunan adanın başında STT'nin yuttuğu tekrar kelimesi "
-                                f"altyazıya ve sese geri kazandırıldı: '{restored_word_str}' [{r_start:.2f}s - {r_end:.2f}s]"
-                            )
-                            break
+                                break
+        return extra_cuts
+
+    @staticmethod
+    def _retranscribe_audio_window(audio_path: str, win_start: float, win_end: float, api_key: str) -> List[Dict[str, Any]]:
+        """FFmpeg ile kısa pencereyi çıkarıp Groq Whisper'dan kelime zamanlarıyla çözümler."""
+        import requests
+        dur = max(0.3, win_end - win_start)
+        with tempfile.TemporaryDirectory() as td:
+            wav = os.path.join(td, "mini.mp3")
+            subprocess.run(
+                ["ffmpeg", "-y", "-ss", f"{win_start:.3f}", "-t", f"{dur:.3f}", "-i", audio_path,
+                 "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", wav],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=20,
+            )
+            with open(wav, "rb") as f:
+                r = requests.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    files={"file": ("mini.mp3", f, "audio/mpeg")},
+                    data={"model": "whisper-large-v3-turbo", "language": "tr",
+                          "response_format": "verbose_json", "timestamp_granularities[]": "word"},
+                    timeout=20,
+                )
+            if r.status_code != 200:
+                return []
+            out = []
+            for w in (r.json().get("words") or []):
+                wt = str(w.get("word", "")).strip()
+                if wt:
+                    out.append({
+                        "word": wt,
+                        "start": round(win_start + float(w.get("start", 0.0)), 3),
+                        "end": round(win_start + float(w.get("end", 0.0)), 3),
+                    })
+            return out
+
+    def _boundary_mini_retranscribe_and_prune(
+        self,
+        audio_path: Optional[str],
+        transcript: TranscriptResult,
+        all_words: List[Dict[str, Any]],
+        analysis: Optional[AudioAnalysis],
+        all_cuts: List[CutItem],
+        max_candidates: int = 25,
+    ) -> List[CutItem]:
+        """
+        Katman 2 (İzole Başlangıç Re-STT): Uzun sessizlik/kesim sonrası başlayan ve ilk kelimeden
+        önce 0.10s..1.15s açıklanmayan konuşma enerjisi taşıyan adalarda gizli tekrar veya yutulan
+        kelime olup olmadığını mini ses doğrulamasıyla yakalar.
+        """
+        if not audio_path or not os.path.exists(audio_path) or analysis is None or not hasattr(analysis, "find_speech_region_for_word"):
+            return []
+        api_key = os.environ.get("GROQ_API_KEY", "").strip()
+        if not api_key:
+            try:
+                from config import settings
+                api_key = getattr(settings, "groq_api_key", "") or ""
+            except Exception:
+                api_key = ""
+        if not api_key:
+            return []
+
+        kept_words = [w for w in all_words if not self._is_word_cut(w, all_cuts)]
+        if len(kept_words) < 2:
+            return []
+
+        extra_cuts: List[CutItem] = []
+        checked = 0
+        video_dur = float(getattr(transcript, "duration", 0.0) or (all_words[-1]["end"] + 1.0))
+
+        for idx in range(1, len(kept_words)):
+            if checked >= max_candidates:
+                break
+            prev_w = kept_words[idx - 1]
+            curr_w = kept_words[idx]
+            if (float(curr_w["start"]) - float(prev_w["end"])) < 0.45:
+                continue
+
+            reg = analysis.find_speech_region_for_word(curr_w["start"], curr_w["end"])
+            if reg is None:
+                continue
+            lead = float(curr_w["start"]) - float(reg.start)
+            if not (0.10 <= lead <= 1.15):
+                continue
+
+            checked += 1
+            win_s = max(0.0, float(reg.start) - 0.15)
+            win_e = min(video_dur, float(curr_w["end"]) + 1.2)
+            try:
+                mini_words = self._retranscribe_audio_window(audio_path, win_s, win_e, api_key)
+            except Exception as ex:
+                logger.debug(f"Mini Re-STT atlandı [{win_s:.2f}-{win_e:.2f}]: {ex}")
+                continue
+
+            onset_words = [
+                mw for mw in mini_words
+                if mw["end"] > float(reg.start) - 0.05
+                and mw["start"] < float(curr_w["start"]) - 0.05
+                and not self.aligner.is_word_match(mw["word"], curr_w["word"])
+            ]
+            if not onset_words:
+                continue
+
+            rec = onset_words[0]
+            if self.aligner.is_word_match(prev_w["word"], rec["word"]) and not self._is_reduplication_safe(rec["word"]):
+                cs = round(max(0.0, float(reg.start) - 0.02), 3)
+                ce = round(min(float(curr_w["start"]) - 0.01, float(rec["end"]) + 0.02), 3)
+                if ce - cs >= 0.04:
+                    extra_cuts.append(CutItem(
+                        id=f"cut_retranscribe_{curr_w['id']}",
+                        start=cs,
+                        end=ce,
+                        reason="smart_retake",
+                        source="boundary_retranscribe",
+                        command=f"Mini Re-STT Çift Başlangıç Kesimi: '{rec['word']}'",
+                    ))
+                    logger.info(
+                        f"✂️ [Boundary Re-STT] Gizli çift başlangıç yakalandı ve kesildi: "
+                        f"'{rec['word']}' [{cs:.2f}s - {ce:.2f}s]"
+                    )
+            else:
+                r_start = round(max(float(reg.start), rec["start"]), 3)
+                r_end = round(min(float(curr_w["start"]) - 0.01, rec["end"]), 3)
+                if r_end > r_start + 0.04:
+                    self._insert_word_into_transcript(transcript, rec["word"], r_start, r_end, curr_w["start"])
+                    logger.info(
+                        f"🩹 [Boundary Re-STT] Eksik başlangıç kelimesi kurtarıldı: "
+                        f"'{rec['word']}' [{r_start:.2f}s - {r_end:.2f}s]"
+                    )
+        return extra_cuts
+
+    def _prune_boundary_duplicate_words(
+        self,
+        all_words: List[Dict[str, Any]],
+        all_cuts: List[CutItem],
+    ) -> List[CutItem]:
+        """
+        Katman 3 (Sınır Çift Kelime Koruması): Tüm kesimler bittikten sonra korunan
+        iki klip sınırında (boşluk >= 0.25s) soldaki son kelime ile sağdaki ilk kelime aynıysa
+        (Türkçe ikilemeler hariç) soldaki yetim tekrar kelimesini otomatik keser.
+        """
+        kept_words = [w for w in all_words if not self._is_word_cut(w, all_cuts)]
+        extra_cuts: List[CutItem] = []
+
+        for idx in range(len(kept_words) - 1):
+            w_left = kept_words[idx]
+            w_right = kept_words[idx + 1]
+            gap = float(w_right["start"]) - float(w_left["end"])
+            if gap < 0.25:
+                continue
+            if self._is_reduplication_safe(w_left["word"]):
+                continue
+            if self.aligner.is_word_match(w_left["word"], w_right["word"]):
+                cs = round(max(0.0, float(w_left["start"]) - 0.02), 3)
+                ce = round(float(w_left["end"]) + 0.03, 3)
+                extra_cuts.append(CutItem(
+                    id=f"cut_dup_guard_{w_left['id']}",
+                    start=cs,
+                    end=ce,
+                    reason="smart_retake",
+                    source="boundary_duplicate_guard",
+                    command=f"Boundary Duplicate Guard: '{w_left['word']}' == '{w_right['word']}'",
+                ))
+                logger.info(
+                    f"✂️ [Boundary Duplicate Guard] Kesim sınırı çift kelime temizlendi: "
+                    f"'{w_left['word']}' [{cs:.2f}s - {ce:.2f}s]"
+                )
+        return extra_cuts

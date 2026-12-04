@@ -348,25 +348,35 @@ class BackgroundRemoverService:
         fg_a_mean = float(np.mean(fg_lab[:, :, 1][fg_bool]))
         fg_b_mean = float(np.mean(fg_lab[:, :, 2][fg_bool]))
 
-        # Canlı ten rengi ve net parlaklık korunur: yüzü asla grileştirmeden yalnızca aşırı patlamayı yumuşat
+        # Canlı ten rengi korunurken karanlık arka planda parlayan "sticker" etkisini gider:
+        # Adaptif gamma + yumuşak vurgu kıstırması ve palet sıcaklığı eşitleme
         if bg_luma < 52.0 and fg_luma > bg_luma + 8.0:
-            ratio = min(1.0, (fg_luma - bg_luma) / 65.0)
+            ratio = min(1.0, (fg_luma - bg_luma) / 55.0)
             rgb_norm = np.clip(rgb / 255.0, 0.0, 1.0)
-            knee_k = 0.09 * cm_strength * ratio
-            curved = (rgb_norm / (1.0 + knee_k * rgb_norm)) * (1.0 + knee_k * 0.65)
+            gamma = 1.0 + 0.35 * cm_strength * ratio
+            gain = 1.0 - 0.18 * cm_strength * ratio
+            curved = np.power(rgb_norm, gamma) * gain
             rgb = np.clip(curved * 255.0, 0.0, 255.0).astype(np.float32)
 
-        # Doğal sıcaklığı/canlılığı koru (çamurlaşma önleyici sıkı sınırlar) + hafif vibrance artışı
+        # Doğal sıcaklığı/canlılığı koru + karanlık/soğuk ortama göre palet ısısını eşitle
         hsv_fg = cv2.cvtColor(np.clip(rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2HSV).astype(np.float32)
-        hsv_fg[:, :, 1] = np.clip(hsv_fg[:, :, 1] * (1.0 + 0.08 * cm_strength), 0.0, 255.0)
+        sat_mult = 1.0 + (0.04 if bg_luma < 40.0 else 0.08) * cm_strength
+        hsv_fg[:, :, 1] = np.clip(hsv_fg[:, :, 1] * sat_mult, 0.0, 255.0)
         rgb = cv2.cvtColor(hsv_fg.astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32)
 
         fg_lab = cv2.cvtColor(np.clip(rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
-        shift_a = np.clip((bg_a_mean - fg_a_mean) * cm_strength * 0.18, -5.0, 5.0)
-        shift_b = np.clip((bg_b_mean - fg_b_mean) * cm_strength * 0.22, -7.0, 7.0)
+        shift_a = np.clip((bg_a_mean - fg_a_mean) * cm_strength * 0.34, -9.0, 9.0)
+        shift_b = np.clip((bg_b_mean - fg_b_mean) * cm_strength * 0.42, -14.0, 14.0)
         fg_lab[:, :, 1] = np.clip(fg_lab[:, :, 1] + shift_a, 0.0, 255.0)
         fg_lab[:, :, 2] = np.clip(fg_lab[:, :, 2] + shift_b, 0.0, 255.0)
         rgb = cv2.cvtColor(fg_lab.astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+
+        # Yumuşak yarı-saydam saç/omuz kenarlarını (alpha < 230) arka plan tonuna çekerek halo etkisini sil
+        semi_edge = np.clip((230.0 - alpha_u8.astype(np.float32)) / 230.0, 0.0, 1.0) * (alpha_u8 > 5).astype(np.float32)
+        if np.any(semi_edge > 0.01):
+            bg_fit_defringe = cv2.resize(bg_rgb, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            defringe_w = (semi_edge * (0.45 * cm_strength + 0.15))[:, :, None]
+            rgb = rgb * (1.0 - defringe_w) + bg_fit_defringe * defringe_w
 
         # 3. Yönlü kenar ışığı (Directional Rim Light) + 4. Ortam Işık Sarması (Ambient Light Wrap)
         solid_mask = (alpha_u8 > 128).astype(np.uint8)

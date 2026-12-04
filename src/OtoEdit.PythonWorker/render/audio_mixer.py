@@ -509,8 +509,9 @@ class AudioMixer:
             if duration > 45.0:
                 sample_Windows = [
                     (round(min(5.0, duration * 0.08), 2), 15.0),
-                    (round(duration * 0.42, 2), 15.0),
-                    (round(duration * 0.76, 2), 15.0),
+                    (round(duration * 0.28, 2), 15.0),
+                    (round(duration * 0.55, 2), 15.0),
+                    (round(duration * 0.80, 2), 15.0),
                 ]
             else:
                 sample_Windows = [(0.0, 30.0)]
@@ -565,9 +566,9 @@ class AudioMixer:
 
             left_only = (
                 avg_r1 > -46.0
-                and avg_r2 < -48.0
-                and (avg_r1 - avg_r2) >= 22.0
-                and all((r1 - r2) >= 18.0 for r1, r2, _, _ in active_slices)
+                and (avg_r1 - avg_r2) >= 18.0
+                and (avg_r2 < -34.0 or (avg_r1 - avg_r2) >= 22.0)
+                and all((r1 - r2) >= 15.0 for r1, r2, _, _ in active_slices)
             )
             if left_only:
                 logger.info(
@@ -578,9 +579,9 @@ class AudioMixer:
 
             right_only = (
                 avg_r2 > -46.0
-                and avg_r1 < -48.0
-                and (avg_r2 - avg_r1) >= 22.0
-                and all((r2 - r1) >= 18.0 for r1, r2, _, _ in active_slices)
+                and (avg_r2 - avg_r1) >= 18.0
+                and (avg_r1 < -34.0 or (avg_r2 - avg_r1) >= 22.0)
+                and all((r2 - r1) >= 15.0 for r1, r2, _, _ in active_slices)
             )
             if right_only:
                 logger.info(

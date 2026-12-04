@@ -5,6 +5,7 @@ global renk düzenleme (Color Grading), Smart Punch-In ve çok kanallı SFX/Loud
 ile ses-görüntü senkronunu koruyarak render eder.
 """
 import os
+import json
 import time
 import threading
 import subprocess
@@ -1093,7 +1094,7 @@ class VideoRenderer:
 
     def _probe_video_stream_spec(self, video_path: str) -> Tuple[int, int, float, bool]:
         """Bir videonun (width, height, fps, has_audio) bilgisini ffprobe ile ölçer."""
-        width, height, fps, has_audio = 1920, 1080, 30.0, False
+        width, height, fps, has_audio = 1920, 1080, 30.0, True
         try:
             res = subprocess.run(
                 [
@@ -1103,7 +1104,9 @@ class VideoRenderer:
             )
             if res.returncode == 0 and res.stdout:
                 data = json.loads(res.stdout)
-                for st in data.get("streams", []):
+                streams = data.get("streams", [])
+                has_audio = False
+                for st in streams:
                     ctype = st.get("codec_type")
                     if ctype == "video" and width == 1920 and height == 1080:
                         w = int(st.get("width") or 1920)

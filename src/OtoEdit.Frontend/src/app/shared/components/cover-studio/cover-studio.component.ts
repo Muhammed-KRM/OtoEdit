@@ -45,7 +45,7 @@ export type StudioTool = 'move' | 'pan' | 'text' | 'brush' | 'eraser' | 'shape' 
       <!-- 1. ÜST ARAÇ ÇUBUĞU (Mod Aksiyonları, Undo/Redo, Tuval Boyutu, Hizalama, Zoom) -->
       <div class="px-3 py-2 border-b border-slate-800 bg-[#111622] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div class="flex flex-wrap items-center gap-1.5">
-          <!-- YouTube Kapak Modu Ana Buton -->
+          <!-- YouTube Kapak Modu Ana Buton & Parça Yenileme -->
           <button
             *ngIf="mode === 'youtube_cover'"
             type="button"
@@ -56,6 +56,56 @@ export type StudioTool = 'move' | 'pan' | 'text' | 'brush' | 'eraser' | 'shape' 
             <span *ngIf="isAutoBuilding()" class="animate-spin">⏳</span>
             <span>{{ isAutoBuilding() ? autoBuildStepText() : 'Tek Tıkla Otomatik Kapak' }}</span>
           </button>
+
+          <div
+            *ngIf="mode === 'youtube_cover'"
+            class="flex flex-wrap items-center gap-1 bg-[#090c12] border border-slate-800 rounded-xl p-0.5">
+            <button
+              type="button"
+              [disabled]="isBusy() || !projectId"
+              (click)="regeneratePortraitOnly()"
+              title="Arka plan ve yazıları bozmadan sıradaki en iyi pozu bulur ve arka planla uyumlar"
+              class="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-amber-500/20 hover:text-amber-300 border border-transparent hover:border-amber-500/40 text-[11px] font-bold text-slate-200 cursor-pointer disabled:opacity-40 flex items-center gap-1">
+              <span>🧑</span>
+              <span>{{ isPickingPoses() || isCuttingOut() ? 'Portre...' : 'Portreyi Yenile' }}</span>
+            </button>
+            <button
+              type="button"
+              [disabled]="isBusy()"
+              (click)="aiCompositeSpeakerWithBackground()"
+              title="Mevcut portre ile arka planı AI (Nano Banana) ile yeniden ışıklandırıp saç kenarlarını bütünleştir"
+              class="px-2 py-1 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/30 border border-fuchsia-500/40 text-fuchsia-300 text-[11px] font-bold cursor-pointer disabled:opacity-40 flex items-center gap-1">
+              <span>✨</span>
+              <span>{{ isAiCompositing() ? 'Uyumlanıyor...' : 'Işık Uyumla (AI)' }}</span>
+            </button>
+            <button
+              *ngIf="hasAiCompositeBg()"
+              type="button"
+              [disabled]="isBusy()"
+              (click)="revertAiComposite()"
+              title="AI bütünleştirilmiş arka plandan ayrı katmanlara geri dön"
+              class="px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold cursor-pointer disabled:opacity-40">
+              ↩️ Ayır
+            </button>
+            <button
+              type="button"
+              [disabled]="isBusy()"
+              (click)="regenerateBackgroundOnly()"
+              title="Portre ve yazıları koruyarak yalnızca AI konsept arka planını yeniden üret ve uyumla"
+              class="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-cyan-500/20 hover:text-cyan-300 border border-transparent hover:border-cyan-500/40 text-[11px] font-bold text-slate-200 cursor-pointer disabled:opacity-40 flex items-center gap-1">
+              <span>🖼️</span>
+              <span>{{ isGeneratingBg() ? 'Sahne...' : 'Arka Planı Yenile' }}</span>
+            </button>
+            <button
+              type="button"
+              [disabled]="isBusy() || !projectId"
+              (click)="regenerateHeadlineOnly()"
+              title="Arka plan ve portreye dokunmadan farklı kapak başlığı/yazı varyasyonu uygula"
+              class="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-purple-500/20 hover:text-purple-300 border border-transparent hover:border-purple-500/40 text-[11px] font-bold text-slate-200 cursor-pointer disabled:opacity-40 flex items-center gap-1">
+              <span>✍️</span>
+              <span>{{ isGeneratingConcept() ? 'Başlık...' : 'Yazıyı Yenile' }}</span>
+            </button>
+          </div>
 
           <!-- Undo / Redo -->
           <div class="flex items-center bg-[#090c12] border border-slate-800 rounded-lg p-0.5">
@@ -681,6 +731,13 @@ export type StudioTool = 'move' | 'pan' | 'text' | 'brush' | 'eraser' | 'shape' 
                 </div>
 
                 <div class="flex items-center gap-0.5 shrink-0" (click)="$event.stopPropagation()">
+                  <button
+                    *ngIf="mode === 'youtube_cover' && (layer.type === 'speaker_cutout' || layer.type === 'ai_background' || layer.type === 'text')"
+                    type="button"
+                    [disabled]="isBusy()"
+                    (click)="regenerateLayerByType(layer)"
+                    class="px-1 text-[10px] text-amber-300 hover:text-amber-200 disabled:opacity-40 cursor-pointer"
+                    title="Sadece bu katmanı yeniden üret / yenile">🔄</button>
                   <button type="button" (click)="moveLayerOrder(layer.id, 1)" class="px-1 text-[10px] text-slate-400 hover:text-white cursor-pointer" title="Üste Taşı">▲</button>
                   <button type="button" (click)="moveLayerOrder(layer.id, -1)" class="px-1 text-[10px] text-slate-400 hover:text-white cursor-pointer" title="Alta Taşı">▼</button>
                   <button type="button" (click)="toggleLayerVisible(layer.id)" class="px-1 text-[11px] cursor-pointer" [title]="layer.visible ? 'Gizle' : 'Göster'">
@@ -714,6 +771,44 @@ export type StudioTool = 'move' | 'pan' | 'text' | 'brush' | 'eraser' | 'shape' 
                     🗑️ Sil
                   </button>
                 </div>
+              </div>
+
+              <!-- Bağlamsal Parça Yenileme Kısayolları -->
+              <div
+                *ngIf="mode === 'youtube_cover' && (sel.type === 'speaker_cutout' || sel.type === 'ai_background' || sel.type === 'text')"
+                class="flex flex-wrap gap-1.5">
+                <ng-container *ngIf="sel.type === 'speaker_cutout'">
+                  <button
+                    type="button"
+                    [disabled]="isBusy()"
+                    (click)="regeneratePortraitOnly()"
+                    class="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-extrabold cursor-pointer disabled:opacity-40">
+                    🔄 Başka Poz Seç &amp; Uyumla
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="isBusy()"
+                    (click)="aiCompositeSpeakerWithBackground()"
+                    class="flex-1 py-1.5 px-2 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/40 text-fuchsia-300 text-[10px] font-extrabold cursor-pointer disabled:opacity-40">
+                    🪄 AI Işık &amp; Saç Uyumla
+                  </button>
+                </ng-container>
+                <button
+                  *ngIf="sel.type === 'ai_background'"
+                  type="button"
+                  [disabled]="isBusy()"
+                  (click)="regenerateBackgroundOnly()"
+                  class="w-full py-1.5 px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-[10px] font-extrabold cursor-pointer disabled:opacity-40">
+                  🔄 Sadece Arka Planı Yenile &amp; Portreyle Uyumla
+                </button>
+                <button
+                  *ngIf="sel.type === 'text'"
+                  type="button"
+                  [disabled]="isBusy()"
+                  (click)="regenerateHeadlineOnly()"
+                  class="w-full py-1.5 px-2 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-300 text-[10px] font-extrabold cursor-pointer disabled:opacity-40">
+                  ✍️ Sadece Kapak Yazısını Yenile
+                </button>
               </div>
 
               <!-- Karışım Modu & Saydamlık (TÜM KATMANLAR) -->
@@ -1062,6 +1157,9 @@ export class CoverStudioComponent implements AfterViewInit, OnChanges, OnDestroy
   harmonizeAutoColor = true;
   harmonizeRimStrength = 0.45;
   harmonizeColorMatch = 0.25;
+
+  private triedPoseTimestamps = new Set<number>();
+  private headlineCycleIdx = 0;
 
   readonly isBusy = computed(
     () =>
@@ -2581,23 +2679,51 @@ export class CoverStudioComponent implements AfterViewInit, OnChanges, OnDestroy
         const maybeHarmonizeAndSave = () => {
           if (!bgDone || !poseDone) return;
           if (bgAssetKey && bestCutout?.assetKey) {
-            this.autoBuildStepText.set('3/4 Portre arka planla uyumlanıyor (Kenar ışığı + renk)...');
-            this.youtubeService.harmonizePortrait(this.projectId, {
-              portraitAssetKey: bestCutout.assetKey,
+            this.autoBuildStepText.set('3/4 Portre arka planla AI ile uyumlanıyor...');
+            const speakerSide: 'left' | 'right' = this.currentTemplateId() === 'arayis_reverse_v1' ? 'left' : 'right';
+            this.youtubeService.aiCompositePortrait(this.projectId, {
               backgroundAssetKey: bgAssetKey,
-              rimSide: this.currentTemplateId() === 'arayis_reverse_v1' ? 'right' : 'left',
-              rimStrength: this.harmonizeRimStrength,
-              colorMatchStrength: this.harmonizeColorMatch
+              portraitAssetKey: bestCutout.assetKey,
+              speakerSide,
+              customInstruction: this.aiCompositeCustomNote?.trim() || undefined
             }).subscribe({
-              next: (hRes) => {
-                this.applySpeakerCutout({ ...hRes, timestampSec: bestCutout!.timestampSec }, bestCutout!.assetKey);
+              next: (compRes) => {
+                this.layers.update((list) =>
+                  list.map((l) => {
+                    if (l.type === 'ai_background') {
+                      return { ...l, assetKey: compRes.assetKey, baseAssetKey: bgAssetKey };
+                    }
+                    if (l.type === 'speaker_cutout') {
+                      return { ...l, baseAssetKey: bestCutout!.assetKey, visible: false, zIndex: 3 };
+                    }
+                    return l;
+                  })
+                );
+                this.rebuildCanvasNodes();
                 this.isAutoBuilding.set(false);
                 this.saveDesign(true);
-                this.banner.set({ type: 'success', message: 'Kapak oluşturuldu, yazılar sığdırıldı ve portre arka planla uyumlandı!' });
+                this.banner.set({ type: 'success', message: 'Kapak oluşturuldu ve portre arka planla AI ile bütünleştirildi!' });
               },
               error: () => {
-                this.isAutoBuilding.set(false);
-                this.saveDesign(true);
+                // AI composite başarısız olursa klasik kenar ışığı + renk eşitlemeye düş
+                this.youtubeService.harmonizePortrait(this.projectId, {
+                  portraitAssetKey: bestCutout!.assetKey,
+                  backgroundAssetKey: bgAssetKey,
+                  rimSide: speakerSide === 'left' ? 'right' : 'left',
+                  rimStrength: this.harmonizeRimStrength,
+                  colorMatchStrength: Math.max(0.45, this.harmonizeColorMatch)
+                }).subscribe({
+                  next: (hRes) => {
+                    this.applySpeakerCutout({ ...hRes, timestampSec: bestCutout!.timestampSec }, bestCutout!.assetKey);
+                    this.isAutoBuilding.set(false);
+                    this.saveDesign(true);
+                    this.banner.set({ type: 'success', message: 'Kapak oluşturuldu, yazılar sığdırıldı ve portre arka planla uyumlandı!' });
+                  },
+                  error: () => {
+                    this.isAutoBuilding.set(false);
+                    this.saveDesign(true);
+                  }
+                });
               }
             });
           } else {
@@ -2855,6 +2981,235 @@ export class CoverStudioComponent implements AfterViewInit, OnChanges, OnDestroy
     });
   }
 
+  regenerateLayerByType(layer: CoverLayer): void {
+    if (this.isBusy()) return;
+    if (layer.type === 'speaker_cutout') {
+      this.regeneratePortraitOnly();
+    } else if (layer.type === 'ai_background') {
+      this.regenerateBackgroundOnly();
+    } else if (layer.type === 'text') {
+      this.regenerateHeadlineOnly();
+    }
+  }
+
+  regeneratePortraitOnly(): void {
+    if (!this.projectId || this.isBusy()) return;
+    this.banner.set(null);
+
+    const speaker = this.layers().find((l) => l.type === 'speaker_cutout');
+    if (speaker?.sourceTimestampSec) {
+      this.triedPoseTimestamps.add(Math.round(speaker.sourceTimestampSec * 10) / 10);
+    }
+
+    // AI bütünleştirilmiş arka plan varsa, önce temiz baseAssetKey arka plana geri dön
+    if (this.hasAiCompositeBg()) {
+      this.layers.update((list) =>
+        list.map((l) => {
+          if (l.type === 'ai_background' && l.baseAssetKey) {
+            return { ...l, assetKey: l.baseAssetKey };
+          }
+          if (l.type === 'speaker_cutout') {
+            return { ...l, visible: true, zIndex: 3 };
+          }
+          return l;
+        })
+      );
+      this.rebuildCanvasNodes();
+    }
+
+    const candidates = this.poseCandidates();
+    const nextCandidate = candidates.find(
+      (c) => !this.triedPoseTimestamps.has(Math.round(c.timestampSec * 10) / 10)
+    );
+
+    const finishWithCutout = (cutoutRes: SpeakerCutoutResult) => {
+      const cleanKey = cutoutRes.assetKey;
+      this.triedPoseTimestamps.add(Math.round(cutoutRes.timestampSec * 10) / 10);
+      this.applySpeakerCutout(cutoutRes, cleanKey);
+
+      const bg = this.layers().find((l) => l.type === 'ai_background' && l.assetKey);
+      if (!bg?.assetKey) {
+        this.saveDesign(true);
+        this.banner.set({ type: 'success', message: `Yeni portre pozu (${this.formatSec(cutoutRes.timestampSec)}) uygulandı!` });
+        return;
+      }
+
+      const speakerSide: 'left' | 'right' = this.currentTemplateId() === 'arayis_reverse_v1' ? 'left' : 'right';
+      const rawBgKey = bg.baseAssetKey || bg.assetKey;
+      this.isAiCompositing.set(true);
+
+      this.youtubeService.aiCompositePortrait(this.projectId, {
+        backgroundAssetKey: rawBgKey,
+        portraitAssetKey: cleanKey,
+        speakerSide,
+        customInstruction: this.aiCompositeCustomNote?.trim() || undefined
+      }).subscribe({
+        next: (compRes) => {
+          this.isAiCompositing.set(false);
+          this.layers.update((list) =>
+            list.map((l) => {
+              if (l.id === bg.id) {
+                return { ...l, assetKey: compRes.assetKey, baseAssetKey: rawBgKey };
+              }
+              if (l.type === 'speaker_cutout') {
+                return { ...l, assetKey: cleanKey, baseAssetKey: cleanKey, visible: false, zIndex: 3 };
+              }
+              return l;
+            })
+          );
+          this.rebuildCanvasNodes();
+          this.saveDesign(true);
+          this.banner.set({
+            type: 'success',
+            message: `Yeni portre (${this.formatSec(cutoutRes.timestampSec)}) seçildi ve arka planla AI ile bütünleştirildi!`
+          });
+        },
+        error: () => {
+          this.isAiCompositing.set(false);
+          this.harmonizeSpeakerWithBackground();
+        }
+      });
+    };
+
+    if (nextCandidate) {
+      if (nextCandidate.cutoutAssetKey) {
+        finishWithCutout({
+          assetKey: nextCandidate.cutoutAssetKey,
+          width: nextCandidate.cutoutWidth || 820,
+          height: nextCandidate.cutoutHeight || 920,
+          timestampSec: nextCandidate.timestampSec,
+          engine: 'isnet-1024-studio'
+        });
+      } else {
+        this.isCuttingOut.set(true);
+        this.youtubeService.cutoutSpeakerAtTimestamp(this.projectId, nextCandidate.timestampSec, this.useNanoBananaPortraitEnhance).subscribe({
+          next: (res) => {
+            this.isCuttingOut.set(false);
+            this.poseCandidates.update((list) =>
+              list.map((item) =>
+                Math.abs(item.timestampSec - nextCandidate.timestampSec) < 0.05
+                  ? { ...item, cutoutAssetKey: res.assetKey, cutoutWidth: res.width, cutoutHeight: res.height }
+                  : item
+              )
+            );
+            finishWithCutout(res);
+          },
+          error: (err) => {
+            this.isCuttingOut.set(false);
+            this.banner.set({ type: 'error', message: err?.error?.detail || 'Portre karesi kesilemedi.' });
+          }
+        });
+      }
+      return;
+    }
+
+    // Tüm mevcut adaylar denendiyse videodan taze poz taraması başlat
+    this.triedPoseTimestamps.clear();
+    this.isPickingPoses.set(true);
+    this.youtubeService.autoPickBestPoses(this.projectId).subscribe({
+      next: (res) => {
+        this.isPickingPoses.set(false);
+        this.poseCandidates.set(res.candidates || []);
+        if (res.bestCutout?.assetKey) {
+          finishWithCutout(res.bestCutout);
+        }
+      },
+      error: (err) => {
+        this.isPickingPoses.set(false);
+        this.banner.set({ type: 'error', message: err?.error?.detail || 'Videodan yeni portre bulunamadı.' });
+      }
+    });
+  }
+
+  regenerateBackgroundOnly(): void {
+    if (!this.projectId || this.isBusy()) return;
+    this.isGeneratingBg.set(true);
+    this.banner.set(null);
+
+    const promptToUse = (this.aiPrompt || '').trim() || 'Dramatic cinematic dark editorial documentary atmosphere with glowing golden-amber accents on the left side, empty clean composition, 8k photographic';
+    this.youtubeService.generateCoverBackground(this.projectId, promptToUse).subscribe({
+      next: (bgRes) => {
+        this.isGeneratingBg.set(false);
+        this.aiPrompt = bgRes.promptUsed || promptToUse;
+        this.applyBackgroundAssetKey(bgRes.assetKey);
+
+        const speaker = this.layers().find((l) => l.type === 'speaker_cutout' && (l.baseAssetKey || l.assetKey));
+        const portraitKey = speaker?.baseAssetKey || speaker?.assetKey;
+        if (portraitKey) {
+          const speakerSide: 'left' | 'right' = this.currentTemplateId() === 'arayis_reverse_v1' ? 'left' : 'right';
+          this.isAiCompositing.set(true);
+          this.youtubeService.aiCompositePortrait(this.projectId, {
+            backgroundAssetKey: bgRes.assetKey,
+            portraitAssetKey: portraitKey,
+            speakerSide,
+            customInstruction: this.aiCompositeCustomNote?.trim() || undefined
+          }).subscribe({
+            next: (compRes) => {
+              this.isAiCompositing.set(false);
+              this.layers.update((list) =>
+                list.map((l) => {
+                  if (l.type === 'ai_background') {
+                    return { ...l, assetKey: compRes.assetKey, baseAssetKey: bgRes.assetKey };
+                  }
+                  if (l.type === 'speaker_cutout') {
+                    return { ...l, baseAssetKey: portraitKey, visible: false, zIndex: 3 };
+                  }
+                  return l;
+                })
+              );
+              this.rebuildCanvasNodes();
+              this.saveDesign(true);
+              this.banner.set({ type: 'success', message: 'Sadece arka plan yenilendi ve mevcut portrenizle yeniden bütünleştirildi!' });
+            },
+            error: () => {
+              this.isAiCompositing.set(false);
+              this.harmonizeSpeakerWithBackground();
+            }
+          });
+        } else {
+          this.saveDesign(true);
+          this.banner.set({ type: 'success', message: `Sadece arka plan yenilendi (${bgRes.providerUsed}).` });
+        }
+      },
+      error: (err) => {
+        this.isGeneratingBg.set(false);
+        this.banner.set({ type: 'error', message: err?.error?.detail || err?.message || 'Arka plan yenilenemedi.' });
+      }
+    });
+  }
+
+  regenerateHeadlineOnly(): void {
+    if (!this.projectId || this.isBusy()) return;
+    const list = this.headlineSuggestions();
+    if (list.length > 1) {
+      this.headlineCycleIdx = (this.headlineCycleIdx + 1) % list.length;
+      const next = list[this.headlineCycleIdx];
+      this.applyHeadlineSuggestion(next, true);
+      this.saveDesign(true);
+      this.banner.set({ type: 'success', message: `Yeni başlık fikri uygulandı (${this.headlineCycleIdx + 1}/${list.length}).` });
+      return;
+    }
+    this.isGeneratingConcept.set(true);
+    this.banner.set(null);
+    this.youtubeService.generateCoverConcept(this.projectId, this.headlineHint || undefined, this.videoTitleInput || undefined).subscribe({
+      next: (res) => {
+        this.isGeneratingConcept.set(false);
+        this.headlineSuggestions.set(res.headlines || []);
+        this.headlineCycleIdx = 0;
+        const first = res.headlines?.[0];
+        if (first) {
+          this.applyHeadlineSuggestion(first, true);
+          this.saveDesign(true);
+          this.banner.set({ type: 'success', message: 'Sadece kapak yazıları yeniden üretildi ve hizalandı!' });
+        }
+      },
+      error: (err) => {
+        this.isGeneratingConcept.set(false);
+        this.banner.set({ type: 'error', message: err?.error?.detail || err?.message || 'Başlık üretilemedi.' });
+      }
+    });
+  }
+
   runAutoBestPoses(): void {
     if (!this.projectId || this.isBusy()) return;
     this.isPickingPoses.set(true);
@@ -3023,7 +3378,15 @@ export class CoverStudioComponent implements AfterViewInit, OnChanges, OnDestroy
     const hasBg = this.layers().some((l) => l.type === 'ai_background');
     if (hasBg) {
       this.layers.update((list) =>
-        list.map((l) => (l.type === 'ai_background' ? { ...l, assetKey } : l))
+        list.map((l) => {
+          if (l.type === 'ai_background') {
+            return { ...l, assetKey, baseAssetKey: undefined };
+          }
+          if (l.type === 'speaker_cutout') {
+            return { ...l, visible: true };
+          }
+          return l;
+        })
       );
     } else {
       this.layers.update((list) => [

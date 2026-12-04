@@ -6492,7 +6492,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       for (let i = 0; i < sortedPoints.length - 1; i++) {
         const start = sortedPoints[i];
         const end = sortedPoints[i+1];
-        if (end - start < 0.05) continue;
+        if (end - start < 0.02) continue;
         
         const mid = (start + end) / 2;
         const cut = cuts.find(c => mid >= c.start && mid <= c.end);
@@ -6606,7 +6606,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     for (let i = 0; i < sortedPoints.length - 1; i++) {
       const start = sortedPoints[i];
       const end = sortedPoints[i + 1];
-      if (end - start < 0.05) continue;
+      if (end - start < 0.02) continue;
 
       const mid = (start + end) / 2;
       const cut = cuts.find(c => mid >= c.start && mid <= c.end);
@@ -8732,15 +8732,18 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   private performPersistentClipSplit(splitTime: number, targetClip?: any): void {
-    const t = parseFloat(splitTime.toFixed(2));
+    const t = parseFloat(splitTime.toFixed(3));
     const allClips = this.clips();
-    const clipToSplit = targetClip || allClips.find(c => !c.isCut && t > c.start + 0.04 && t < c.end - 0.04);
+    const clipToSplit = targetClip || allClips.find(c => !c.isCut && t > c.start + 0.02 && t < c.end - 0.02);
 
-    if (!clipToSplit || clipToSplit.isCut || t <= clipToSplit.start + 0.04 || t >= clipToSplit.end - 0.04) {
+    if (!clipToSplit || clipToSplit.isCut || t <= clipToSplit.start + 0.02 || t >= clipToSplit.end - 0.02) {
+      if (clipToSplit && !clipToSplit.isCut) {
+        this.showEditorToast('Klip en az 1 kare (0.02 sn) genişlikte bölünebilir.', '✂️');
+      }
       return;
     }
 
-    this.splitMarkers.update(m => (m.some(x => Math.abs(x - t) < 0.04) ? m : [...m, t]));
+    this.splitMarkers.update(m => (m.some(x => Math.abs(x - t) < 0.02) ? m : [...m, t]));
 
     // Kliplerin sırası değiştirilmediyse (standart kronolojik timeline), 400 klibi klonlamak yerine
     // yalnızca hafif splitPoints dizisini güncelle -> O(1) anlık bölme, sıfır timeline yenilenmesi!
@@ -8760,11 +8763,14 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     if (!hasReordered) {
       const existingPoints = this.activeEdl()?.settings?.splitPoints || [];
-      if (!existingPoints.some(x => Math.abs(x - t) < 0.08)) {
+      if (!existingPoints.some(x => Math.abs(x - t) < 0.02)) {
         const nextPoints = [...existingPoints, t].sort((a, b) => a - b);
         const patch: EdlPatchDto = { settings: { splitPoints: nextPoints } };
         this.applyOptimisticPatch(patch);
         this.edlService.patchEdl(this.projectId, patch).subscribe();
+      } else {
+        this.showEditorToast('Klip en az 1 kare (0.02 sn) genişlikte bölünebilir.', '✂️');
+        return;
       }
       const rightPartId = `clip_${Math.round(t * 1000)}_${Math.round(clipToSplit.end * 1000)}`;
       this.selectedClipIds.set([rightPartId]);
@@ -8776,9 +8782,12 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (idx === -1) return;
 
     const orig = currentSnapshot[idx];
-    const dur1 = parseFloat((t - orig.start).toFixed(2));
-    const dur2 = parseFloat((orig.end - t).toFixed(2));
-    if (dur1 < 0.04 || dur2 < 0.04) return;
+    const dur1 = parseFloat((t - orig.start).toFixed(3));
+    const dur2 = parseFloat((orig.end - t).toFixed(3));
+    if (dur1 < 0.02 || dur2 < 0.02) {
+      this.showEditorToast('Klip en az 1 kare (0.02 sn) genişlikte bölünebilir.', '✂️');
+      return;
+    }
 
     const part1: VideoClipItem = {
       ...orig,
@@ -10900,7 +10909,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     const t = typeof targetRawTime === 'number' && !isNaN(targetRawTime) ? targetRawTime : this.currentTime();
     const allClips = this.clips();
     
-    const targetClip = targetClipArg && !targetClipArg.isCut && t > targetClipArg.start + 0.05 && t < targetClipArg.end
+    const targetClip = targetClipArg && !targetClipArg.isCut && t > targetClipArg.start + 0.02 && t < targetClipArg.end
       ? targetClipArg
       : allClips.find(c => !c.isCut && t >= c.start && t < c.end);
     if (!targetClip || targetClip.isCut) return; 
@@ -10908,7 +10917,10 @@ export class EditorComponent implements OnInit, OnDestroy {
     const cutStart = targetClip.start;
     const cutEnd = t;
 
-    if (cutEnd - cutStart < 0.05) return; 
+    if (cutEnd - cutStart < 0.02) {
+      this.showEditorToast('Kesim alanı en az 1 kare (0.02 sn) olmalıdır.', '✂️');
+      return;
+    } 
 
     const edl = this.activeEdl();
     if (!edl) return;
@@ -10932,7 +10944,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     const t = typeof targetRawTime === 'number' && !isNaN(targetRawTime) ? targetRawTime : this.currentTime();
     const allClips = this.clips();
 
-    const targetClip = targetClipArg && !targetClipArg.isCut && t >= targetClipArg.start && t < targetClipArg.end - 0.05
+    const targetClip = targetClipArg && !targetClipArg.isCut && t >= targetClipArg.start && t < targetClipArg.end - 0.02
       ? targetClipArg
       : allClips.find(c => !c.isCut && t >= c.start && t < c.end);
     if (!targetClip || targetClip.isCut) return;
@@ -10940,7 +10952,10 @@ export class EditorComponent implements OnInit, OnDestroy {
     const cutStart = t;
     const cutEnd = targetClip.end;
 
-    if (cutEnd - cutStart < 0.05) return;
+    if (cutEnd - cutStart < 0.02) {
+      this.showEditorToast('Kesim alanı en az 1 kare (0.02 sn) olmalıdır.', '✂️');
+      return;
+    }
 
     const edl = this.activeEdl();
     if (!edl) return;

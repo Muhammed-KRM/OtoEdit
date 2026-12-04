@@ -216,7 +216,13 @@ class VideoMerger:
         if not spec.has_audio:
             cmd += ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]
         else:
-            cmd += ["-af", "aresample=48000:async=1,aformat=sample_fmts=s16:channel_layouts=stereo"]
+            af_chain = "aresample=48000:async=1,aformat=sample_fmts=s16:channel_layouts=stereo"
+            if part_path:
+                from render.audio_mixer import AudioMixer
+                pan_flt = AudioMixer.detect_single_ear_pan_filter(part_path)
+                if pan_flt:
+                    af_chain = f"{af_chain},{pan_flt}"
+            cmd += ["-af", af_chain]
 
         if use_nvenc:
             cmd += ["-c:v", "h264_nvenc", "-preset", "p2", "-b:v", "12M", "-pix_fmt", "yuv420p"]

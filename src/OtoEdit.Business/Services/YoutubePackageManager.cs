@@ -1910,7 +1910,7 @@ public class YoutubePackageManager : IYoutubePackageService
             Image 1 is a 16:9 widescreen background scene. Image 2 is a foreground speaker cutout portrait.
             Task: Seamlessly composite and relight the EXACT person from Image 2 into the {sidePhrase} side of Image 1 (16:9 widescreen, occupying roughly 42%-46% width on the {sidePhrase} side, torso bottom flush cleanly against the bottom edge of the frame).
             STRICT RULES:
-            1) PRESERVE IDENTITY 100%: Keep the exact face, eyes, eyebrows, nose, mouth expression, facial hair, hand gesture, lapel microphone, and neutral beige t-shirt from Image 2 untouched in identity and proportions. Do NOT alter who he is, do NOT change his pose.
+            1) PRESERVE IDENTITY 100%: Keep the exact face, eyes, eyebrows, nose, mouth expression, facial hair, hand gesture, lapel microphone, and exact clothing/shirt from Image 2 untouched in identity and proportions. Do NOT alter who he is, do NOT change his pose.
             2) HEAL CUTOUT & HAIR EDGES: Completely fix and remove any leftover white/blue cutout fringe, jagged mask edges, or sticker halos around his hair, ears, neck, and arms so fine natural hair strands blend seamlessly into Image 1's dark atmosphere.
             3) NATURAL SCENE RELIGHTING: Match exposure, color temperature, shadow depth, and directional rim light from Image 1's glowing light sources on the {visualSide} onto the side of his hair, cheek, jaw, and shoulder so he genuinely looks photographed inside this environment.
             4) KEEP {visualSide} CLEAR: Keep all visual elements on the {visualSide} half of Image 1 clearly visible and unobstructed (headlines will be placed over the {visualSide} later).
