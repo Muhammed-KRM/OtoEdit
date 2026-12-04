@@ -150,3 +150,27 @@ def test_detect_single_ear_pan_filter(monkeypatch, tmp_path):
     # Balanced stereo -> None
     monkeypatch.setattr(subprocess, "run", _mock_probe_and_stats(-18.0, -19.2))
     assert AudioMixer.detect_single_ear_pan_filter(str(dummy)) is None
+
+
+def test_color_grading_filters_percent_and_bw_parity():
+    from render.video_renderer import VideoRenderer
+
+    # Neutral percent with explicit scale -> no filters
+    assert VideoRenderer._get_color_grading_filters({
+        "brightness": 100, "contrast": 100, "saturation": 100, "temperature": 0, "scale": "percent"
+    }) == []
+
+    # Neutral percent WITHOUT explicit scale -> no filters
+    assert VideoRenderer._get_color_grading_filters({
+        "brightness": 100, "contrast": 100, "saturation": 100, "temperature": 0
+    }) == []
+
+    # Black & White preset (saturation=0 must stay 0.000!)
+    assert VideoRenderer._get_color_grading_filters({
+        "brightness": 100, "contrast": 120, "saturation": 0, "temperature": 0, "scale": "percent"
+    }) == ["eq=brightness=0.000:contrast=1.200:saturation=0.000"]
+
+    # Cinematic preset -> exact 1:1 degree parity for temperature/hue
+    assert VideoRenderer._get_color_grading_filters({
+        "brightness": 95, "contrast": 115, "saturation": 90, "temperature": 8, "scale": "percent"
+    }) == ["eq=brightness=-0.050:contrast=1.150:saturation=0.900", "hue=h=8.00"]

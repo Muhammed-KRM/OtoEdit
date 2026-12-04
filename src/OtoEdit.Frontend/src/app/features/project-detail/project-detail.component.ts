@@ -30,718 +30,714 @@ import { TemplateDto } from '../../core/models/template.model';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { ProgressBarComponent } from '../../shared/components/progress-bar/progress-bar.component';
+import { NleIconComponent } from '../editor/components/nle-icon.component';
 
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, StatusBadgeComponent, ProgressBarComponent],
+  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, StatusBadgeComponent, ProgressBarComponent, NleIconComponent],
   template: `
     <app-navbar [projectTitle]="project()?.ad"></app-navbar>
 
-    <main class="max-w-6xl mx-auto px-6 py-8" *ngIf="project()">
-      <!-- Header -->
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-        <div>
-          <div class="flex items-center gap-3 mb-2">
-            <h1 class="text-3xl font-display font-extrabold text-white tracking-tight">{{ project()?.ad }}</h1>
+    <main class="max-w-7xl mx-auto px-5 py-5 space-y-4" *ngIf="project()">
+      <!-- Üst Proje Başlık & Hızlı Aksiyon Şeridi -->
+      <div class="bg-[#171717] border border-[#2B2B2B] rounded-[2px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <a
+              routerLink="/"
+              class="h-6 px-2 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-[#CCCCCC] hover:text-white text-[11px] inline-flex items-center gap-1 transition-colors">
+              <app-nle-icon name="arrow-left" [size]="11" />
+              <span>Projeler</span>
+            </a>
+            <h1 class="text-base font-semibold text-white tracking-tight truncate">{{ project()?.ad }}</h1>
             <app-status-badge [status]="project()!.durum"></app-status-badge>
+            <span class="px-1.5 py-0.5 rounded-[2px] text-[10px] nle-timecode bg-[#262626] text-[#B8B8B8] border border-[#333333]">
+              {{ project()?.videoFormati === VideoFormati.Dikey_9_16 ? '9:16 Dikey' : (project()?.videoFormati === VideoFormati.Kare_1_1 ? '1:1 Kare' : '16:9 Yatay') }}
+            </span>
           </div>
-          <p class="text-slate-400 text-sm">{{ project()?.aciklama || 'Açıklama girilmedi.' }}</p>
+          <p *ngIf="project()?.aciklama?.trim()" class="text-[#8E8E8E] text-[11px] truncate">{{ project()?.aciklama }}</p>
         </div>
 
-        <div class="flex items-center gap-3">
-          <!-- Editöre Git Butonu (Analiz tamamlandıysa veya video yüklüyse her zaman erişilebilir) -->
-          <button 
+        <div class="flex items-center gap-2 shrink-0">
+          <a
+            *ngIf="project()?.hasRenderOutput && project()?.sonRender?.id"
+            [routerLink]="['/project', project()!.id, 'render', project()!.sonRender.id]"
+            class="h-8 px-3 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[#CCCCCC] hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+            <app-nle-icon name="download" [size]="12" />
+            <span>Son Render</span>
+          </a>
+
+          <button
             *ngIf="canGoToEditor()"
+            type="button"
             (click)="goToEditor()"
-            class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm shadow-glow-sm hover:shadow-glow-md transition-all active:scale-95">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-            </svg>
-            Editör & Timeline'a Git →
+            class="h-8 px-4 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white font-medium text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+            <app-nle-icon name="sliders" [size]="12" />
+            <span>Editör &amp; Timeline'a Git</span>
+            <app-nle-icon name="arrow-right" [size]="12" />
           </button>
         </div>
       </div>
 
-      <!-- Live Analysis Progress (SignalR) -->
-      <div *ngIf="isAnalyzing()" class="mb-8 p-6 rounded-2xl glass-panel border border-brand-cyan/30 shadow-glow-sm animate-fade-in space-y-4">
+      <!-- Canlı Analiz İlerleme Bandı (SignalR) -->
+      <div *ngIf="isAnalyzing()" class="p-4 rounded-[2px] bg-[#1D1D1D] border border-[#4A88E5]/60 space-y-3">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 class="text-base font-bold text-white flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-brand-cyan animate-ping"></span>
-              Yapay Zeka Video Analiz Hattı Çalışıyor
+            <h3 class="text-xs font-semibold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-[#4A88E5] animate-ping"></span>
+              <span>Yapay Zeka Video Analiz Hattı Çalışıyor</span>
             </h3>
-            <p class="text-xs text-slate-400 mt-0.5">
-              Seçtiğiniz akıllı kurgu adımları Gemini 3.8 Flash modeliyle titizlikle yürütülüyor.
+            <p class="text-[11px] text-[#8E8E8E] mt-0.5">
+              Seçtiğiniz akıllı kurgu adımları aktif modelle yürütülüyor.
             </p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <!-- Canlı Süre Sayacı -->
-            <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-dark-900 border border-brand-cyan/40 text-brand-cyan font-mono font-bold text-xs shadow-inner">
-              <span class="text-sm">⏱️</span>
-              <span>Yapay Zeka: {{ formatElapsedTime(aiElapsedSeconds()) }}</span>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#141414] border border-[#333333] text-[#4A88E5] nle-timecode text-[11px]">
+              <span>{{ formatElapsedTime(aiElapsedSeconds()) }}</span>
             </div>
 
-            <!-- Yedek Kural Motoruna Geç Butonu -->
             <button
               type="button"
               [disabled]="fallbackRequested()"
               (click)="requestFallbackToRules()"
               title="Yapay zeka yanıtını beklemek istemiyorsanız dahili hızlı kural motoruna geçebilirsiniz"
-              class="text-xs px-3.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 text-amber-300 border border-amber-500/40 font-bold transition-all flex items-center gap-1.5 cursor-pointer">
-              <span>⚡</span>
-              <span>{{ fallbackRequested() ? 'Kural Motoruna Geçiliyor...' : 'Yedek Kural Motoruna Geç' }}</span>
+              class="text-[11px] px-2.5 py-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] disabled:opacity-50 text-[#E8C170] border border-[#5E4B28] font-medium transition-colors flex items-center gap-1.5 cursor-pointer">
+              <app-nle-icon name="zap" [size]="11" />
+              <span>{{ fallbackRequested() ? 'Kural Motoruna Geçiliyor...' : 'Hızlı Kural Motoruna Geç' }}</span>
             </button>
 
-            <!-- Beklemeden Editöre Geç -->
             <button
               type="button"
               (click)="goToEditor()"
-              class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-semibold transition-all">
+              class="text-[11px] px-2.5 py-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] text-[#CCCCCC] hover:text-white border border-[#333333] font-medium cursor-pointer transition-colors">
               Editöre Geç →
             </button>
           </div>
         </div>
-        
-        <app-progress-bar 
-          [percentage]="analysisPercentage()" 
+
+        <app-progress-bar
+          [percentage]="analysisPercentage()"
           [label]="analysisStageMessage()">
         </app-progress-bar>
       </div>
 
-      <!-- Otonom Kurgu Senaryosu Onay & Revizyon Paneli (3. Tur Sonrası / Senaryo İnceleme) -->
-      <div *ngIf="masterScript() && (showScenarioPanel() || project()?.durum === ProjectDurumu.SenaryoOnayiBekliyor || masterScript()?.requires_user_approval)" class="mb-8 p-6 rounded-2xl glass-panel border border-amber-500/40 bg-slate-900/80 shadow-glow-sm animate-fade-in space-y-5">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <!-- Otonom Kurgu Senaryosu Onay & Revizyon Paneli -->
+      <div *ngIf="masterScript() && (showScenarioPanel() || project()?.durum === ProjectDurumu.SenaryoOnayiBekliyor || masterScript()?.requires_user_approval)" class="p-4 rounded-[2px] bg-[#1D1D1D] border border-[#5E4B28] space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#2B2B2B] pb-3">
           <div>
-            <div class="flex items-center gap-2.5">
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                🎬 Kurgu Senaryosu ({{ masterScript()?.iteration_count || 1 }} Tur AI Denetimi)
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-[2px] text-[10px] font-medium bg-[#3D311A] text-[#E8C170] border border-[#5E4B28]">
+                Kurgu Senaryosu ({{ masterScript()?.iteration_count || 1 }} Tur AI Denetimi)
               </span>
-              <span class="text-xs text-slate-400">
-                Tema: <strong class="text-slate-200">{{ masterScript()?.theme_display_name || masterScript()?.theme_profile_id }}</strong>
+              <span class="text-[11px] text-[#8E8E8E]">
+                Tema: <strong class="text-[#DCDCDC]">{{ masterScript()?.theme_display_name || masterScript()?.theme_profile_id }}</strong>
               </span>
             </div>
-            <h3 class="text-lg font-bold text-white mt-1.5">
-              Bu Kurgu Senaryosunu Uygulayalım mı, Yoksa Düzeltme mi Yapalım?
+            <h3 class="text-sm font-semibold text-white mt-1.5">
+              Kurgu Senaryosunu Uygula veya Revize Et
             </h3>
-            <p class="text-xs text-amber-200/90 mt-1" *ngIf="masterScript()?.last_critic_message">
-              🤖 <strong>Başeditör AI Notu:</strong> {{ masterScript()?.last_critic_message }}
+            <p class="text-[11px] text-[#E8C170] mt-1" *ngIf="masterScript()?.last_critic_message">
+              <strong>Başeditör AI Notu:</strong> {{ masterScript()?.last_critic_message }}
             </p>
           </div>
-          <div class="flex items-center gap-2.5 shrink-0">
+          <div class="flex items-center gap-2 shrink-0">
             <button
               type="button"
               [disabled]="isScenarioBusy()"
               (click)="approveScenarioAndOpenEditor()"
-              class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-extrabold text-xs transition-all shadow-lg">
-              ✅ Senaryoyu Beğendim, Uygula
+              class="px-3.5 py-2 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] disabled:opacity-50 text-white font-medium text-xs cursor-pointer transition-colors flex items-center gap-1.5">
+              <app-nle-icon name="check" [size]="12" />
+              <span>Senaryoyu Onayla &amp; Editöre Geç</span>
             </button>
           </div>
         </div>
 
-        <!-- Sahne Parçaları (Parça 1 -> [Geçiş] -> Parça 2 ...) -->
-        <div class="space-y-3 max-h-96 overflow-y-auto pr-1">
+        <div class="space-y-2.5 max-h-80 overflow-y-auto pr-1">
           <ng-container *ngFor="let sc of masterScript()?.scenes; let last = last">
-            <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+            <div class="p-3 rounded-[2px] bg-[#141414] border border-[#2C2C2C] space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 rounded bg-brand-cyan/15 text-brand-cyan text-xs font-bold border border-brand-cyan/30">
+                  <span class="px-1.5 py-0.5 rounded-[2px] bg-[#1E3557] text-[#8AB8F5] text-[10px] nle-timecode border border-[#2E4F80]">
                     Parça #{{ sc.scene_id }} ({{ sc.start_sec }}s - {{ sc.end_sec }}s)
                   </span>
-                  <span class="text-xs font-bold text-white">{{ sc.title_tr }}</span>
+                  <span class="text-xs font-medium text-white">{{ sc.title_tr }}</span>
                 </div>
-                <span class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                <span class="text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[#242424] text-[#9E9E9E] nle-timecode border border-[#303030]">
                   {{ sc.narrative_role }}
                 </span>
               </div>
 
-              <p class="text-xs text-slate-300 italic leading-relaxed bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
+              <p class="text-[11px] text-[#B8B8B8] italic leading-relaxed bg-[#191919] p-2 rounded-[2px] border border-[#262626]">
                 "{{ sc.transcript_text }}"
               </p>
 
-              <!-- Parçadaki Planlanan Editler (Yazılar, Kişi/Eser Görselleri, Listeler) -->
-              <div class="flex flex-wrap gap-2 pt-1" *ngIf="sc.items?.length; else emptySceneItems">
-                <div *ngFor="let it of sc.items" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-xs flex items-center gap-2">
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+              <div class="flex flex-wrap gap-1.5 pt-0.5" *ngIf="sc.items?.length; else emptySceneItems">
+                <div *ngFor="let it of sc.items" class="px-2 py-1 rounded-[2px] bg-[#191919] border border-[#2E2E2E] text-[11px] flex items-center gap-2">
+                  <span class="px-1 py-0.2 rounded-[2px] text-[9px] font-medium bg-[#342A4A] text-[#C5B3E6] border border-[#4E3F70]">
                     {{ it.action_type }}
                   </span>
-                  <span class="font-bold text-white">{{ it.text_primary }}</span>
-                  <span *ngIf="it.text_secondary" class="text-slate-400">({{ it.text_secondary }})</span>
-                  <span class="text-[10px] text-slate-500 font-mono">{{ it.start_sec }}s-{{ it.end_sec }}s</span>
+                  <span class="font-medium text-white">{{ it.text_primary }}</span>
+                  <span *ngIf="it.text_secondary" class="text-[#8E8E8E]">({{ it.text_secondary }})</span>
+                  <span class="text-[10px] text-[#7A7A7A] nle-timecode">{{ it.start_sec }}s-{{ it.end_sec }}s</span>
                 </div>
               </div>
               <ng-template #emptySceneItems>
-                <p class="text-[11px] text-slate-500">Bu parçada ek görsel/yazı bindirmesi bulunmuyor.</p>
+                <p class="text-[10px] text-[#6E6E6E]">Bu parçada ek görsel/yazı katmanı bulunmuyor.</p>
               </ng-template>
             </div>
 
-            <!-- Sahne Arası [GEÇİŞ] İşareti -->
-            <div *ngIf="sc.transition_after || !last" class="flex items-center justify-center gap-3 py-1">
-              <div class="h-px bg-amber-500/30 flex-1"></div>
-              <span class="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold">
-                ⚡ [GEÇİŞ {{ sc.transition_after?.timestamp ? ('@ ' + sc.transition_after.timestamp + 's') : '' }}]
-                {{ sc.transition_after?.reason || 'Yeni Konu / Tanımlama Geçişi' }}
+            <div *ngIf="sc.transition_after || !last" class="flex items-center justify-center gap-2 py-0.5">
+              <div class="h-px bg-[#2C2C2C] flex-1"></div>
+              <span class="px-2.5 py-0.5 rounded-[2px] bg-[#242424] border border-[#333333] text-[#E8C170] text-[10px] nle-timecode">
+                GEÇİŞ {{ sc.transition_after?.timestamp ? ('@ ' + sc.transition_after.timestamp + 's') : '' }} · {{ sc.transition_after?.reason || 'Konu Geçişi' }}
               </span>
-              <div class="h-px bg-amber-500/30 flex-1"></div>
+              <div class="h-px bg-[#2C2C2C] flex-1"></div>
             </div>
           </ng-container>
         </div>
 
-        <!-- Kullanıcı Doğal Dil Revizyon Kutusu -->
-        <div class="pt-3 border-t border-slate-800 space-y-2">
-          <label class="block text-xs font-bold text-slate-300">
-            ✏️ Senaryoda Değişiklik / Revize İste (Örn: "2. parçaya 'Pragmatik Hürriyet' başlığı ekle, ilk yazıyı kaldır"):
+        <div class="pt-3 border-t border-[#2B2B2B] space-y-1.5">
+          <label class="block text-[11px] font-medium text-[#CCCCCC]">
+            Senaryoda Değişiklik / Revize İste (Örn: "2. parçaya başlık ekle, ilk yazıyı kaldır")
           </label>
-          <div class="flex flex-col sm:flex-row gap-2.5">
+          <div class="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               [(ngModel)]="scenarioFeedbackText"
               (keydown.enter)="submitScenarioRevision()"
-              placeholder="Şu kısımlara şunu ekle, şuradaki yazıyı şöyle düzelt..."
-              class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
+              placeholder="Revizyon talebinizi yazın..."
+              class="flex-1 px-3 py-1.5 rounded-[2px] bg-[#141414] border border-[#333333] text-xs text-white placeholder-[#6E6E6E] focus:outline-none focus:border-[#4A88E5]" />
             <button
               type="button"
               [disabled]="isScenarioBusy() || !scenarioFeedbackText.trim()"
               (click)="submitScenarioRevision()"
-              class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition-all shrink-0">
-              {{ isScenarioBusy() ? 'Revize Ediliyor...' : '🔄 Senaryoyu Revize Et' }}
+              class="px-3.5 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#3A3A3A] disabled:opacity-50 text-white font-medium text-xs cursor-pointer transition-colors shrink-0">
+              {{ isScenarioBusy() ? 'Revize Ediliyor...' : 'Senaryoyu Revize Et' }}
             </button>
           </div>
         </div>
       </div>
 
-      <!-- Analysis Error Banner -->
-      <div *ngIf="!isAnalyzing() && (analysisError() || project()?.durum === ProjectDurumu.Hata)" class="mb-8 p-5 rounded-2xl bg-rose-950/40 border border-rose-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-in">
-        <div class="flex items-start gap-3">
-          <span class="text-xl leading-none mt-0.5">⚠️</span>
-          <div>
-            <h3 class="text-sm font-bold text-rose-300">Analiz Sırasında Bir Sorun Oluştu</h3>
-            <p class="text-xs text-rose-200/80 mt-1">
-              {{ analysisError() || 'Video analizi tamamlanırken bağlantı veya işlem hatası meydana geldi. Videonuz sistemde yüklüdür; yeniden kurgulayabilir veya doğrudan editöre geçebilirsiniz.' }}
-            </p>
-          </div>
+      <!-- Analiz Hatası Banner -->
+      <div *ngIf="!isAnalyzing() && (analysisError() || project()?.durum === ProjectDurumu.Hata)" class="p-4 rounded-[2px] bg-[#3A2226]/45 border border-[#5C343A] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-0.5">
+          <h3 class="text-xs font-semibold text-[#E6A1A8]">Analiz Sırasında Bir Sorun Oluştu</h3>
+          <p class="text-[11px] text-[#DCDCDC]/85">
+            {{ analysisError() || 'Video analizi tamamlanırken işlem hatası meydana geldi. Yeniden kurgulayabilir veya doğrudan editöre geçebilirsiniz.' }}
+          </p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <button
             *ngIf="project()?.hasVideo && !isDirectEditorMode()"
             type="button"
             (click)="triggerReanalyzeWithSelectedFlags()"
-            class="text-xs px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold transition-all">
-            🔄 Seçili Tiklerle Yeniden Dene
+            class="text-[11px] px-3 py-1.5 rounded-[2px] bg-[#8C333C] hover:bg-[#A63E48] text-white font-medium cursor-pointer transition-colors">
+            Seçili Ayarlarla Yeniden Dene
           </button>
           <button
             *ngIf="canGoToEditor()"
             type="button"
             (click)="goToEditor()"
-            class="text-xs px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-all">
+            class="text-[11px] px-3 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] text-white border border-[#333333] font-medium cursor-pointer transition-colors">
             Editöre Geç →
           </button>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <!-- Sol Panel: Hızlı Modlar, Pipeline Tikleri & Video Yükleme Alanı -->
-        <div class="lg:col-span-2 space-y-6">
-          <!-- 1. HIZLI KURGU SENARYOSU (4 PRESET MODU) + BİRLEŞTİRİLMİŞ TİKLER -->
-          <div class="glass-panel rounded-2xl p-6 border border-slate-800 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 class="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                  <span class="w-2 h-2 rounded-full bg-brand-cyan shadow-glow-sm"></span>
-                  1. Kurgu Senaryosu & Yapay Zeka Görevlerini Seçin
-                </h3>
-                <p class="text-xs text-slate-400 mt-0.5">Videoyu yüklemeden önce hazır bir senaryo seçin veya aşağıdaki kutucukları özelleştirin:</p>
-              </div>
+      <!-- Ana 2 Sütunlu Çalışma Alanı -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- SOL SÜTUN (8/12): 1. Kaynak Video Durumu / Yükleme + 2. Kurgu Senaryosu & Görevler -->
+        <div class="lg:col-span-8 space-y-4">
+
+          <!-- 1. KAYNAK VİDEO DURUMU / YÜKLEME PANELİ (En Üstte — Hemen Görünür) -->
+          <div class="bg-[#1D1D1D] border border-[#2C2C2C] rounded-[2px] overflow-hidden">
+            <div class="h-9 px-3.5 bg-[#171717] border-b border-[#2B2B2B] flex items-center justify-between">
               <div class="flex items-center gap-2">
+                <app-nle-icon name="upload" [size]="12" class="text-[#4A88E5]" />
+                <h2 class="text-xs font-semibold text-white uppercase tracking-wider">Kaynak Video</h2>
+              </div>
+              <span *ngIf="project()?.hasVideo" class="text-[10px] text-[#9ED4A5] nle-timecode">Medya Hazır</span>
+            </div>
+
+            <div class="p-3.5">
+              <!-- Video Yüklü İse Kompakt Durum Şeridi -->
+              <div *ngIf="project()?.hasVideo && !uploading() && stagedFiles().length === 0" class="p-3 rounded-[2px] bg-[#141414] border border-[#2C2C2C] flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-[2px] bg-[#2E5233]/50 border border-[#3D6E44] flex items-center justify-center text-[#9ED4A5] shrink-0">
+                    <app-nle-icon name="check" [size]="14" />
+                  </div>
+                  <div>
+                    <h4 class="text-xs font-semibold text-white">Video Yüklendi ve Kurguya Hazır</h4>
+                    <p class="text-[11px] text-[#8E8E8E]">Doğrudan editöre geçebilir veya aşağıdaki AI ayarlarıyla yeniden analiz başlatabilirsiniz.</p>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <button
+                    *ngIf="!isDirectEditorMode()"
+                    type="button"
+                    (click)="triggerReanalyzeWithSelectedFlags()"
+                    class="px-3 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#3A3A3A] text-[#DCDCDC] hover:text-white text-[11px] font-medium cursor-pointer transition-colors flex items-center gap-1.5">
+                    <app-nle-icon name="sparkles" [size]="11" class="text-[#4A88E5]" />
+                    <span>Seçili Ayarlarla Yeniden Kurgula</span>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="reUpload(replaceFileInput)"
+                    class="px-3 py-1.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-[#9E9E9E] hover:text-white text-[11px] cursor-pointer transition-colors">
+                    Videoyu Değiştir / Çoklu Yükle
+                  </button>
+                </div>
+                <input type="file" #replaceFileInput multiple (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
+              </div>
+
+              <!-- Yükleme Alanı & Çoklu Sıralama Kuyruğu -->
+              <ng-container *ngIf="(!project()?.hasVideo || stagedFiles().length > 0) && !uploading()">
+                <input type="file" #fileInput multiple (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
+
+                <div
+                  *ngIf="stagedFiles().length === 0"
+                  (dragover)="onDragOver($event)"
+                  (dragleave)="onDragLeave($event)"
+                  (drop)="onFileDrop($event)"
+                  (click)="fileInput.click()"
+                  [ngClass]="isDragging ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#383838] hover:border-[#4A88E5] bg-[#141414]'"
+                  class="border border-dashed rounded-[2px] p-8 text-center cursor-pointer transition-colors">
+                  <div class="w-11 h-11 rounded-[2px] bg-[#242424] border border-[#333333] flex items-center justify-center mx-auto mb-3 text-[#4A88E5]">
+                    <app-nle-icon name="upload" [size]="18" />
+                  </div>
+                  <h3 class="text-xs font-semibold text-white mb-1">
+                    {{ isDirectEditorMode() ? 'Tek veya Çoklu Videoyu Bırakın → Birleştir &amp; Editörde Aç' : 'Tek veya Çoklu Video Parçalarını Buraya Sürükleyin' }}
+                  </h3>
+                  <p class="text-[11px] text-[#7A7A7A] mb-3.5">MP4, MOV, WEBM, MKV · Çoklu parça seçip sıralayabilirsiniz (Azami 50 GB)</p>
+                  <button
+                    type="button"
+                    (click)="$event.stopPropagation(); fileInput.click()"
+                    class="px-4 py-1.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white font-medium text-xs cursor-pointer transition-colors">
+                    Video Dosyası Seç
+                  </button>
+                </div>
+
+                <div *ngIf="stagedFiles().length > 0"
+                     (dragover)="onDragOver($event)"
+                     (dragleave)="onDragLeave($event)"
+                     (drop)="onFileDrop($event)"
+                     class="space-y-2.5 rounded-[2px] p-3 bg-[#141414] border border-[#2C2C2C]">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#262626]">
+                    <div class="flex items-center gap-2 text-[11px]">
+                      <span class="px-2 py-0.5 rounded-[2px] bg-[#1E3557] text-[#8AB8F5] font-medium border border-[#2E4F80]">
+                        {{ stagedFiles().length }} Parça Seçildi
+                      </span>
+                      <span class="text-[#CCCCCC] nle-timecode" *ngIf="totalStagedDurationSec() > 0">
+                        {{ formatDurationReadable(totalStagedDurationSec()) }}
+                      </span>
+                      <span class="text-[#8E8E8E] nle-timecode">
+                        {{ formatBytes(totalStagedSizeBytes()) }}
+                      </span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" (click)="fileInput.click()" class="px-2.5 py-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] text-[#DCDCDC] text-[10px] font-medium border border-[#333333] cursor-pointer">
+                        + Parça Ekle
+                      </button>
+                      <button type="button" (click)="clearStagedFiles()" class="px-2.5 py-1 rounded-[2px] bg-[#3A2226] hover:bg-[#4E2D32] text-[#E6A1A8] text-[10px] font-medium border border-[#5C343A] cursor-pointer">
+                        Temizle
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    <div *ngFor="let part of stagedFiles(); let i = index"
+                         draggable="true"
+                         (dragstart)="onPartDragStart(i)"
+                         (dragover)="onPartDragOver($event, i)"
+                         (drop)="onPartDrop($event, i)"
+                         (dragend)="dragPartIndex = null"
+                         [ngClass]="part.status === 'error' ? 'border-[#5C343A] bg-[#3A2226]/30' : 'border-[#2C2C2C] bg-[#191919] hover:border-[#4A88E5]'"
+                         class="flex items-center gap-2.5 p-2 rounded-[2px] border transition-colors cursor-grab active:cursor-grabbing">
+                      <div class="w-5 h-5 rounded-[2px] bg-[#262626] border border-[#333333] text-[#4A88E5] text-[10px] nle-timecode flex items-center justify-center shrink-0">
+                        {{ i + 1 }}
+                      </div>
+                      <div class="w-16 h-10 rounded-[1px] bg-black overflow-hidden shrink-0 border border-[#2C2C2C] flex items-center justify-center">
+                        <img *ngIf="part.thumbnailUrl" [src]="part.thumbnailUrl" [alt]="part.name" class="w-full h-full object-cover" />
+                        <app-nle-icon *ngIf="!part.thumbnailUrl" name="film" [size]="14" class="text-[#6E6E6E]" />
+                      </div>
+                      <div class="flex-1 min-w-0">
+                        <div class="text-xs font-medium text-white truncate">{{ part.name }}</div>
+                        <div class="flex items-center gap-2 text-[10px] text-[#8E8E8E] nle-timecode mt-0.5">
+                          <span *ngIf="part.width && part.height">{{ part.width }}x{{ part.height }}</span>
+                          <span *ngIf="part.durationSec">{{ formatDurationReadable(part.durationSec) }}</span>
+                          <span>{{ formatBytes(part.sizeBytes) }}</span>
+                          <span *ngIf="part.status === 'done'" class="text-[#9ED4A5]">Yüklendi</span>
+                          <span *ngIf="part.status === 'error'" class="text-[#E6A1A8]">Hata: {{ part.errorMessage }}</span>
+                        </div>
+                        <div *ngIf="part.status === 'uploading'" class="mt-1 w-full h-1 rounded-[1px] bg-[#262626] overflow-hidden">
+                          <div class="h-full bg-[#4A88E5] transition-all" [style.width.%]="part.uploadProgress"></div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" (click)="movePart(i, -1)" [disabled]="i === 0" class="w-6 h-6 rounded-[2px] bg-[#242424] hover:bg-[#323232] border border-[#333333] disabled:opacity-30 text-[#CCCCCC] text-[10px] cursor-pointer" title="Yukarı Taşı">↑</button>
+                        <button type="button" (click)="movePart(i, 1)" [disabled]="i === stagedFiles().length - 1" class="w-6 h-6 rounded-[2px] bg-[#242424] hover:bg-[#323232] border border-[#333333] disabled:opacity-30 text-[#CCCCCC] text-[10px] cursor-pointer" title="Aşağı Taşı">↓</button>
+                        <button *ngIf="part.status === 'error'" type="button" (click)="retryPartUpload(part.id)" class="px-1.5 h-6 rounded-[2px] bg-[#3D311A] text-[#E8C170] border border-[#5E4B28] text-[10px] cursor-pointer">↻</button>
+                        <button type="button" (click)="removePart(part.id)" class="w-6 h-6 rounded-[2px] bg-[#242424] hover:bg-[#3A2226] border border-[#333333] text-[#8E8E8E] hover:text-rose-400 text-[10px] cursor-pointer" title="Kaldır">×</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#262626]">
+                    <p class="text-[10px] text-[#7A7A7A]">
+                      {{ stagedFiles().length >= 2 ? 'Parçaları sürükleyip sıralayın; başlatıldığında birleştirilip işlem başlar.' : 'İsterseniz + Parça Ekle ile ek video ekleyip birleştirebilirsiniz.' }}
+                    </p>
+                    <button
+                      type="button"
+                      (click)="startQueuedUploadAndProcess()"
+                      class="px-4 py-1.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white font-medium text-xs cursor-pointer transition-colors">
+                      <ng-container *ngIf="stagedFiles().length >= 2; else singleStartBtn">
+                        {{ stagedFiles().length }} Videoyu Birleştir &amp; {{ isDirectEditorMode() ? 'Editöre Geç' : 'Oto-Editi Başlat' }}
+                      </ng-container>
+                      <ng-template #singleStartBtn>
+                        Videoyu Yükle &amp; {{ isDirectEditorMode() ? 'Editöre Geç' : 'Oto-Editi Başlat' }}
+                      </ng-template>
+                    </button>
+                  </div>
+                </div>
+              </ng-container>
+
+              <!-- Yükleme Devam Ediyor -->
+              <div *ngIf="uploading()" class="p-4 rounded-[2px] bg-[#141414] border border-[#2C2C2C] space-y-2.5">
+                <h4 class="text-xs font-medium text-white">{{ uploadStageLabel() }}</h4>
+                <app-progress-bar [percentage]="uploadPercentage()" label="Yükleme İlerlemesi"></app-progress-bar>
+                <div *ngIf="stagedFiles().length >= 2" class="space-y-1 pt-1.5 max-h-40 overflow-y-auto">
+                  <div *ngFor="let part of stagedFiles(); let i = index" class="flex items-center justify-between text-[10px] px-2 py-1 rounded-[2px] bg-[#191919] border border-[#262626]">
+                    <span class="truncate text-[#CCCCCC]">#{{ i + 1 }} {{ part.name }}</span>
+                    <span class="nle-timecode shrink-0 ml-2"
+                          [ngClass]="part.status === 'done' ? 'text-[#9ED4A5]' : (part.status === 'error' ? 'text-[#E6A1A8]' : 'text-[#4A88E5]')">
+                      {{ part.status === 'done' ? '%100' : (part.status === 'error' ? 'Hata' : ('%' + part.uploadProgress)) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. KURGU SENARYOSU & YAPAY ZEKA GÖREVLERİ PANELİ -->
+          <div class="bg-[#1D1D1D] border border-[#2C2C2C] rounded-[2px] overflow-hidden">
+            <div class="h-9 px-3.5 bg-[#171717] border-b border-[#2B2B2B] flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <app-nle-icon name="sparkles" [size]="12" class="text-[#4A88E5]" />
+                <h3 class="text-xs font-semibold text-white uppercase tracking-wider">Kurgu Senaryosu &amp; AI Görevleri</h3>
+              </div>
+              <div class="flex items-center gap-1.5">
                 <button
                   type="button"
                   (click)="applyPresetMode('direct')"
-                  class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition-all">
-                  ⚡ Tüm Tikleri Kaldır (Direkt Editör)
+                  class="text-[10px] px-2 py-0.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#CCCCCC] border border-[#333333] cursor-pointer transition-colors">
+                  Direkt Editör (0sn)
                 </button>
                 <button
                   type="button"
                   (click)="applyPresetMode('full')"
-                  class="text-[11px] px-2.5 py-1 rounded-lg bg-brand-blue/15 hover:bg-brand-blue/25 text-brand-cyan border border-brand-blue/30 font-semibold transition-all">
-                  🎬 Tümünü Seç
+                  class="text-[10px] px-2 py-0.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#4A88E5] border border-[#333333] cursor-pointer transition-colors">
+                  Tümünü Seç
                 </button>
               </div>
             </div>
 
-            <!-- AI API MOTORU SEÇİCİ (ANA BAŞTAKİ OTO ÖZELLİKLER İÇİN) -->
-            <div class="p-3.5 rounded-xl bg-dark-900/90 border border-slate-700/80 mb-4 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm">🤖</span>
-                  <span class="text-xs font-bold text-white uppercase tracking-wider">Otomatik Kurgu & Analiz Yapay Zeka Motoru:</span>
-                </div>
-                <button 
-                  type="button" 
-                  (click)="settingsService.openModal()"
-                  class="text-[11px] text-brand-cyan hover:underline flex items-center gap-1 cursor-pointer font-medium">
-                  <span>⚙️</span> API Ayarlarını Yönet
-                </button>
-              </div>
-              <p class="text-[11px] text-slate-400">
-                Aşağıdaki otomatik kesim, hatalı tekrar temizleme (retake), kelime altyazısı ve otonom yönetmen adımlarında bu motor çalışacaktır:
-              </p>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <!-- Antigravity Seçeneği -->
-                <div 
-                  (click)="settingsService.quickSwitchProvider('antigravity')"
-                  [ngClass]="settingsService.activeProvider() === 'antigravity' ? 'border-purple-500 bg-purple-950/30 ring-1 ring-purple-500/60' : 'border-slate-800 bg-dark-800/40 hover:border-slate-700'"
-                  class="p-2.5 rounded-lg border text-left flex items-center justify-between cursor-pointer transition-all">
-                  <div class="flex items-center gap-2.5">
-                    <span class="text-lg">🔮</span>
-                    <div>
-                      <div class="text-xs font-bold text-white flex items-center gap-1.5">
-                        Antigravity AI
-                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 font-mono">Gemini 3.8 Flash</span>
-                      </div>
-                      <div class="text-[10px] text-slate-400">Yerel Proxy (localhost:8045)</div>
-                    </div>
-                  </div>
-                  <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold"
-                    [ngClass]="settingsService.activeProvider() === 'antigravity' ? 'bg-purple-500 text-white font-bold' : 'text-slate-500 border border-slate-700'">
-                    {{ settingsService.activeProvider() === 'antigravity' ? '● Aktif' : 'Seç' }}
-                  </span>
-                </div>
-
-                <!-- OpenRouter Seçeneği -->
-                <div 
-                  (click)="settingsService.quickSwitchProvider('openrouter')"
-                  [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'border-brand-cyan bg-brand-cyan/10 ring-1 ring-brand-cyan/60' : 'border-slate-800 bg-dark-800/40 hover:border-slate-700'"
-                  class="p-2.5 rounded-lg border text-left flex items-center justify-between cursor-pointer transition-all">
-                  <div class="flex items-center gap-2.5">
-                    <span class="text-lg">🌐</span>
-                    <div>
-                      <div class="text-xs font-bold text-white flex items-center gap-1.5">
-                        OpenRouter API
-                        <span class="text-[9px] px-1.5 py-0.2 rounded bg-brand-cyan/20 text-brand-cyan font-mono truncate max-w-[150px]" [title]="settingsService.activeModel()">
-                          {{ settingsService.activeModelShortName() }}
-                        </span>
-                      </div>
-                      <div class="text-[10px] text-slate-400 font-mono truncate max-w-[220px]" [title]="settingsService.activeModel()">
-                        {{ settingsService.activeModel() }}
-                      </div>
-                    </div>
-                  </div>
-                  <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold"
-                    [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'bg-brand-cyan text-slate-950 font-bold' : 'text-slate-500 border border-slate-700'">
-                    {{ settingsService.activeProvider() === 'openrouter' ? '● Aktif' : 'Seç' }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 4 Hazır Senaryo Kartı -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <!-- Mod 1: Direkt Editöre Geç (0 Saniye) -->
-              <button
-                type="button"
-                (click)="applyPresetMode('direct')"
-                [ngClass]="activePresetMode() === 'direct' ? 'border-emerald-500 bg-emerald-500/15 shadow-glow-sm' : 'border-slate-700/70 bg-dark-800/70 hover:border-slate-600'"
-                class="p-3.5 rounded-xl border text-left transition-all flex items-start gap-3">
-                <span class="text-xl leading-none mt-0.5">⚡</span>
-                <div>
-                  <div class="text-xs font-extrabold text-white flex items-center gap-1.5">
-                    Direkt Editöre Geç
-                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">0sn Bekleme</span>
-                  </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Hiçbir otomatik kesim yapmadan videoyu anında Timeline'da açar.</div>
-                </div>
-              </button>
-
-              <!-- Mod 2: Kesilmiş Videoyu Kurgula & Zenginleştir -->
-              <button
-                type="button"
-                (click)="applyPresetMode('enrich')"
-                [ngClass]="activePresetMode() === 'enrich' ? 'border-amber-500 bg-amber-500/15 shadow-glow-sm' : 'border-slate-700/70 bg-dark-800/70 hover:border-slate-600'"
-                class="p-3.5 rounded-xl border text-left transition-all flex items-start gap-3">
-                <span class="text-xl leading-none mt-0.5">✨</span>
-                <div>
-                  <div class="text-xs font-extrabold text-white flex items-center gap-1.5">
-                    Kesilmiş Videoyu Kurgula
-                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">Oto-Zenginleştir</span>
-                  </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Videoyu kesmez; otomatik Başlık, Vurgu Yazısı, Emoji, Geçiş, SFX ve B-Roll ekler!</div>
-                </div>
-              </button>
-
-              <!-- Mod 3: Sadece Otomatik Kes & Altyazı -->
-              <button
-                type="button"
-                (click)="applyPresetMode('cut_sub')"
-                [ngClass]="activePresetMode() === 'cut_sub' ? 'border-brand-blue bg-brand-blue/15 shadow-glow-sm' : 'border-slate-700/70 bg-dark-800/70 hover:border-slate-600'"
-                class="p-3.5 rounded-xl border text-left transition-all flex items-start gap-3">
-                <span class="text-xl leading-none mt-0.5">✂️</span>
-                <div>
-                  <div class="text-xs font-extrabold text-white">Sadece Kes & Altyazı Ekle</div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Sessizlikleri/tekrarları temizler ve dinamik kelime altyazısı oluşturur.</div>
-                </div>
-              </button>
-
-              <!-- Mod 4: Tam Otonom Yönetmen -->
-              <button
-                type="button"
-                (click)="applyPresetMode('full')"
-                [ngClass]="activePresetMode() === 'full' ? 'border-purple-500 bg-purple-500/15 shadow-glow-sm' : 'border-slate-700/70 bg-dark-800/70 hover:border-slate-600'"
-                class="p-3.5 rounded-xl border text-left transition-all flex items-start gap-3">
-                <span class="text-xl leading-none mt-0.5">🎬</span>
-                <div>
-                  <div class="text-xs font-extrabold text-white">Tam Otonom Yönetmen (Tümü)</div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Jump-cut, Retake, Altyazı, B-Roll, Otonom Kurgu ve Ses temizliğini birlikte yapar.</div>
-                </div>
-              </button>
-            </div>
-
-            <!-- Direkt Editör Modu Bilgi Bandı -->
-            <div *ngIf="isDirectEditorMode()" class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-3">
-              <span class="text-lg">🚀</span>
-              <div>
-                <b>Direkt Editör Modu Aktif:</b> Hiçbir kutucuk seçili olmadığı için video yüklendiği anda <b>hiçbir işlem beklenmeden 0 saniyede</b> doğrudan Editör ekranına geçilecektir. İhtiyaç duyduğunuz AI özelliklerini (Altyazı, Otonom Kurgu, Kesim) daha sonra editör içinden tek tıkla çalıştırabilirsiniz.
-              </div>
-            </div>
-
-            <!-- 7 Birleştirilmiş Pipeline Kutucuğu -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-800/80">
-              <!-- 1. Jump-Cut -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-brand-blue/50 transition-all">
-                <input type="checkbox" [(ngModel)]="autoJumpcut" class="mt-0.5 w-4 h-4 rounded text-brand-blue bg-dark-900 border-slate-600 focus:ring-brand-blue" />
-                <div>
-                  <div class="text-xs font-bold text-white">✂️ Otomatik Jump-Cut</div>
-                  <div class="text-[11px] text-slate-400">Sessiz duraksamaları ve nefes boşluklarını keser</div>
-                </div>
-              </label>
-
-              <!-- 2. Akıllı Retake -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-brand-blue/50 transition-all">
-                <input type="checkbox" [(ngModel)]="autoRetake" class="mt-0.5 w-4 h-4 rounded text-brand-blue bg-dark-900 border-slate-600 focus:ring-brand-blue" />
-                <div>
-                  <div class="text-xs font-bold text-white">🔁 Akıllı Hatalı Tekrar (Retake)</div>
-                  <div class="text-[11px] text-slate-400">Takılmaları ve tekrar edilen cümleleri temizler</div>
-                </div>
-              </label>
-
-              <!-- 3. Dinamik Altyazı -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-brand-blue/50 transition-all">
-                <input type="checkbox" [(ngModel)]="autoSubtitles" class="mt-0.5 w-4 h-4 rounded text-brand-blue bg-dark-900 border-slate-600 focus:ring-brand-blue" />
-                <div>
-                  <div class="text-xs font-bold text-white">💬 Dinamik Kelime Altyazısı</div>
-                  <div class="text-[11px] text-slate-400">Whisper AI ile kelime bazlı senkron altyazı üretir</div>
-                </div>
-              </label>
-
-              <!-- 4. Otonom Yönetmen Kurgusu (AutoDirectorComposer) -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-amber-500/40 cursor-pointer hover:border-amber-400 transition-all">
-                <input type="checkbox" [(ngModel)]="autoDirectorEnabled" class="mt-0.5 w-4 h-4 rounded text-amber-500 bg-dark-900 border-slate-600 focus:ring-amber-500" />
-                <div>
-                  <div class="text-xs font-bold text-amber-300">✨ Otonom Yönetmen Kurgusu</div>
-                  <div class="text-[11px] text-slate-400">Viral başlık, vurgu yazıları, hareketli emoji, geçiş ve SFX ekler</div>
-                </div>
-              </label>
-
-              <!-- 5. Oto B-Roll -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-brand-blue/50 transition-all">
-                <input type="checkbox" [(ngModel)]="autoBroll" class="mt-0.5 w-4 h-4 rounded text-brand-blue bg-dark-900 border-slate-600 focus:ring-brand-blue" />
-                <div>
-                  <div class="text-xs font-bold text-white">🖼️ Oto Görsel / B-Roll Yerleştir</div>
-                  <div class="text-[11px] text-slate-400">Önemli cümlelere telifsiz stok görsel/video ekler</div>
-                </div>
-              </label>
-
-              <!-- 6. Ses İyileştirme -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-brand-blue/50 transition-all">
-                <input type="checkbox" [(ngModel)]="audioEnhancementEnabled" class="mt-0.5 w-4 h-4 rounded text-brand-blue bg-dark-900 border-slate-600 focus:ring-brand-blue" />
-                <div>
-                  <div class="text-xs font-bold text-white">🎙️ Stüdyo Ses İyileştirme</div>
-                  <div class="text-[11px] text-slate-400">Dip gürültüsünü temizler ve ses seviyesini dengeler</div>
-                </div>
-              </label>
-
-              <!-- 7. El Hareketi Komutları -->
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-brand-blue/50 transition-all sm:col-span-2">
-                <input type="checkbox" [(ngModel)]="gestureCommandsEnabled" class="mt-0.5 w-4 h-4 rounded text-brand-blue bg-dark-900 border-slate-600 focus:ring-brand-blue" />
-                <div>
-                  <div class="text-xs font-bold text-white">✋ El Hareketi Komutları (MediaPipe Gesture)</div>
-                  <div class="text-[11px] text-slate-400">Kameraya başparmak aşağı (Thumbs Down) yaptığınız hatalı kısımları otomatik keser</div>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <!-- 2. KAYNAK VİDEO YÜKLEME ALANI -->
-          <div class="glass-panel rounded-2xl p-6 border border-slate-800">
-            <h2 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <svg class="w-5 h-5 text-brand-cyan" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
-              2. Kaynak Videoyu Yükleyin
-            </h2>
-
-            <!-- Çoklu Video / Tek Video Sürükle & Bırak ve Sıralama Alanı -->
-            <ng-container *ngIf="(!project()?.hasVideo || stagedFiles().length > 0) && !uploading()">
-              <input type="file" #fileInput multiple (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
-
-              <div 
-                *ngIf="stagedFiles().length === 0"
-                (dragover)="onDragOver($event)"
-                (dragleave)="onDragLeave($event)"
-                (drop)="onFileDrop($event)"
-                [ngClass]="isDragging ? 'border-brand-blue bg-brand-blue/10 scale-[1.01]' : 'border-slate-700 hover:border-slate-500 bg-dark-800/40'"
-                class="border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all duration-200">
-
-                <div class="w-16 h-16 rounded-2xl bg-brand-indigo/10 border border-brand-indigo/30 flex items-center justify-center mx-auto mb-4 text-brand-cyan">
-                  <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-
-                <h3 class="text-base font-bold text-white mb-1">
-                  {{ isDirectEditorMode() ? 'Tek veya Çoklu Videoyu Bırakın → Birleştir & Editörde Aç' : 'Tek veya Çoklu Video Parçalarını Buraya Sürükleyin / Seçin' }}
-                </h3>
-                <p class="text-xs text-slate-400 mb-4">MP4, MOV, WEBM veya MKV • Birden fazla parça seçip sırasını dizebilirsiniz (Azami 50 GB)</p>
-
-                <button 
-                  type="button"
-                  (click)="fileInput.click()"
-                  class="px-5 py-2.5 rounded-xl bg-brand-blue hover:bg-blue-600 text-white font-medium text-xs transition-all shadow-glow-sm">
-                  Video Dosyası Seç (Tek veya Çoklu)
-                </button>
-              </div>
-
-              <!-- Sıralanabilir Çoklu / Tekli Yükleme Kuyruğu -->
-              <div *ngIf="stagedFiles().length > 0"
-                   (dragover)="onDragOver($event)"
-                   (dragleave)="onDragLeave($event)"
-                   (drop)="onFileDrop($event)"
-                   class="space-y-3 rounded-2xl p-4 bg-dark-900/70 border border-slate-700/90">
-                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-                  <div class="flex items-center gap-2 text-xs">
-                    <span class="px-2 py-0.5 rounded-md bg-brand-cyan/15 text-brand-cyan font-extrabold border border-brand-cyan/30">
-                      {{ stagedFiles().length }} Parça Seçildi
-                    </span>
-                    <span class="text-slate-300 font-mono" *ngIf="totalStagedDurationSec() > 0">
-                      ⏱ {{ formatDurationReadable(totalStagedDurationSec()) }}
-                    </span>
-                    <span class="text-slate-400 font-mono">
-                      💾 {{ formatBytes(totalStagedSizeBytes()) }}
-                    </span>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <button type="button" (click)="fileInput.click()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 cursor-pointer">
-                      ➕ Parça Ekle
-                    </button>
-                    <button type="button" (click)="clearStagedFiles()" class="px-2.5 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 text-[11px] font-semibold border border-rose-500/30 cursor-pointer">
-                      Temizle
-                    </button>
-                  </div>
-                </div>
-
-                <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
-                  <div *ngFor="let part of stagedFiles(); let i = index"
-                       draggable="true"
-                       (dragstart)="onPartDragStart(i)"
-                       (dragover)="onPartDragOver($event, i)"
-                       (drop)="onPartDrop($event, i)"
-                       (dragend)="dragPartIndex = null"
-                       [ngClass]="part.status === 'error' ? 'border-rose-500/60 bg-rose-950/20' : 'border-slate-700/80 bg-dark-950/80 hover:border-slate-500'"
-                       class="flex items-center gap-3 p-2.5 rounded-xl border transition-colors cursor-grab active:cursor-grabbing">
-                    <div class="w-6 h-6 rounded-full bg-brand-indigo/25 border border-brand-indigo/40 text-brand-cyan text-[11px] font-black flex items-center justify-center shrink-0">
-                      {{ i + 1 }}
-                    </div>
-                    <div class="w-20 h-12 rounded-lg bg-black overflow-hidden shrink-0 border border-slate-800 flex items-center justify-center">
-                      <img *ngIf="part.thumbnailUrl" [src]="part.thumbnailUrl" [alt]="part.name" class="w-full h-full object-cover" />
-                      <span *ngIf="!part.thumbnailUrl" class="text-lg">🎬</span>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                      <div class="text-xs font-bold text-white truncate">{{ part.name }}</div>
-                      <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono mt-0.5">
-                        <span *ngIf="part.width && part.height">{{ part.width }}x{{ part.height }}</span>
-                        <span *ngIf="part.durationSec">{{ formatDurationReadable(part.durationSec) }}</span>
-                        <span>{{ formatBytes(part.sizeBytes) }}</span>
-                        <span *ngIf="part.status === 'done'" class="text-emerald-400 font-bold">✓ Yüklendi</span>
-                        <span *ngIf="part.status === 'error'" class="text-rose-400 font-bold">✕ Hata: {{ part.errorMessage }}</span>
-                      </div>
-                      <div *ngIf="part.status === 'uploading'" class="mt-1.5 w-full h-1.5 rounded bg-slate-800 overflow-hidden">
-                        <div class="h-full bg-brand-cyan transition-all" [style.width.%]="part.uploadProgress"></div>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                      <button type="button" (click)="movePart(i, -1)" [disabled]="i === 0" class="w-7 h-7 rounded bg-dark-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 text-xs cursor-pointer" title="Yukarı Taşı">↑</button>
-                      <button type="button" (click)="movePart(i, 1)" [disabled]="i === stagedFiles().length - 1" class="w-7 h-7 rounded bg-dark-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 text-xs cursor-pointer" title="Aşağı Taşı">↓</button>
-                      <button *ngIf="part.status === 'error'" type="button" (click)="retryPartUpload(part.id)" class="px-2 h-7 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-[10px] font-bold cursor-pointer">↻</button>
-                      <button type="button" (click)="removePart(part.id)" class="w-7 h-7 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white text-xs cursor-pointer" title="Listeden Kaldır">✕</button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800">
-                  <p class="text-[11px] text-slate-400">
-                    {{ stagedFiles().length >= 2 ? 'Parçaları sürükleyip sıralayın; başlatıldığında otomatik birleştirilip Oto-Edit başlar.' : 'İsterseniz "+ Parça Ekle" ile ek video ekleyip birleştirebilirsiniz.' }}
-                  </p>
+            <div class="p-3.5 space-y-3.5">
+              <!-- AI Motoru Hızlı Seçici -->
+              <div class="p-3 rounded-[2px] bg-[#141414] border border-[#2A2A2A] space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-semibold text-[#B8B8B8] uppercase tracking-wider">Analiz &amp; Kurgu Yapay Zeka Motoru</span>
                   <button
                     type="button"
-                    (click)="startQueuedUploadAndProcess()"
-                    class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-blue to-cyan-500 hover:brightness-110 text-white font-extrabold text-xs shadow-glow-sm cursor-pointer transition-all">
-                    <ng-container *ngIf="stagedFiles().length >= 2; else singleStartBtn">
-                      🎬 {{ stagedFiles().length }} Videoyu Birleştir &amp; {{ isDirectEditorMode() ? 'Editöre Geç' : 'Oto-Editi Başlat' }}
-                    </ng-container>
-                    <ng-template #singleStartBtn>
-                      🚀 Videoyu Yükle &amp; {{ isDirectEditorMode() ? 'Editöre Geç' : 'Oto-Editi Başlat' }}
-                    </ng-template>
+                    (click)="settingsService.openModal()"
+                    class="text-[10px] text-[#4A88E5] hover:underline flex items-center gap-1 cursor-pointer">
+                    <app-nle-icon name="settings" [size]="10" />
+                    <span>API Ayarları</span>
                   </button>
                 </div>
-              </div>
-            </ng-container>
 
-            <!-- Uploading State -->
-            <div *ngIf="uploading()" class="p-6 rounded-2xl bg-dark-800/60 border border-slate-700 space-y-3 text-center">
-              <h4 class="text-sm font-semibold text-white">{{ uploadStageLabel() }}</h4>
-              <app-progress-bar [percentage]="uploadPercentage()" label="Yükleme İlerlemesi"></app-progress-bar>
-              <div *ngIf="stagedFiles().length >= 2" class="space-y-1.5 pt-2 text-left max-h-44 overflow-y-auto">
-                <div *ngFor="let part of stagedFiles(); let i = index" class="flex items-center justify-between text-[11px] px-2 py-1 rounded bg-dark-900/70 border border-slate-800">
-                  <span class="truncate text-slate-300">#{{ i + 1 }} {{ part.name }}</span>
-                  <span class="font-mono shrink-0 ml-2"
-                        [ngClass]="part.status === 'done' ? 'text-emerald-400' : (part.status === 'error' ? 'text-rose-400' : 'text-brand-cyan')">
-                    {{ part.status === 'done' ? '✓ %100' : (part.status === 'error' ? '✕ Hata' : ('%' + part.uploadProgress)) }}
-                  </span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div
+                    (click)="settingsService.quickSwitchProvider('antigravity')"
+                    [ngClass]="settingsService.activeProvider() === 'antigravity' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#191919] hover:border-[#444444]'"
+                    class="p-2.5 rounded-[2px] border flex items-center justify-between cursor-pointer transition-colors">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <app-nle-icon name="cpu" [size]="14" [class.text-[#4A88E5]]="settingsService.activeProvider() === 'antigravity'" class="text-[#8E8E8E] shrink-0" />
+                      <div class="min-w-0">
+                        <div class="text-xs font-medium text-white truncate">Antigravity AI</div>
+                        <div class="text-[10px] text-[#7A7A7A] nle-timecode truncate">Gemini 3.8 Flash · localhost:8045</div>
+                      </div>
+                    </div>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded-[2px] border shrink-0"
+                      [ngClass]="settingsService.activeProvider() === 'antigravity' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#8E8E8E] border-[#333333]'">
+                      {{ settingsService.activeProvider() === 'antigravity' ? 'Aktif' : 'Seç' }}
+                    </span>
+                  </div>
+
+                  <div
+                    (click)="settingsService.quickSwitchProvider('openrouter')"
+                    [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#191919] hover:border-[#444444]'"
+                    class="p-2.5 rounded-[2px] border flex items-center justify-between cursor-pointer transition-colors">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <app-nle-icon name="globe" [size]="14" [class.text-[#4A88E5]]="settingsService.activeProvider() === 'openrouter'" class="text-[#8E8E8E] shrink-0" />
+                      <div class="min-w-0">
+                        <div class="text-xs font-medium text-white truncate">OpenRouter API</div>
+                        <div class="text-[10px] text-[#7A7A7A] nle-timecode truncate" [title]="settingsService.activeModel()">
+                          {{ settingsService.activeModelShortName() }}
+                        </div>
+                      </div>
+                    </div>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded-[2px] border shrink-0"
+                      [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#8E8E8E] border-[#333333]'">
+                      {{ settingsService.activeProvider() === 'openrouter' ? 'Aktif' : 'Seç' }}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Video Yüklü İse Bilgi Kartı -->
-            <div *ngIf="project()?.hasVideo && !uploading() && stagedFiles().length === 0" class="p-5 rounded-xl bg-dark-800 border border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                  </svg>
-                </div>
-                <div>
-                  <h4 class="text-sm font-bold text-white">Video Yüklendi ve Kurguya Hazır</h4>
-                  <p class="text-xs text-slate-400">İsterseniz doğrudan editöre geçebilir veya seçili kutucuklarla yeniden analiz başlatabilirsiniz.</p>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2">
+              <!-- 4 Hazır Senaryo Kartı -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
-                  *ngIf="!isDirectEditorMode()"
                   type="button"
-                  (click)="triggerReanalyzeWithSelectedFlags()"
-                  class="text-xs text-amber-300 hover:text-white px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/25 transition-colors font-semibold">
-                  ✨ Seçili Tiklerle Yeniden Kurgula
+                  (click)="applyPresetMode('direct')"
+                  [ngClass]="activePresetMode() === 'direct' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#161616] hover:border-[#444444]'"
+                  class="p-3 rounded-[2px] border text-left transition-colors flex items-start gap-2.5 cursor-pointer">
+                  <app-nle-icon name="zap" [size]="15" [class.text-[#4A88E5]]="activePresetMode() === 'direct'" class="text-[#8E8E8E] mt-0.5 shrink-0" />
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white flex items-center gap-1.5">
+                      <span>Direkt Editöre Geç</span>
+                      <span class="text-[9px] px-1 py-0.2 rounded-[2px] bg-[#242424] border border-[#333333] text-[#9ED4A5] nle-timecode">0sn</span>
+                    </div>
+                    <div class="text-[11px] text-[#8E8E8E] mt-0.5">Otomatik kesim yapmadan videoyu anında Timeline'da açar.</div>
+                  </div>
                 </button>
-                <button 
+
+                <button
                   type="button"
-                  (click)="reUpload(replaceFileInput)" 
-                  class="text-xs text-slate-400 hover:text-white px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-700 transition-colors">
-                  Videoyu Değiştir / Çoklu Yükle
+                  (click)="applyPresetMode('enrich')"
+                  [ngClass]="activePresetMode() === 'enrich' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#161616] hover:border-[#444444]'"
+                  class="p-3 rounded-[2px] border text-left transition-colors flex items-start gap-2.5 cursor-pointer">
+                  <app-nle-icon name="sparkles" [size]="15" [class.text-[#4A88E5]]="activePresetMode() === 'enrich'" class="text-[#8E8E8E] mt-0.5 shrink-0" />
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white flex items-center gap-1.5">
+                      <span>Kesilmiş Videoyu Kurgula</span>
+                      <span class="text-[9px] px-1 py-0.2 rounded-[2px] bg-[#242424] border border-[#333333] text-[#8AB8F5]">Zenginleştir</span>
+                    </div>
+                    <div class="text-[11px] text-[#8E8E8E] mt-0.5">Videoyu kesmez; başlık, vurgu, emoji, geçiş, SFX ve B-Roll ekler.</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="applyPresetMode('cut_sub')"
+                  [ngClass]="activePresetMode() === 'cut_sub' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#161616] hover:border-[#444444]'"
+                  class="p-3 rounded-[2px] border text-left transition-colors flex items-start gap-2.5 cursor-pointer">
+                  <app-nle-icon name="scissors" [size]="15" [class.text-[#4A88E5]]="activePresetMode() === 'cut_sub'" class="text-[#8E8E8E] mt-0.5 shrink-0" />
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white">Sadece Kes &amp; Altyazı Ekle</div>
+                    <div class="text-[11px] text-[#8E8E8E] mt-0.5">Sessizlikleri/tekrarları temizler ve dinamik kelime altyazısı üretir.</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="applyPresetMode('full')"
+                  [ngClass]="activePresetMode() === 'full' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#161616] hover:border-[#444444]'"
+                  class="p-3 rounded-[2px] border text-left transition-colors flex items-start gap-2.5 cursor-pointer">
+                  <app-nle-icon name="film" [size]="15" [class.text-[#4A88E5]]="activePresetMode() === 'full'" class="text-[#8E8E8E] mt-0.5 shrink-0" />
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white">Tam Otonom Yönetmen (Tümü)</div>
+                    <div class="text-[11px] text-[#8E8E8E] mt-0.5">Jump-cut, Retake, Altyazı, B-Roll, Otonom Kurgu ve Ses temizliği.</div>
+                  </div>
                 </button>
               </div>
-              <input type="file" #replaceFileInput multiple (change)="onFileSelected($event)" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" class="hidden" />
-            </div>
-          </div>
 
-          <!-- Format ve Kadraj Ayarı -->
-          <div class="glass-panel rounded-2xl p-6 border border-slate-800">
-            <h2 class="text-lg font-bold text-white mb-4">Çıktı Formatı</h2>
-            <div class="grid grid-cols-3 gap-4">
-              <button 
-                type="button"
-                (click)="updateFormat(VideoFormati.Yatay_16_9)"
-                [ngClass]="project()?.videoFormati === VideoFormati.Yatay_16_9 ? 'border-brand-blue bg-brand-blue/10 text-brand-cyan shadow-glow-sm' : 'border-slate-800 bg-dark-800 text-slate-400 hover:border-slate-700'"
-                class="p-4 rounded-xl border flex flex-col items-center gap-2 transition-all">
-                <div class="w-10 h-6 border-2 border-current rounded-sm"></div>
-                <span class="text-xs font-bold">16:9 Yatay</span>
-                <span class="text-[10px] text-slate-500">YouTube / TV</span>
-              </button>
+              <!-- Direkt Editör Modu Bilgi Bandı -->
+              <div *ngIf="isDirectEditorMode()" class="p-2.5 rounded-[2px] bg-[#141414] border border-[#3D6E44] text-[11px] text-[#9ED4A5] flex items-center gap-2">
+                <app-nle-icon name="zap" [size]="13" class="shrink-0" />
+                <span><strong>Direkt Editör Modu:</strong> Video yüklendiği anda beklenmeden doğrudan Editör açılır. AI araçlarını editör içinden de çalıştırabilirsiniz.</span>
+              </div>
 
-              <button 
-                type="button"
-                (click)="updateFormat(VideoFormati.Dikey_9_16)"
-                [ngClass]="project()?.videoFormati === VideoFormati.Dikey_9_16 ? 'border-brand-blue bg-brand-blue/10 text-brand-cyan shadow-glow-sm' : 'border-slate-800 bg-dark-800 text-slate-400 hover:border-slate-700'"
-                class="p-4 rounded-xl border flex flex-col items-center gap-2 transition-all">
-                <div class="w-6 h-10 border-2 border-current rounded-sm"></div>
-                <span class="text-xs font-bold">9:16 Dikey</span>
-                <span class="text-[10px] text-slate-500">Reels / Shorts</span>
-              </button>
+              <!-- 7 Birleştirilmiş Pipeline Kutucuğu -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#262626]">
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors">
+                  <input type="checkbox" [(ngModel)]="autoJumpcut" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">Otomatik Jump-Cut</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Sessiz duraksamaları ve nefes boşluklarını keser</div>
+                  </div>
+                </label>
 
-              <button 
-                type="button"
-                (click)="updateFormat(VideoFormati.Kare_1_1)"
-                [ngClass]="project()?.videoFormati === VideoFormati.Kare_1_1 ? 'border-brand-blue bg-brand-blue/10 text-brand-cyan shadow-glow-sm' : 'border-slate-800 bg-dark-800 text-slate-400 hover:border-slate-700'"
-                class="p-4 rounded-xl border flex flex-col items-center gap-2 transition-all">
-                <div class="w-8 h-8 border-2 border-current rounded-sm"></div>
-                <span class="text-xs font-bold">1:1 Kare</span>
-                <span class="text-[10px] text-slate-500">Instagram Feed</span>
-              </button>
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors">
+                  <input type="checkbox" [(ngModel)]="autoRetake" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">Akıllı Hatalı Tekrar (Retake)</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Takılmaları ve tekrar edilen cümleleri temizler</div>
+                  </div>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors">
+                  <input type="checkbox" [(ngModel)]="autoSubtitles" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">Dinamik Kelime Altyazısı</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Whisper AI ile kelime bazlı senkron altyazı üretir</div>
+                  </div>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors">
+                  <input type="checkbox" [(ngModel)]="autoDirectorEnabled" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">Otonom Yönetmen Kurgusu</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Başlık, vurgu yazıları, hareketli emoji, geçiş ve SFX ekler</div>
+                  </div>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors">
+                  <input type="checkbox" [(ngModel)]="autoBroll" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">Oto Görsel / B-Roll Yerleştir</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Önemli cümlelere telifsiz stok görsel/video ekler</div>
+                  </div>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors">
+                  <input type="checkbox" [(ngModel)]="audioEnhancementEnabled" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">Stüdyo Ses İyileştirme</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Dip gürültüsünü temizler ve ses seviyesini dengeler</div>
+                  </div>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-2.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] cursor-pointer hover:border-[#444444] transition-colors sm:col-span-2">
+                  <input type="checkbox" [(ngModel)]="gestureCommandsEnabled" class="mt-0.5 w-3.5 h-3.5 accent-[#4A88E5]" />
+                  <div>
+                    <div class="text-xs font-medium text-white">El Hareketi Komutları (MediaPipe Gesture)</div>
+                    <div class="text-[10px] text-[#7A7A7A]">Kameraya başparmak aşağı (Thumbs Down) yaptığınız hatalı kısımları otomatik keser</div>
+                  </div>
+                </label>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Sağ Panel: Şablon Seçimi & Bilgiler -->
-        <div class="space-y-6">
-          <div class="glass-panel rounded-2xl p-6 border border-slate-800">
-            <h2 class="text-lg font-bold text-white mb-4">Kurgu Şablonu</h2>
-            <p class="text-xs text-slate-400 mb-4">Otomatik alt bant, kurumsal logo ve altyazı stilleri.</p>
+        <!-- SAĞ SÜTUN (4/12): Seçili Kurgu Özeti, Çıktı Formatı & (Varsa) Şablonlar -->
+        <div class="lg:col-span-4 space-y-4">
+          <!-- 1. Seçili Kurgu Özeti -->
+          <div class="bg-[#1D1D1D] border border-[#2C2C2C] rounded-[2px] overflow-hidden">
+            <div class="h-9 px-3.5 bg-[#171717] border-b border-[#2B2B2B] flex items-center justify-between">
+              <span class="text-xs font-semibold text-white uppercase tracking-wider">Seçili Kurgu Özeti</span>
+              <span class="text-[10px] nle-timecode text-[#4A88E5]">
+                {{ activePresetMode() === 'direct' ? 'Direkt Editör' :
+                   activePresetMode() === 'enrich' ? 'Oto-Zenginleştir' :
+                   activePresetMode() === 'cut_sub' ? 'Kes & Altyazı' :
+                   activePresetMode() === 'full' ? 'Tam Otonom' : 'Özel' }}
+              </span>
+            </div>
 
-            <div class="space-y-3">
-              <div 
-                *ngFor="let tpl of templates()"
-                (click)="selectTemplate(tpl.id)"
-                [ngClass]="project()?.templateId === tpl.id ? 'border-brand-blue bg-brand-blue/10 shadow-glow-sm' : 'border-slate-800 bg-dark-800 hover:border-slate-700'"
-                class="p-4 rounded-xl border cursor-pointer transition-all flex items-start justify-between">
-                <div>
-                  <h4 class="text-sm font-bold text-white">{{ tpl.ad }}</h4>
-                  <p class="text-xs text-slate-400 mt-0.5">{{ tpl.aciklama || 'Standart kurumsal şablon.' }}</p>
-                </div>
-                <span *ngIf="project()?.templateId === tpl.id" class="w-2.5 h-2.5 rounded-full bg-brand-cyan shadow-glow-sm"></span>
+            <div class="divide-y divide-[#262626] px-3.5 py-1 text-[11px]">
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Otomatik Jump-Cut</span>
+                <span [ngClass]="autoJumpcut ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ autoJumpcut ? 'Aktif' : 'Kapalı' }}</span>
               </div>
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Hatalı Tekrar (Retake)</span>
+                <span [ngClass]="autoRetake ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ autoRetake ? 'Aktif' : 'Kapalı' }}</span>
+              </div>
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Dinamik Altyazı</span>
+                <span [ngClass]="autoSubtitles ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ autoSubtitles ? 'Aktif' : 'Kapalı' }}</span>
+              </div>
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Otonom Yönetmen</span>
+                <span [ngClass]="autoDirectorEnabled ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ autoDirectorEnabled ? 'Aktif' : 'Kapalı' }}</span>
+              </div>
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Stok Görsel (B-Roll)</span>
+                <span [ngClass]="autoBroll ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ autoBroll ? 'Aktif' : 'Kapalı' }}</span>
+              </div>
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Ses İyileştirme</span>
+                <span [ngClass]="audioEnhancementEnabled ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ audioEnhancementEnabled ? 'Aktif' : 'Kapalı' }}</span>
+              </div>
+              <div class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>El Hareketi Komutu</span>
+                <span [ngClass]="gestureCommandsEnabled ? 'text-[#4A88E5] font-medium' : 'text-[#666666]'">{{ gestureCommandsEnabled ? 'Aktif' : 'Kapalı' }}</span>
+              </div>
+              <div *ngIf="templates().length === 0" class="py-1.5 flex justify-between items-center text-[#B8B8B8]">
+                <span>Kurgu Şablonu</span>
+                <span class="text-[#7A7A7A]">Varsayılan Stüdyo</span>
+              </div>
+            </div>
+
+            <div *ngIf="canGoToEditor()" class="p-3 bg-[#171717] border-t border-[#2B2B2B] flex flex-col gap-1.5">
+              <button
+                type="button"
+                (click)="goToEditor()"
+                class="w-full py-1.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+                <app-nle-icon name="sliders" [size]="12" />
+                <span>Editör &amp; Timeline'da Aç</span>
+              </button>
             </div>
           </div>
 
-          <!-- Aktif Seçim Özeti -->
-          <div class="glass-panel rounded-2xl p-6 border border-slate-800 text-xs space-y-2.5">
-            <h3 class="font-bold text-white uppercase tracking-wider text-[11px] mb-2">Seçili Kurgu Özeti</h3>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Senaryo Modu:</span>
-              <span class="font-bold text-brand-cyan">
-                {{ activePresetMode() === 'direct' ? '⚡ Direkt Editör (0sn)' :
-                   activePresetMode() === 'enrich' ? '✨ Kesilmiş Videoyu Kurgula' :
-                   activePresetMode() === 'cut_sub' ? '✂️ Kes & Altyazı' :
-                   activePresetMode() === 'full' ? '🎬 Tam Otonom Yönetmen' : '⚙️ Özel Seçim' }}
-              </span>
+          <!-- 2. Çıktı Formatı Seçimi -->
+          <div class="bg-[#1D1D1D] border border-[#2C2C2C] rounded-[2px] overflow-hidden">
+            <div class="h-9 px-3.5 bg-[#171717] border-b border-[#2B2B2B] flex items-center">
+              <h2 class="text-xs font-semibold text-white uppercase tracking-wider">Çıktı Formatı</h2>
             </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Otomatik Jump-Cut:</span>
-              <span [ngClass]="autoJumpcut ? 'text-emerald-400 font-semibold' : 'text-slate-500'">{{ autoJumpcut ? 'Aktif' : 'Kapalı' }}</span>
+            <div class="p-3 grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                (click)="updateFormat(VideoFormati.Yatay_16_9)"
+                [ngClass]="project()?.videoFormati === VideoFormati.Yatay_16_9 ? 'border-[#4A88E5] bg-[#4A88E5]/10 text-white' : 'border-[#2C2C2C] bg-[#161616] text-[#8E8E8E] hover:text-white'"
+                class="p-2.5 rounded-[2px] border flex flex-col items-center gap-1.5 cursor-pointer transition-colors">
+                <div class="w-8 h-5 border border-current rounded-[1px]"></div>
+                <span class="text-[11px] font-medium">16:9</span>
+                <span class="text-[9px] text-[#6E6E6E]">YouTube</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="updateFormat(VideoFormati.Dikey_9_16)"
+                [ngClass]="project()?.videoFormati === VideoFormati.Dikey_9_16 ? 'border-[#4A88E5] bg-[#4A88E5]/10 text-white' : 'border-[#2C2C2C] bg-[#161616] text-[#8E8E8E] hover:text-white'"
+                class="p-2.5 rounded-[2px] border flex flex-col items-center gap-1.5 cursor-pointer transition-colors">
+                <div class="w-4 h-7 border border-current rounded-[1px]"></div>
+                <span class="text-[11px] font-medium">9:16</span>
+                <span class="text-[9px] text-[#6E6E6E]">Reels/Shorts</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="updateFormat(VideoFormati.Kare_1_1)"
+                [ngClass]="project()?.videoFormati === VideoFormati.Kare_1_1 ? 'border-[#4A88E5] bg-[#4A88E5]/10 text-white' : 'border-[#2C2C2C] bg-[#161616] text-[#8E8E8E] hover:text-white'"
+                class="p-2.5 rounded-[2px] border flex flex-col items-center gap-1.5 cursor-pointer transition-colors">
+                <div class="w-6 h-6 border border-current rounded-[1px]"></div>
+                <span class="text-[11px] font-medium">1:1</span>
+                <span class="text-[9px] text-[#6E6E6E]">Kare</span>
+              </button>
             </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Hatalı Tekrar (Retake):</span>
-              <span [ngClass]="autoRetake ? 'text-emerald-400 font-semibold' : 'text-slate-500'">{{ autoRetake ? 'Aktif' : 'Kapalı' }}</span>
+          </div>
+
+          <!-- 3. Kurgu Şablonu (Yalnızca kayıtlı şablon varsa gösterilir) -->
+          <div *ngIf="templates().length > 0" class="bg-[#1D1D1D] border border-[#2C2C2C] rounded-[2px] overflow-hidden">
+            <div class="h-9 px-3.5 bg-[#171717] border-b border-[#2B2B2B] flex items-center">
+              <h2 class="text-xs font-semibold text-white uppercase tracking-wider">Kurgu Şablonu</h2>
             </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Dinamik Altyazı:</span>
-              <span [ngClass]="autoSubtitles ? 'text-emerald-400 font-semibold' : 'text-slate-500'">{{ autoSubtitles ? 'Aktif' : 'Kapalı' }}</span>
-            </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Otonom Yönetmen (Yazı/Emoji/SFX):</span>
-              <span [ngClass]="autoDirectorEnabled ? 'text-amber-400 font-semibold' : 'text-slate-500'">{{ autoDirectorEnabled ? 'Aktif' : 'Kapalı' }}</span>
-            </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Stok Görsel (B-Roll):</span>
-              <span [ngClass]="autoBroll ? 'text-emerald-400 font-semibold' : 'text-slate-500'">{{ autoBroll ? 'Aktif' : 'Kapalı' }}</span>
-            </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>Ses İyileştirme:</span>
-              <span [ngClass]="audioEnhancementEnabled ? 'text-emerald-400 font-semibold' : 'text-slate-500'">{{ audioEnhancementEnabled ? 'Aktif' : 'Kapalı' }}</span>
-            </div>
-            <div class="flex justify-between items-center text-slate-300">
-              <span>El Hareketi Komutu:</span>
-              <span [ngClass]="gestureCommandsEnabled ? 'text-emerald-400 font-semibold' : 'text-slate-500'">{{ gestureCommandsEnabled ? 'Aktif' : 'Kapalı' }}</span>
+            <div class="p-3 space-y-2">
+              <div
+                *ngFor="let tpl of templates()"
+                (click)="selectTemplate(tpl.id)"
+                [ngClass]="project()?.templateId === tpl.id ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#161616] hover:border-[#444444]'"
+                class="p-2.5 rounded-[2px] border cursor-pointer transition-colors flex items-start justify-between gap-2">
+                <div>
+                  <h4 class="text-xs font-medium text-white">{{ tpl.ad }}</h4>
+                  <p class="text-[10px] text-[#7A7A7A] mt-0.5">{{ tpl.aciklama || 'Standart kurumsal şablon.' }}</p>
+                </div>
+                <span *ngIf="project()?.templateId === tpl.id" class="w-2 h-2 rounded-full bg-[#4A88E5] mt-1 shrink-0"></span>
+              </div>
             </div>
           </div>
         </div>

@@ -304,6 +304,7 @@ export interface ColorGradingConfig {
   contrast: number;
   saturation: number;
   temperature: number;
+  scale?: 'percent' | 'delta';
 }
 
 export interface EdlSettings {

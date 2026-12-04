@@ -2,332 +2,321 @@ import { Component, OnInit, inject, signal, computed, effect } from '@angular/co
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SettingsService, ModelOption } from '../../../core/services/settings.service';
+import { NleIconComponent } from '../../../features/editor/components/nle-icon.component';
 
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, NleIconComponent],
   template: `
-    <!-- SİSTEM VE YAPAY ZEKA API AYARLARI MODALI -->
-    <div 
-      *ngIf="settingsService.isModalOpen()" 
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150"
+    <!-- SİSTEM VE YAPAY ZEKA API AYARLARI MODALI (FilmCraft 60-30-10) -->
+    <div
+      *ngIf="settingsService.isModalOpen()"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
       (click)="settingsService.closeModal()">
-      <div 
-        class="bg-dark-900 border border-slate-700/90 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+      <div
+        class="bg-[#1D1D1D] border border-[#333333] rounded-[2px] w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         (click)="$event.stopPropagation()">
-        
+
         <!-- Modal Başlığı -->
-        <div class="px-6 py-3.5 border-b border-slate-800 flex items-center justify-between bg-dark-950/70 shrink-0">
+        <div class="h-11 px-4 border-b border-[#2B2B2B] flex items-center justify-between bg-[#171717] shrink-0">
           <div class="flex items-center gap-2.5">
-            <span class="w-8 h-8 rounded-lg bg-gradient-to-tr from-brand-indigo to-purple-600 text-white flex items-center justify-center text-base shadow-sm">
-              ⚙️
-            </span>
+            <div class="w-6 h-6 rounded-[2px] bg-[#262626] border border-[#333333] text-[#4A88E5] flex items-center justify-center">
+              <app-nle-icon name="settings" [size]="13" />
+            </div>
             <div>
-              <h3 class="text-sm font-bold text-white tracking-wide">Sistem & Yapay Zeka (API) Ayarları</h3>
-              <p class="text-[11px] text-slate-400">Tüm erişilebilir modeller ve sağlayıcı yapılandırması</p>
+              <h3 class="text-xs font-semibold text-white tracking-wide">Sistem &amp; Yapay Zeka Ayarları</h3>
+              <p class="text-[10px] text-[#7A7A7A]">Erişilebilir modeller ve sağlayıcı yapılandırması</p>
             </div>
           </div>
-          <button 
-            type="button"
-            (click)="settingsService.closeModal()"
-            class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors text-sm cursor-pointer">
-            ✕
-          </button>
-        </div>
-
-        <!-- Sekmeler (Tabs) -->
-        <div class="flex border-b border-slate-800 bg-dark-950/40 px-6 pt-2 gap-4 text-xs font-semibold shrink-0">
           <button
             type="button"
-            class="text-brand-cyan border-b-2 border-brand-cyan pb-2 flex items-center gap-1.5 transition-colors cursor-pointer">
-            <span>🌐</span>
-            <span>API & Model Kataloğu</span>
+            (click)="settingsService.closeModal()"
+            class="w-6 h-6 rounded-[2px] flex items-center justify-center text-[#8E8E8E] hover:text-white hover:bg-[#2A2A2A] transition-colors cursor-pointer"
+            title="Kapat">
+            <app-nle-icon name="x" [size]="13" />
           </button>
         </div>
 
-        <!-- Modal İçeriği: API Sağlayıcı Seçimi -->
-        <div class="p-5 space-y-4 overflow-y-auto scrollbar-thin flex-1">
-          
-          <div class="space-y-1">
-            <span class="text-xs font-bold text-slate-200 uppercase tracking-wider block">Yapay Zeka Motoru Tercihi</span>
-            <p class="text-[11px] text-slate-400">
-              Video analizi, otomatik kurgu, transkript zenginleştirme ve AI sohbet için kullanılacak motoru seçin:
+        <!-- Sekme Çubuğu -->
+        <div class="h-8 flex border-b border-[#2B2B2B] bg-[#141414] px-4 gap-4 text-[11px] shrink-0">
+          <button
+            type="button"
+            class="text-white border-b-2 border-[#4A88E5] flex items-center gap-1.5 font-medium cursor-pointer">
+            <app-nle-icon name="globe" [size]="12" class="text-[#4A88E5]" />
+            <span>API &amp; Model Kataloğu</span>
+          </button>
+        </div>
+
+        <!-- Modal İçeriği -->
+        <div class="p-4 space-y-4 overflow-y-auto flex-1">
+          <div class="space-y-0.5">
+            <span class="text-[11px] font-semibold text-[#DCDCDC] uppercase tracking-wider block">Yapay Zeka Motoru Tercihi</span>
+            <p class="text-[11px] text-[#8E8E8E]">
+              Video analizi, otomatik kurgu, transkript zenginleştirme ve AI Yönetmen için kullanılacak motoru seçin.
             </p>
           </div>
 
           <!-- Seçenek Kartları: Antigravity vs OpenRouter -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <!-- 1. Antigravity Kartı -->
-            <div 
+            <div
               (click)="selectedProvider = 'antigravity'"
-              [ngClass]="selectedProvider === 'antigravity' ? 'border-purple-500 bg-purple-950/20 ring-1 ring-purple-500/60' : 'border-slate-800 bg-dark-800/40 hover:border-slate-700 hover:bg-dark-800/70'"
-              class="p-3.5 rounded-xl border text-left flex flex-col justify-between gap-2.5 transition-all cursor-pointer relative group">
+              [ngClass]="selectedProvider === 'antigravity' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2E2E2E] bg-[#161616] hover:border-[#444444]'"
+              class="p-3 rounded-[2px] border text-left flex flex-col justify-between gap-2 transition-colors cursor-pointer">
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-2">
-                    <span class="text-lg">🔮</span>
-                    <span class="text-xs font-bold text-white group-hover:text-purple-300 transition-colors">Antigravity AI</span>
+                    <app-nle-icon name="cpu" [size]="14" [class.text-[#4A88E5]]="selectedProvider === 'antigravity'" class="text-[#8E8E8E]" />
+                    <span class="text-xs font-semibold text-white">Antigravity AI</span>
                   </div>
-                  <span class="text-[9px] px-2 py-0.5 rounded-full font-mono font-semibold"
-                    [ngClass]="selectedProvider === 'antigravity' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'bg-slate-800 text-slate-400'">
-                    {{ selectedProvider === 'antigravity' ? 'Seçili' : 'Mevcut' }}
+                  <span
+                    class="text-[9px] px-1.5 py-0.5 rounded-[2px] nle-timecode border"
+                    [ngClass]="selectedProvider === 'antigravity' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#8E8E8E] border-[#333333]'">
+                    {{ selectedProvider === 'antigravity' ? 'Seçili' : 'Yerel' }}
                   </span>
                 </div>
-                <p class="text-[11px] text-slate-300 leading-relaxed">
-                  Varsayılan yerel Docker & Antigravity Proxy altyapısı (Gemini 3.8 Flash).
+                <p class="text-[11px] text-[#A8A8A8] leading-snug">
+                  Varsayılan yerel Docker &amp; Antigravity Proxy altyapısı (Gemini 3.8 Flash).
                 </p>
-                <div class="pt-0.5 flex flex-wrap gap-1 text-[9px] font-mono text-slate-400">
-                  <span class="px-1.5 py-0.5 rounded bg-dark-900 border border-purple-500/40 font-semibold text-purple-300">gemini-3.8-flash-tiered</span>
-                  <span class="px-1.5 py-0.5 rounded bg-dark-900 border border-slate-700/60">localhost:8045</span>
+                <div class="flex flex-wrap gap-1 text-[9px] nle-timecode text-[#9E9E9E]">
+                  <span class="px-1.5 py-0.5 rounded-[2px] bg-[#121212] border border-[#2C2C2C] text-[#DCDCDC]">gemini-3.8-flash-tiered</span>
+                  <span class="px-1.5 py-0.5 rounded-[2px] bg-[#121212] border border-[#2C2C2C]">localhost:8045</span>
                 </div>
               </div>
-              <div class="text-[11px] font-semibold flex items-center gap-1.5"
-                [ngClass]="selectedProvider === 'antigravity' ? 'text-purple-400' : 'text-slate-500'">
-                <span>{{ selectedProvider === 'antigravity' ? '● Aktif Seçenek' : '○ Seçmek için tıkla' }}</span>
+              <div class="text-[10px] font-medium" [ngClass]="selectedProvider === 'antigravity' ? 'text-[#4A88E5]' : 'text-[#6E6E6E]'">
+                {{ selectedProvider === 'antigravity' ? '● Aktif Seçenek' : '○ Seçmek için tıkla' }}
               </div>
             </div>
 
             <!-- 2. OpenRouter Kartı -->
-            <div 
+            <div
               (click)="selectedProvider = 'openrouter'"
-              [ngClass]="selectedProvider === 'openrouter' ? 'border-brand-cyan bg-brand-cyan/10 ring-1 ring-brand-cyan/60' : 'border-slate-800 bg-dark-800/40 hover:border-slate-700 hover:bg-dark-800/70'"
-              class="p-3.5 rounded-xl border text-left flex flex-col justify-between gap-2.5 transition-all cursor-pointer relative group">
+              [ngClass]="selectedProvider === 'openrouter' ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2E2E2E] bg-[#161616] hover:border-[#444444]'"
+              class="p-3 rounded-[2px] border text-left flex flex-col justify-between gap-2 transition-colors cursor-pointer">
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-2">
-                    <span class="text-lg">🌐</span>
-                    <span class="text-xs font-bold text-white group-hover:text-brand-cyan transition-colors">OpenRouter API</span>
+                    <app-nle-icon name="globe" [size]="14" [class.text-[#4A88E5]]="selectedProvider === 'openrouter'" class="text-[#8E8E8E]" />
+                    <span class="text-xs font-semibold text-white">OpenRouter API</span>
                   </div>
-                  <span class="text-[9px] px-2 py-0.5 rounded-full font-mono font-semibold"
-                    [ngClass]="selectedProvider === 'openrouter' ? 'bg-brand-cyan/20 text-brand-cyan border border-brand-cyan/40' : 'bg-slate-800 text-slate-400'">
-                    {{ selectedProvider === 'openrouter' ? 'Seçili' : 'Bulut Gateway' }}
+                  <span
+                    class="text-[9px] px-1.5 py-0.5 rounded-[2px] nle-timecode border"
+                    [ngClass]="selectedProvider === 'openrouter' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#8E8E8E] border-[#333333]'">
+                    {{ selectedProvider === 'openrouter' ? 'Seçili' : 'Bulut' }}
                   </span>
                 </div>
-                <p class="text-[11px] text-slate-300 leading-relaxed">
-                  OpenRouter üzerinden tüm küresel modeller (Gemini, Claude, GPT, Ling, DeepSeek).
+                <p class="text-[11px] text-[#A8A8A8] leading-snug">
+                  OpenRouter üzerinden küresel modeller (Gemini, Claude, GPT, DeepSeek, Ling).
                 </p>
-                <div class="pt-0.5 flex flex-wrap gap-1 text-[9px] font-mono text-slate-400">
-                  <span class="px-1.5 py-0.5 rounded bg-dark-900 border border-brand-cyan/40 font-semibold text-brand-cyan truncate max-w-[190px]" [title]="openRouterModel">
+                <div class="flex flex-wrap gap-1 text-[9px] nle-timecode text-[#9E9E9E]">
+                  <span class="px-1.5 py-0.5 rounded-[2px] bg-[#121212] border border-[#2C2C2C] text-[#DCDCDC] truncate max-w-[180px]" [title]="openRouterModel">
                     {{ openRouterModel }}
                   </span>
-                  <span class="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">API Key Tanımlı</span>
+                  <span class="px-1.5 py-0.5 rounded-[2px] bg-[#2E5233]/40 text-[#9ED4A5] border border-[#3D6E44]">API Key Tanımlı</span>
                 </div>
               </div>
-              <div class="text-[11px] font-semibold flex items-center gap-1.5"
-                [ngClass]="selectedProvider === 'openrouter' ? 'text-brand-cyan' : 'text-slate-500'">
-                <span>{{ selectedProvider === 'openrouter' ? '● Aktif Seçenek' : '○ Seçmek için tıkla' }}</span>
+              <div class="text-[10px] font-medium" [ngClass]="selectedProvider === 'openrouter' ? 'text-[#4A88E5]' : 'text-[#6E6E6E]'">
+                {{ selectedProvider === 'openrouter' ? '● Aktif Seçenek' : '○ Seçmek için tıkla' }}
               </div>
             </div>
-
           </div>
 
-          <!-- OpenRouter Parametre Ayarları & Model Kataloğu (OpenRouter seçiliyse) -->
-          <div *ngIf="selectedProvider === 'openrouter'" class="p-4 rounded-xl bg-dark-950/80 border border-brand-cyan/30 space-y-3.5 animate-in fade-in duration-200">
-            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-              <span class="text-xs font-bold text-brand-cyan uppercase tracking-wider flex items-center gap-1.5">
-                <span>⚙️</span> OpenRouter Yapılandırması & Model Kataloğu
+          <!-- OpenRouter Parametre Ayarları & Model Kataloğu -->
+          <div *ngIf="selectedProvider === 'openrouter'" class="p-3.5 rounded-[2px] bg-[#141414] border border-[#2C2C2C] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#262626] pb-2">
+              <span class="text-[11px] font-semibold text-[#DCDCDC] uppercase tracking-wider flex items-center gap-1.5">
+                <app-nle-icon name="sliders" [size]="12" class="text-[#4A88E5]" />
+                <span>OpenRouter Yapılandırması &amp; Model Kataloğu</span>
               </span>
-              <div class="flex items-center gap-2">
-                <button 
-                  type="button" 
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
                   (click)="loadModels()"
                   [disabled]="loadingModels()"
-                  class="px-2 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px] flex items-center gap-1 cursor-pointer">
-                  <span [ngClass]="loadingModels() ? 'animate-spin' : ''">🔄</span>
+                  class="px-2 py-1 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-[#CCCCCC] text-[10px] flex items-center gap-1 cursor-pointer">
+                  <app-nle-icon name="rotate-ccw" [size]="10" [class.animate-spin]="loadingModels()" />
                   <span>{{ loadingModels() ? 'Yenileniyor...' : 'Modelleri Yenile' }}</span>
                 </button>
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   (click)="testConnection('openrouter')"
                   [disabled]="settingsService.isTesting()"
-                  class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50">
-                  <span *ngIf="!settingsService.isTesting()">⚡</span>
-                  <span *ngIf="settingsService.isTesting()" class="animate-spin text-[10px]">⏳</span>
+                  class="px-2.5 py-1 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50">
+                  <app-nle-icon name="zap" [size]="10" class="text-[#4A88E5]" />
                   <span>{{ settingsService.isTesting() ? 'Test Ediliyor...' : 'Bağlantıyı Test Et' }}</span>
                 </button>
               </div>
             </div>
 
             <!-- Test Sonucu Bildirimi -->
-            <div *ngIf="settingsService.testResult() as test" class="p-2.5 rounded-lg text-xs flex items-center gap-2"
-              [ngClass]="test.success ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-300 border border-rose-500/30'">
-              <span>{{ test.success ? '✓' : '⚠️' }}</span>
+            <div *ngIf="settingsService.testResult() as test" class="p-2 rounded-[2px] text-[11px] flex items-center gap-2 border"
+              [ngClass]="test.success ? 'bg-[#2E5233]/35 text-[#9ED4A5] border-[#3D6E44]' : 'bg-[#3A2226]/60 text-[#E6A1A8] border-[#5C343A]'">
+              <app-nle-icon [name]="test.success ? 'check' : 'x'" [size]="12" />
               <span class="flex-1">{{ test.message }}</span>
-              <span *ngIf="test.latencyMs" class="font-mono text-[10px] text-slate-400">{{ test.latencyMs }}ms</span>
+              <span *ngIf="test.latencyMs" class="nle-timecode text-[10px] opacity-80">{{ test.latencyMs }}ms</span>
             </div>
 
             <!-- API Key Input -->
             <div class="space-y-1">
               <div class="flex items-center justify-between">
-                <label class="text-[10px] font-bold text-slate-300 uppercase tracking-wider">OpenRouter API Anahtarı</label>
-                <button type="button" (click)="showApiKey.set(!showApiKey())" class="text-[10px] text-slate-400 hover:text-white">
+                <label class="text-[10px] font-semibold text-[#9E9E9E] uppercase tracking-wider">OpenRouter API Anahtarı</label>
+                <button type="button" (click)="showApiKey.set(!showApiKey())" class="text-[10px] text-[#4A88E5] hover:underline cursor-pointer">
                   {{ showApiKey() ? 'Gizle' : 'Göster' }}
                 </button>
               </div>
-              <input 
+              <input
                 [type]="showApiKey() ? 'text' : 'password'"
                 [(ngModel)]="openRouterApiKey"
-                class="w-full px-3 py-1.5 rounded-lg bg-dark-900 border border-slate-700 text-xs text-white font-mono focus:border-brand-cyan focus:outline-none"
+                class="w-full px-2.5 py-1.5 rounded-[2px] bg-[#1D1D1D] border border-[#333333] text-xs text-white nle-timecode focus:border-[#4A88E5] focus:outline-none"
                 placeholder="sk-or-v1-..." />
             </div>
 
-            <!-- GELİŞMİŞ TÜM MODELLER ARAMA & SEÇME ALANI -->
-            <div class="space-y-2 pt-2 border-t border-slate-800/80">
+            <!-- Model Kataloğu -->
+            <div class="space-y-2 pt-2 border-t border-[#262626]">
               <div class="flex items-center justify-between">
-                <label class="text-[10px] font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🧠</span> Model Kataloğu
-                  <span class="px-1.5 py-0.2 rounded bg-brand-cyan/20 text-brand-cyan font-mono text-[9px]">
-                    {{ modelsList().length > 0 ? (modelsList().length + ' Model Hazır') : 'Yükleniyor...' }}
+                <label class="text-[10px] font-semibold text-[#DCDCDC] uppercase tracking-wider flex items-center gap-1.5">
+                  <span>Model Kataloğu</span>
+                  <span class="px-1.5 py-0.5 rounded-[2px] bg-[#242424] border border-[#333333] text-[#4A88E5] nle-timecode text-[9px]">
+                    {{ modelsList().length > 0 ? (modelsList().length + ' Model') : 'Yükleniyor...' }}
                   </span>
                 </label>
-                <span class="text-[10px] text-slate-400">
-                  Eşleşen: <b class="text-white font-mono">{{ filteredModels().length }}</b>
+                <span class="text-[10px] text-[#7A7A7A]">
+                  Eşleşen: <b class="text-white nle-timecode">{{ filteredModels().length }}</b>
                 </span>
               </div>
 
-              <!-- Sağlayıcı / Marka Filtreleme Çipleri -->
+              <!-- Marka Filtreleme Çipleri -->
               <div class="flex items-center gap-1 overflow-x-auto pb-1 text-[10px] no-scrollbar">
                 <button
                   type="button"
                   *ngFor="let cat of categories"
                   (click)="selectedCategory.set(cat.id)"
-                  [ngClass]="selectedCategory() === cat.id ? 'bg-brand-cyan text-slate-950 font-bold shadow-glow-sm' : 'bg-dark-900 text-slate-400 hover:text-white border border-slate-800'"
-                  class="px-2.5 py-0.8 rounded-full whitespace-nowrap cursor-pointer transition-colors">
+                  [ngClass]="selectedCategory() === cat.id ? 'bg-[#2F6BDF] text-white border-[#4A88E5] font-medium' : 'bg-[#242424] text-[#9E9E9E] hover:text-white border-[#303030]'"
+                  class="px-2 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer transition-colors">
                   {{ cat.name }}
                 </button>
               </div>
 
-              <!-- Akıllı Arama & URL Temizleme Girişi -->
-              <div class="relative">
-                <input 
+              <!-- Arama Girişi -->
+              <div class="relative flex items-center">
+                <app-nle-icon name="search" [size]="12" class="absolute left-2.5 text-[#7A7A7A] pointer-events-none" />
+                <input
                   type="text"
                   [ngModel]="modelSearchQuery()"
                   (ngModelChange)="onSearchInput($event)"
-                  placeholder="🔍 Model adı, ID veya OpenRouter linki yapıştırın (örn: ling 3.1 flash, claude, gpt-4o)..."
-                  class="w-full px-3 py-2 pl-8 pr-7 rounded-lg bg-dark-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:border-brand-cyan focus:outline-none" />
-                <span class="absolute left-2.5 top-2.5 text-slate-500 text-xs">🔍</span>
-                <button 
+                  placeholder="Model adı, ID veya link yapıştırın (örn: gemini, claude, gpt-4o)..."
+                  class="w-full px-2.5 py-1.5 pl-8 pr-7 rounded-[2px] bg-[#1D1D1D] border border-[#333333] text-[11px] text-white placeholder-[#6E6E6E] focus:border-[#4A88E5] focus:outline-none" />
+                <button
                   *ngIf="modelSearchQuery()"
                   type="button"
                   (click)="onSearchInput('')"
-                  class="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-white cursor-pointer">
-                  ✕
+                  class="absolute right-2 text-[#8E8E8E] hover:text-white cursor-pointer">
+                  <app-nle-icon name="x" [size]="11" />
                 </button>
               </div>
 
-              <!-- Canlı Arama Sonuçları Listesi (Tıklanabilir Kartlar) -->
-              <div *ngIf="filteredModels().length > 0" class="space-y-1.5 max-h-52 overflow-y-auto pr-1 scrollbar-thin rounded-lg border border-slate-800 bg-dark-950/70 p-1.5">
-                <div 
+              <!-- Canlı Arama Sonuçları -->
+              <div *ngIf="filteredModels().length > 0" class="space-y-1 max-h-48 overflow-y-auto pr-1 rounded-[2px] border border-[#2A2A2A] bg-[#121212] p-1.5">
+                <div
                   *ngFor="let m of filteredModels().slice(0, 40)"
                   (click)="selectModel(m.id)"
-                  [ngClass]="openRouterModel === m.id ? 'border-brand-cyan bg-brand-cyan/15 ring-1 ring-brand-cyan/50' : 'border-slate-800/80 bg-dark-900/60 hover:border-slate-700 hover:bg-dark-800/80'"
-                  class="p-2 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-all group">
+                  [ngClass]="openRouterModel === m.id ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#262626] bg-[#191919] hover:border-[#444444]'"
+                  class="p-2 rounded-[2px] border flex items-center justify-between gap-2 cursor-pointer transition-colors">
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2">
-                      <span class="text-xs font-bold text-white group-hover:text-brand-cyan transition-colors truncate">
-                        {{ m.name }}
-                      </span>
-                      <span *ngIf="m.contextLength" class="text-[9px] px-1 py-0.2 rounded bg-slate-800 text-slate-400 font-mono shrink-0">
+                      <span class="text-[11px] font-semibold text-white truncate">{{ m.name }}</span>
+                      <span *ngIf="m.contextLength" class="text-[9px] px-1 py-0.2 rounded-[2px] bg-[#242424] border border-[#303030] text-[#8E8E8E] nle-timecode shrink-0">
                         {{ (m.contextLength / 1000 | number:'1.0-0') }}k ctx
                       </span>
                     </div>
-                    <div class="text-[10px] font-mono text-slate-400 truncate">
-                      {{ m.id }}
-                    </div>
-                    <div *ngIf="m.description" class="text-[10px] text-slate-500 line-clamp-1 mt-0.5">
-                      {{ m.description }}
-                    </div>
+                    <div class="text-[10px] nle-timecode text-[#8E8E8E] truncate">{{ m.id }}</div>
+                    <div *ngIf="m.description" class="text-[10px] text-[#6E6E6E] line-clamp-1 mt-0.5">{{ m.description }}</div>
                   </div>
-                  <button 
+                  <button
                     type="button"
                     (click)="$event.stopPropagation(); selectModel(m.id)"
-                    class="px-2.5 py-1 rounded text-[10px] font-bold shrink-0 transition-colors"
-                    [ngClass]="openRouterModel === m.id ? 'bg-brand-cyan text-slate-950 shadow-glow-sm' : 'bg-slate-800 text-slate-300 hover:bg-brand-cyan hover:text-slate-950'">
-                    {{ openRouterModel === m.id ? '✓ Seçili' : 'Seç' }}
+                    class="px-2.5 py-1 rounded-[2px] text-[10px] font-medium shrink-0 cursor-pointer border transition-colors"
+                    [ngClass]="openRouterModel === m.id ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#262626] text-[#CCCCCC] border-[#333333] hover:bg-[#323232] hover:text-white'">
+                    {{ openRouterModel === m.id ? 'Seçili' : 'Seç' }}
                   </button>
                 </div>
-                <div *ngIf="filteredModels().length > 40" class="text-center py-1 text-[10px] text-slate-500">
-                  + {{ filteredModels().length - 40 }} model daha var. Arama terimini detaylandırarak listeyi daraltabilirsiniz.
+                <div *ngIf="filteredModels().length > 40" class="text-center py-1 text-[10px] text-[#6E6E6E]">
+                  + {{ filteredModels().length - 40 }} model daha var. Arama terimini daraltabilirsiniz.
                 </div>
               </div>
 
-              <!-- Eşleşme Bulunamadı Bildirimi -->
-              <div *ngIf="filteredModels().length === 0 && !loadingModels()" class="p-3 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
-                Aramanızla eşleşen model bulunamadı. Aşağıdaki kutuya dilediğiniz model ID'sini doğrudan yazabilirsiniz.
+              <!-- Eşleşme Bulunamadı -->
+              <div *ngIf="filteredModels().length === 0 && !loadingModels()" class="p-3 text-center rounded-[2px] border border-dashed border-[#333333] text-[11px] text-[#7A7A7A]">
+                Eşleşen model bulunamadı. Aşağıdaki kutuya model ID'sini doğrudan yazabilirsiniz.
               </div>
 
-              <!-- Aktif / Doğrudan Manuel Model ID Girişi -->
-              <div class="p-2.5 rounded-lg bg-dark-900 border border-slate-800 space-y-1">
+              <!-- Doğrudan Model ID Girişi -->
+              <div class="p-2 rounded-[2px] bg-[#191919] border border-[#2C2C2C] space-y-1">
                 <div class="flex items-center justify-between">
-                  <label class="text-[9px] font-bold text-slate-300 uppercase tracking-wider">
-                    Aktif Seçili Model ID (Doğrudan düzenlenebilir veya link yapıştırılabilir):
-                  </label>
-                  <span class="text-[9px] text-brand-cyan font-mono font-semibold">Aktif</span>
+                  <label class="text-[9px] font-semibold text-[#8E8E8E] uppercase tracking-wider">Aktif Seçili Model ID</label>
+                  <span class="text-[9px] text-[#4A88E5] nle-timecode">Aktif</span>
                 </div>
-                <input 
+                <input
                   type="text"
                   [ngModel]="openRouterModel"
                   (ngModelChange)="onModelIdDirectChange($event)"
-                  class="w-full px-3 py-1.5 rounded-lg bg-dark-950 border border-brand-cyan/40 text-xs text-brand-cyan font-mono focus:border-brand-cyan focus:outline-none"
+                  class="w-full px-2.5 py-1 rounded-[2px] bg-[#121212] border border-[#333333] text-[11px] text-[#4A88E5] nle-timecode focus:border-[#4A88E5] focus:outline-none"
                   placeholder="inclusionai/ling-3.1-flash" />
               </div>
-
             </div>
           </div>
 
-          <!-- Antigravity Bilgi Kutusu (Antigravity seçiliyse) -->
-          <div *ngIf="selectedProvider === 'antigravity'" class="p-3.5 rounded-xl bg-dark-950/60 border border-purple-500/20 space-y-2 text-xs animate-in fade-in duration-200">
+          <!-- Antigravity Proxy Detayları -->
+          <div *ngIf="selectedProvider === 'antigravity'" class="p-3.5 rounded-[2px] bg-[#141414] border border-[#2C2C2C] space-y-2.5 text-xs">
             <div class="flex items-center justify-between">
-              <span class="font-bold text-purple-300 flex items-center gap-1.5">
-                <span>🔮</span> Antigravity Proxy Detayları
+              <span class="font-semibold text-[#DCDCDC] flex items-center gap-1.5 text-[11px]">
+                <app-nle-icon name="cpu" [size]="12" class="text-[#4A88E5]" />
+                <span>Antigravity Proxy Detayları</span>
               </span>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 (click)="testConnection('antigravity')"
                 [disabled]="settingsService.isTesting()"
-                class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50">
-                <span *ngIf="!settingsService.isTesting()">⚡</span>
-                <span *ngIf="settingsService.isTesting()" class="animate-spin text-[10px]">⏳</span>
+                class="px-2.5 py-1 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-[#DCDCDC] hover:text-white text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50">
+                <app-nle-icon name="zap" [size]="10" class="text-[#4A88E5]" />
                 <span>{{ settingsService.isTesting() ? 'Test Ediliyor...' : 'Proxy Test Et' }}</span>
               </button>
             </div>
 
-            <div *ngIf="settingsService.testResult() as test" class="p-2.5 rounded-lg text-xs flex items-center gap-2"
-              [ngClass]="test.success ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-300 border border-rose-500/30'">
-              <span>{{ test.success ? '✓' : '⚠️' }}</span>
+            <div *ngIf="settingsService.testResult() as test" class="p-2 rounded-[2px] text-[11px] flex items-center gap-2 border"
+              [ngClass]="test.success ? 'bg-[#2E5233]/35 text-[#9ED4A5] border-[#3D6E44]' : 'bg-[#3A2226]/60 text-[#E6A1A8] border-[#5C343A]'">
+              <app-nle-icon [name]="test.success ? 'check' : 'x'" [size]="12" />
               <span class="flex-1">{{ test.message }}</span>
-              <span *ngIf="test.latencyMs" class="font-mono text-[10px] text-slate-400">{{ test.latencyMs }}ms</span>
+              <span *ngIf="test.latencyMs" class="nle-timecode text-[10px] opacity-80">{{ test.latencyMs }}ms</span>
             </div>
 
-            <p class="text-[11px] text-slate-400">
-              Antigravity proxy'si yerel ortamınızda veya Docker konteynerında çalışır. Varsayılan olarak <b>gemini-3.8-flash-tiered</b> modeli kullanılır.
+            <p class="text-[11px] text-[#8E8E8E]">
+              Antigravity proxy'si yerel ortamınızda veya Docker konteynerında çalışır. Varsayılan olarak <strong class="text-[#DCDCDC] nle-timecode font-medium">gemini-3.8-flash-tiered</strong> modeli kullanılır.
             </p>
           </div>
-
         </div>
 
         <!-- Modal Alt Butonları -->
-        <div class="px-6 py-3.5 border-t border-slate-800 bg-dark-950/80 flex items-center justify-between shrink-0">
-          <span class="text-[11px] text-slate-400 truncate max-w-xs">
-            Seçilen: <strong class="text-white capitalize">{{ selectedProvider }}</strong> 
-            <span *ngIf="selectedProvider === 'openrouter'" class="text-brand-cyan font-mono ml-1 font-semibold truncate">({{ openRouterModel }})</span>
+        <div class="px-4 py-2.5 border-t border-[#2B2B2B] bg-[#171717] flex items-center justify-between shrink-0">
+          <span class="text-[11px] text-[#8E8E8E] truncate max-w-xs">
+            Seçilen: <strong class="text-white capitalize">{{ selectedProvider }}</strong>
+            <span *ngIf="selectedProvider === 'openrouter'" class="text-[#4A88E5] nle-timecode ml-1 truncate">({{ openRouterModel }})</span>
           </span>
           <div class="flex items-center gap-2">
-            <button 
-              type="button" 
-              (click)="settingsService.closeModal()" 
-              class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer">
+            <button
+              type="button"
+              (click)="settingsService.closeModal()"
+              class="px-3.5 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[#CCCCCC] text-[11px] font-medium cursor-pointer">
               Kapat
             </button>
-            <button 
-              type="button" 
-              (click)="saveSettings()" 
+            <button
+              type="button"
+              (click)="saveSettings()"
               [disabled]="settingsService.isSaving()"
-              class="px-5 py-2 rounded-lg bg-brand-cyan hover:bg-cyan-400 text-slate-950 text-xs font-bold shadow-glow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
-              <span *ngIf="settingsService.isSaving()" class="animate-spin text-xs">⏳</span>
-              <span>{{ settingsService.isSaving() ? 'Kaydediliyor...' : '✓ Değişiklikleri Kaydet & Aktif Et' }}</span>
+              class="px-4 py-1.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white text-[11px] font-medium cursor-pointer disabled:opacity-50 flex items-center gap-1.5 transition-colors">
+              <app-nle-icon name="check" [size]="12" />
+              <span>{{ settingsService.isSaving() ? 'Kaydediliyor...' : 'Kaydet &amp; Aktif Et' }}</span>
             </button>
           </div>
         </div>

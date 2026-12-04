@@ -11,52 +11,61 @@ import { NavbarComponent } from '../../shared/components/navbar/navbar.component
 import { YoutubePackageModalComponent } from '../../shared/components/youtube-package-modal/youtube-package-modal.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { ProgressBarComponent } from '../../shared/components/progress-bar/progress-bar.component';
+import { NleIconComponent } from '../editor/components/nle-icon.component';
 
 @Component({
   selector: 'app-render-result',
   standalone: true,
-  imports: [CommonModule, RouterLink, NavbarComponent, YoutubePackageModalComponent, StatusBadgeComponent, ProgressBarComponent],
+  imports: [CommonModule, RouterLink, NavbarComponent, YoutubePackageModalComponent, StatusBadgeComponent, ProgressBarComponent, NleIconComponent],
   template: `
     <app-navbar></app-navbar>
 
-    <main class="max-w-4xl mx-auto px-6 py-12">
-      <!-- Durum Başlığı -->
-      <div class="text-center mb-8">
-        <h1 class="text-3xl font-display font-extrabold text-white tracking-tight mb-2">Video Dışa Aktarma (Render)</h1>
-        <p class="text-slate-400 text-sm">FFmpeg donanım hızlandırmalı motor ile kurgulanmış nihai videonuz hazırlanıyor.</p>
+    <main class="max-w-5xl mx-auto px-5 py-6 space-y-4">
+      <!-- Üst Başlık & Geri Dönüş -->
+      <div class="bg-[#171717] border border-[#2B2B2B] rounded-[2px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-base font-semibold text-white tracking-tight">Video Dışa Aktarma (Render)</h1>
+          <p class="text-[11px] text-[#8E8E8E] mt-0.5">FFmpeg donanım hızlandırmalı motor ile kurgulanmış nihai video çıktısı.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <a [routerLink]="['/project', projectId, 'editor']" class="h-7 px-2.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-[#CCCCCC] hover:text-white text-[11px] inline-flex items-center gap-1 transition-colors">
+            <app-nle-icon name="arrow-left" [size]="11" />
+            <span>Editöre Dön</span>
+          </a>
+          <a [routerLink]="['/']" class="h-7 px-2.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] border border-[#333333] text-[#CCCCCC] hover:text-white text-[11px] inline-flex items-center transition-colors">
+            Projeler
+          </a>
+        </div>
       </div>
 
-      <!-- Render Devam Ediyor Durumu -->
-      <div *ngIf="isRendering()" class="glass-panel rounded-2xl p-8 border border-brand-cyan/40 shadow-glow-md text-center space-y-6 animate-fade-in">
-        <div class="w-16 h-16 rounded-2xl bg-brand-blue/10 border border-brand-blue/30 flex items-center justify-center mx-auto text-brand-cyan">
-          <svg class="w-8 h-8 animate-spin" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-        </div>
-
-        <div class="space-y-2">
-          <h3 class="text-lg font-bold text-white">Videonuz İşleniyor...</h3>
-          <p class="text-xs text-slate-300 font-medium">{{ currentStageMessage() }}</p>
+      <!-- Render Devam Ediyor -->
+      <div *ngIf="isRendering()" class="bg-[#1D1D1D] rounded-[2px] p-5 border border-[#4A88E5]/60 space-y-4">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-[2px] bg-[#262626] border border-[#333333] flex items-center justify-center text-[#4A88E5] shrink-0">
+            <app-nle-icon name="film" [size]="16" />
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-white">Videonuz İşleniyor...</h3>
+            <p class="text-[11px] text-[#8E8E8E]">{{ currentStageMessage() }}</p>
+          </div>
         </div>
 
         <app-progress-bar [percentage]="renderPercentage()" label="Render İlerlemesi"></app-progress-bar>
 
-        <!-- Canlı Segment Sayacı, Geçen Süre ve Tahmini Kalan Süre (ETA) -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-left">
-          <div class="rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-3">
-            <div class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">Geçen Süre</div>
-            <div class="text-sm font-mono font-bold text-white">{{ formattedElapsed() }}</div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="rounded-[2px] bg-[#141414] border border-[#2C2C2C] px-3 py-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-[#7A7A7A] mb-0.5">Geçen Süre</div>
+            <div class="text-xs nle-timecode font-medium text-white">{{ formattedElapsed() }}</div>
           </div>
 
-          <div class="rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-3">
-            <div class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">Tahmini Kalan Süre</div>
-            <div class="text-sm font-mono font-bold text-brand-cyan">{{ formattedEta() }}</div>
+          <div class="rounded-[2px] bg-[#141414] border border-[#2C2C2C] px-3 py-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-[#7A7A7A] mb-0.5">Tahmini Kalan Süre</div>
+            <div class="text-xs nle-timecode font-medium text-[#4A88E5]">{{ formattedEta() }}</div>
           </div>
 
-          <div class="rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-3">
-            <div class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">İşlenen Aşama / Parça</div>
-            <div class="text-sm font-mono font-bold text-emerald-400">
+          <div class="rounded-[2px] bg-[#141414] border border-[#2C2C2C] px-3 py-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-[#7A7A7A] mb-0.5">İşlenen Aşama</div>
+            <div class="text-xs nle-timecode font-medium text-[#9ED4A5]">
               <ng-container *ngIf="totalSteps() > 0; else stageBadgeTpl">
                 Segment {{ completedSteps() }} / {{ totalSteps() }}
               </ng-container>
@@ -68,17 +77,16 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
         </div>
       </div>
 
-      <!-- Render Tamamlandı Durumu -->
-      <div *ngIf="isCompleted()" class="space-y-6 animate-fade-in">
-        <!-- Başarı Banner -->
-        <div class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">
-              ✓
+      <!-- Render Tamamlandı -->
+      <div *ngIf="isCompleted()" class="space-y-4">
+        <div class="p-3.5 rounded-[2px] bg-[#1D1D1D] border border-[#3D6E44] flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-[2px] bg-[#2E5233]/60 border border-[#3D6E44] text-[#9ED4A5] flex items-center justify-center">
+              <app-nle-icon name="check" [size]="14" />
             </div>
             <div>
-              <h4 class="text-sm font-bold text-white">Render Başarıyla Tamamlandı!</h4>
-              <p class="text-xs text-slate-400">Videonuz indirilmeye ve paylaşılmaya hazır.</p>
+              <h4 class="text-xs font-semibold text-white">Render Başarıyla Tamamlandı</h4>
+              <p class="text-[11px] text-[#8E8E8E]">Videonuz indirilmeye ve yayınlanmaya hazır.</p>
             </div>
           </div>
 
@@ -87,16 +95,14 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
             [href]="downloadUrl()"
             download="otoedit_render.mp4"
             target="_blank"
-            class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs shadow-glow-sm hover:shadow-glow-md transition-all active:scale-95 flex items-center gap-2">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            Nihai Videoyu İndir
+            class="px-4 py-2 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white font-medium text-xs transition-colors flex items-center gap-1.5">
+            <app-nle-icon name="download" [size]="12" />
+            <span>Nihai Videoyu İndir</span>
           </a>
         </div>
 
         <!-- Video Player Önizleme -->
-        <div class="relative bg-black rounded-2xl overflow-hidden shadow-2xl border border-slate-800 flex items-center justify-center min-h-[380px] max-h-[540px]">
+        <div class="relative bg-black rounded-[2px] overflow-hidden border border-[#2C2C2C] flex items-center justify-center min-h-[360px] max-h-[520px]">
           <video
             *ngIf="downloadUrl()"
             [src]="downloadUrl()"
@@ -106,49 +112,49 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
           </video>
         </div>
 
-        <!-- YouTube Yayın Paketi Kartı (Açıklama, Etiketler & Kesim Sonrası Bölümler) -->
-        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+        <!-- YouTube Yayın Paketi Kartı -->
+        <div class="p-4 rounded-[2px] bg-[#1D1D1D] border border-[#2C2C2C] space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2.5">
-              <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-rose-600 via-amber-500 to-purple-600 text-white flex items-center justify-center text-base">
-                📦
-              </span>
+              <div class="w-8 h-8 rounded-[2px] bg-[#262626] border border-[#333333] text-[#4A88E5] flex items-center justify-center">
+                <app-nle-icon name="youtube" [size]="14" />
+              </div>
               <div>
-                <h4 class="text-sm font-extrabold text-white">YouTube Açıklaması, Etiketler & Bölümler</h4>
-                <p class="text-xs text-slate-400">
+                <h4 class="text-xs font-semibold text-white">YouTube Açıklaması, Etiketler &amp; Bölümler</h4>
+                <p class="text-[11px] text-[#8E8E8E]">
                   <ng-container *ngIf="youtubeDescription() as desc; else noDescSub">
-                    {{ desc.charCount }} / 5.000 karakter • {{ desc.chapters.length || 0 }} kesim sonrası bölüm hazır
+                    {{ desc.charCount }} / 5.000 karakter · {{ desc.chapters.length || 0 }} kesim sonrası bölüm hazır
                   </ng-container>
                   <ng-template #noDescSub>
-                    Videonuza özel (&lt;= 5.000 karakter) SEO açıklaması ve 0:00 başlangıçlı bölüm dakikalarını üretin.
+                    Videonuza özel SEO açıklaması, etiketler ve 0:00 başlangıçlı bölüm dakikalarını üretin.
                   </ng-template>
                 </p>
               </div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <button
                 *ngIf="youtubeDescription()?.renderedText"
                 type="button"
                 (click)="copyYoutubeDescription()"
-                class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                <span>{{ copiedDesc() ? '✓' : '📋' }}</span>
-                <span [ngClass]="copiedDesc() ? 'text-emerald-400' : ''">{{ copiedDesc() ? 'Kopyalandı!' : 'Açıklamayı Kopyala' }}</span>
+                class="px-3 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] text-[#DCDCDC] border border-[#333333] text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+                <app-nle-icon [name]="copiedDesc() ? 'check' : 'copy'" [size]="11" [class.text-[#9ED4A5]]="copiedDesc()" />
+                <span>{{ copiedDesc() ? 'Kopyalandı' : 'Kopyala' }}</span>
               </button>
 
               <button
                 type="button"
                 (click)="openYoutubeStudio('description')"
-                class="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-cyan to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-extrabold text-xs shadow-sm cursor-pointer flex items-center gap-1.5">
-                <span>📝</span>
+                class="px-3 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-white text-xs font-medium cursor-pointer flex items-center gap-1.5">
+                <app-nle-icon name="file-text" [size]="11" class="text-[#4A88E5]" />
                 <span>{{ youtubeDescription()?.renderedText ? 'Açıklamayı Düzenle' : 'Açıklama Üret' }}</span>
               </button>
 
               <button
                 type="button"
                 (click)="openYoutubeStudio('cover')"
-                class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-rose-500 hover:from-purple-400 hover:to-rose-400 text-white font-extrabold text-xs shadow-sm cursor-pointer flex items-center gap-1.5">
-                <span>🎨</span>
+                class="px-3.5 py-1.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-colors">
+                <app-nle-icon name="wand" [size]="11" />
                 <span>Kapak (Thumbnail) Tasarla</span>
               </button>
             </div>
@@ -156,29 +162,18 @@ import { ProgressBarComponent } from '../../shared/components/progress-bar/progr
 
           <pre
             *ngIf="youtubeDescription()?.renderedText as txt"
-            class="max-h-56 overflow-y-auto p-3.5 rounded-xl bg-dark-950 border border-slate-800 text-xs text-slate-200 whitespace-pre-wrap font-sans leading-relaxed">{{ txt }}</pre>
-        </div>
-
-        <!-- Eylemler -->
-        <div class="flex items-center justify-between pt-4">
-          <a [routerLink]="['/project', projectId, 'editor']" class="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition-colors">
-            ← Editöre Geri Dön
-          </a>
-
-          <a [routerLink]="['/']" class="text-xs text-brand-cyan hover:underline">
-            Tüm Projelerime Git →
-          </a>
+            class="max-h-52 overflow-y-auto p-3 rounded-[2px] bg-[#141414] border border-[#2C2C2C] text-[11px] text-[#DCDCDC] whitespace-pre-wrap font-sans leading-relaxed">{{ txt }}</pre>
         </div>
       </div>
 
       <!-- Hata Durumu -->
-      <div *ngIf="isFailed()" class="glass-panel rounded-2xl p-8 border border-rose-500/40 text-center space-y-4">
-        <div class="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center mx-auto text-rose-400 text-2xl font-bold">
-          ✕
+      <div *ngIf="isFailed()" class="bg-[#1D1D1D] rounded-[2px] p-6 border border-[#5C343A] text-center space-y-3">
+        <div class="w-10 h-10 rounded-[2px] bg-[#3A2226] border border-[#5C343A] flex items-center justify-center mx-auto text-[#E6A1A8]">
+          <app-nle-icon name="x" [size]="16" />
         </div>
-        <h3 class="text-lg font-bold text-white">Render Sırasında Hata Oluştu</h3>
-        <p class="text-xs text-rose-300 max-w-md mx-auto">{{ renderStatus()?.hataMesaji || 'Bilinmeyen bir hata nedeniyle işlem tamamlanamadı.' }}</p>
-        <button (click)="retryRender()" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">
+        <h3 class="text-sm font-semibold text-white">Render Sırasında Hata Oluştu</h3>
+        <p class="text-xs text-[#E6A1A8] max-w-md mx-auto">{{ renderStatus()?.hataMesaji || 'Bilinmeyen bir hata nedeniyle işlem tamamlanamadı.' }}</p>
+        <button (click)="retryRender()" class="px-4 py-1.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-white text-xs font-medium cursor-pointer">
           Yeniden Dene
         </button>
       </div>

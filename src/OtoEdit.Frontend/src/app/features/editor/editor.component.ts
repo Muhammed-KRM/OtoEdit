@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject, signal, computed, ViewChild, ElementRef, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal, computed, ViewChild, ElementRef, HostListener, TemplateRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -19,6 +19,9 @@ import { CutItem, EdlContent, EdlDto, EdlPatchDto, OverlayItem, OverlayKeyframe,
 import { ChatMessageDto, FormFieldDto } from '../../core/models/chat.model';
 import { ProjectAssetDto } from '../../core/models/asset.model';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
+import { SettingsModalComponent } from '../../shared/components/settings-modal/settings-modal.component';
+import { NleIconComponent } from './components/nle-icon.component';
+import { ColorGradingPanelComponent } from './components/color-grading-panel.component';
 import { YoutubePackageModalComponent } from '../../shared/components/youtube-package-modal/youtube-package-modal.component';
 import { CoverStudioComponent } from '../../shared/components/cover-studio/cover-studio.component';
 import { autoLayoutSignatureTypography } from '../../shared/components/cover-studio/cover-studio.utils';
@@ -44,11 +47,9 @@ export interface ContextMenuState {
 @Component({
   selector: 'app-editor',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, YoutubePackageModalComponent, CoverStudioComponent, DurationPipe, ClipWaveformDirective],
+  imports: [CommonModule, RouterLink, FormsModule, NavbarComponent, SettingsModalComponent, NleIconComponent, ColorGradingPanelComponent, YoutubePackageModalComponent, CoverStudioComponent, DurationPipe, ClipWaveformDirective],
   template: `
-    <app-navbar [projectTitle]="project()?.ad"></app-navbar>
-
-    <main class="h-[calc(100vh-65px)] flex flex-col bg-dark-950 text-slate-100 overflow-hidden select-none" (click)="closeContextMenu()">
+    <main class="h-screen w-screen flex flex-col nle-shell bg-[#000000] text-[#F1F5F9] overflow-hidden select-none" (click)="closeContextMenu()">
       <!-- Global Gizli Medya Yükleme Inputu (Her Sekmeden ve Sağ Panelden Tetiklenebilir) -->
       <input
         #assetFileInput
@@ -57,485 +58,571 @@ export interface ContextMenuState {
         accept="image/*,video/*,audio/*,.mp4,.mov,.webm,.mkv,.avi,.m4v,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.aac,.m4a,.ogg"
         class="hidden" />
 
-      <!-- Üst Bar: Navigasyon, EDL Durumu, Hızlı Bilgi ve Render -->
-      <header class="h-11 px-5 bg-dark-900/95 border-b border-slate-800 flex items-center justify-between shrink-0 z-20">
-        <div class="flex items-center gap-4">
-          <a [routerLink]="['/project', projectId]" class="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors font-medium">
-            <span>←</span>
-            <span>Detaya Dön</span>
+      <!-- 1. ÜST NLE MENÜ & WORKSPACE ÇUBUĞU (FilmCraft / Premiere Pro 32px) -->
+      <header class="h-[32px] px-2 bg-[#171717] border-b-2 border-black flex items-center justify-between gap-2 shrink-0 z-30">
+        <!-- Sol: Home, Klasik Menüler & Import/Edit/Export -->
+        <div class="flex items-center gap-1 min-w-0">
+          <a routerLink="/" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] flex items-center justify-center text-[#B8B8B8] hover:text-white shrink-0 transition-colors" title="OtoEdit Projelerim">
+            <app-nle-icon name="home" [size]="13" />
           </a>
-          <div class="h-4 w-px bg-slate-800"></div>
-          <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-brand-cyan shadow-glow-sm animate-pulse"></span>
-            <span class="text-xs font-bold text-white tracking-wide">Canlı EDL Simülasyonu</span>
-            <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">Render Bekletmez</span>
-          </div>
-          <div class="h-4 w-px bg-slate-800"></div>
-          <!-- AYARLAR & API MENÜSÜ BUTONU (SOL ÜST) -->
-          <button 
-            type="button" 
-            (click)="openSettingsModal('api')" 
-            class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm group"
-            [ngClass]="activeAiProvider() === 'openrouter' ? 'border-brand-cyan/50 text-brand-cyan bg-brand-cyan/10 hover:border-brand-cyan' : 'border-purple-500/40 text-purple-300 bg-purple-500/10 hover:border-purple-400'"
-            title="Yapay Zeka API Ayarları (Antigravity / OpenRouter)">
-            <span class="text-xs">⚙️</span>
-            <span class="text-[11px] font-semibold">Ayarlar</span>
-            <span class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider flex items-center gap-1"
-              [ngClass]="activeAiProvider() === 'openrouter' ? 'bg-brand-cyan/20 text-brand-cyan border border-brand-cyan/30' : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'">
-              <span class="w-1.5 h-1.5 rounded-full" [ngClass]="activeAiProvider() === 'openrouter' ? 'bg-brand-cyan animate-pulse' : 'bg-purple-400'"></span>
-              API: {{ activeAiProvider() === 'openrouter' ? 'OpenRouter' : 'Antigravity' }}
-            </span>
-            <span class="text-[9px] px-1.5 py-0.5 rounded bg-dark-900/80 border border-slate-700/60 text-slate-300 font-mono hidden sm:inline-block truncate max-w-[150px]" [title]="settingsService.activeModel()">
-              {{ settingsService.activeModelShortName() }}
-            </span>
-          </button>
-        </div>
 
-        <div class="flex items-center gap-2">
-          <!-- Kurgu Senaryosunu İncele & Revize Et Butonu -->
-          <button
-            type="button"
-            (click)="openScenarioInspectorModal()"
-            class="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500 text-purple-200 hover:text-slate-950 border border-purple-400/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Mevcut Kurgu Senaryosunu (Master Script) sahne sahne incele, madde ekle/sil veya doğal dille revize et">
-            <span>📜</span>
-            <span class="text-[11px]">Senaryo & Revize ({{ masterScriptScenes().length }})</span>
-          </button>
-
-          <!-- Edit Senaryoya Uyuyor mu Kontrol Et Butonu -->
-          <button
-            type="button"
-            (click)="runScenarioComplianceAudit(true)"
-            class="px-2.5 py-1 rounded-lg bg-brand-cyan/20 hover:bg-brand-cyan text-brand-cyan hover:text-slate-950 border border-brand-cyan/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Timeline üzerindeki mevcut editlerin (yazı, liste, görsel) senaryoya uyup uymadığını, boş sahneleri ve çakışmaları kontrol et">
-            <span>🔍</span>
-            <span class="text-[11px]">Edit-Senaryo Kontrol</span>
-          </button>
-
-          <!-- Senaryoyu Tekrar Uygula / Yenile Butonu -->
-          <button
-            type="button"
-            [disabled]="isScenarioBusy() || onDemandAiLoading()"
-            (click)="reapplyScenarioAndRefreshEdit()"
-            class="px-3 py-1 rounded-lg bg-gradient-to-r from-emerald-500/25 to-brand-cyan/25 hover:from-emerald-400 hover:to-brand-cyan text-emerald-300 hover:text-slate-950 border border-emerald-400/50 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm disabled:opacity-50"
-            title="Senaryodaki tüm öğeleri, revizyonları ve eksik sahneleri timeline'a tekrar uygular ve editi yeniler">
-            <span>🔄</span>
-            <span class="text-[11px]">{{ isScenarioBusy() ? 'Uygulanıyor...' : 'Tekrar Uygula / Yenile' }}</span>
-          </button>
-
-          <!-- Tek Tıkla Otomatik Kurgula & Zenginleştir Butonu (FAZ D) -->
-          <button
-            type="button"
-            (click)="applyAutoDirectorCompose()"
-            class="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500/20 to-indigo-500/25 hover:from-amber-500 hover:to-indigo-500 text-amber-300 hover:text-slate-950 border border-amber-400/40 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-            title="Videoya otomatik Hook Başlığı, Vurgu Yazıları, Hareketli Stickerlar, Sahne Geçişleri ve SFX ekler">
-            <span>✨</span>
-            <span class="text-[11px] hidden 2xl:inline">Oto-Zenginleştir</span>
-          </button>
-
-          <!-- Kısayol İpuçları Butonu -->
-          <div class="relative group">
-            <button type="button" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs flex items-center gap-1.5 transition-colors">
-              <span>⌨️</span>
-              <span class="text-[11px] font-semibold">Kısayollar</span>
-            </button>
-            <!-- Popover -->
-            <div class="absolute right-0 top-full mt-2 w-72 p-3 bg-dark-900/98 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50 text-[11px] space-y-1.5">
-              <div class="font-bold text-brand-cyan border-b border-slate-800 pb-1 flex items-center justify-between">
-                <span>🎬 CapCut / NLE Kısayolları</span>
-                <span class="text-[9px] text-slate-500">Hızlı Tuşlar</span>
+          <div class="flex items-center gap-0.5 text-[11px]" (click)="$event.stopPropagation()">
+            <!-- Dosya ▾ -->
+            <div class="relative">
+              <button type="button" (click)="toggleTopMenu('file')" [class.bg-[#2A2A2A]]="activeTopMenu() === 'file'" class="px-2 py-0.5 rounded-[2px] text-[#CCCCCC] hover:text-white hover:bg-[#262626] flex items-center gap-1 cursor-pointer">
+                <span>Dosya</span>
+                <app-nle-icon name="chevron-down" [size]="10" />
+              </button>
+              <div *ngIf="activeTopMenu() === 'file'" class="absolute left-0 top-full mt-1 w-52 bg-[#1D1D1D] border border-[#303030] rounded-[2px] shadow-2xl z-50 py-1 text-[11px]">
+                <button type="button" (click)="openPreRenderModal(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#4A88E5] text-[#E6E6E6] hover:text-white flex items-center justify-between cursor-pointer">
+                  <span>Nihai Videoyu Render Et</span>
+                  <span class="text-[10px] opacity-75">Export</span>
+                </button>
+                <button type="button" (click)="openRenderHistoryModal(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex items-center justify-between cursor-pointer">
+                  <span>Eski Renderlar</span>
+                  <span class="nle-timecode text-[10px] text-[#4A88E5]">{{ renderHistory().length }}</span>
+                </button>
+                <a routerLink="/photo-studio" (click)="activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex items-center justify-between">
+                  <span>Foto Stüdyo</span>
+                  <span class="text-[10px] text-[#7A7A7A]">AI</span>
+                </a>
+                <a [routerLink]="['/project', projectId]" (click)="activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] block">Proje Detayı</a>
+                <div class="h-px bg-[#2C2C2C] my-1"></div>
+                <a routerLink="/" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#8E8E8E] block">Projelerim</a>
               </div>
-              <div class="flex justify-between"><span class="text-slate-400">Oynat / Duraklat:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Space</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">İmleçten Böl:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">B</kbd></div>
-              <div class="flex justify-between"><span class="text-amber-300 font-semibold">Soldakini Kırp & Birleştir:</span> <kbd class="px-1 bg-dark-800 border border-amber-400/50 text-amber-300 rounded font-mono font-bold">X</kbd></div>
-              <div class="flex justify-between"><span class="text-amber-300 font-semibold">Sağdakini Kırp & Birleştir:</span> <kbd class="px-1 bg-dark-800 border border-amber-400/50 text-amber-300 rounded font-mono font-bold">N</kbd></div>
-              <div class="flex justify-between"><span class="text-brand-cyan font-semibold">Öğeyi Kopyala:</span> <kbd class="px-1 bg-dark-800 border border-brand-cyan/50 text-brand-cyan rounded font-mono font-bold">Ctrl+C</kbd></div>
-              <div class="flex justify-between"><span class="text-emerald-300 font-semibold">İmlece Yapıştır:</span> <kbd class="px-1 bg-dark-800 border border-emerald-400/50 text-emerald-300 rounded font-mono font-bold">Ctrl+V</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">Sil (Klip / Katman):</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Del</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">Katmanı Çoğalt:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Ctrl+D</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">Klipleri Birleştir:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">M</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">Geri / İleri:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Ctrl+Z / Ctrl+Y</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">Timeline Yakınlaş:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Ctrl + Tekerlek</kbd></div>
-              <div class="flex justify-between"><span class="text-slate-400">Yatay Kaydır:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">Shift + Tekerlek</kbd></div>
-              <div class="border-t border-slate-800/80 pt-1 mt-1 space-y-1">
-                <div class="text-[9px] text-emerald-400 font-bold uppercase">⚡ Hızlı Önizleme (Render'a Yansımaz)</div>
-                <div class="flex justify-between"><span class="text-emerald-300 font-semibold">İleri Hızlandır (1x→4x):</span> <kbd class="px-1 bg-dark-800 border border-emerald-400/50 text-emerald-300 rounded font-mono font-bold">L</kbd></div>
-                <div class="flex justify-between"><span class="text-slate-300">Durdur & 1x Sıfırla:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">K</kbd></div>
-                <div class="flex justify-between"><span class="text-amber-300 font-semibold">3sn Geri Al & 1x İzle:</span> <kbd class="px-1 bg-dark-800 border border-amber-400/50 text-amber-300 rounded font-mono font-bold">J</kbd></div>
-                <div class="flex justify-between"><span class="text-slate-400">Hız Azalt / Artır:</span> <kbd class="px-1 bg-dark-800 border border-slate-700 rounded font-mono">[ / ]</kbd></div>
+            </div>
+
+            <!-- Düzen ▾ -->
+            <div class="relative">
+              <button type="button" (click)="toggleTopMenu('edit')" [class.bg-[#2A2A2A]]="activeTopMenu() === 'edit'" class="px-2 py-0.5 rounded-[2px] text-[#CCCCCC] hover:text-white hover:bg-[#262626] flex items-center gap-1 cursor-pointer">
+                <span>Düzen</span>
+                <app-nle-icon name="chevron-down" [size]="10" />
+              </button>
+              <div *ngIf="activeTopMenu() === 'edit'" class="absolute left-0 top-full mt-1 w-56 bg-[#1D1D1D] border border-[#303030] rounded-[2px] shadow-2xl z-50 py-1 text-[11px]">
+                <button type="button" (click)="undo(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Geri Al</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Ctrl+Z</span>
+                </button>
+                <button type="button" (click)="redo(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>İleri Al</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Ctrl+Y</span>
+                </button>
+                <div class="h-px bg-[#2C2C2C] my-1"></div>
+                <button type="button" (click)="cutSelectedItem(); activeTopMenu.set(null)" [disabled]="!canCopySelected()" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] disabled:opacity-40 text-[#CCCCCC] flex justify-between cursor-pointer disabled:cursor-not-allowed">
+                  <span>Kes</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Ctrl+X</span>
+                </button>
+                <button type="button" (click)="copySelectedItem(); activeTopMenu.set(null)" [disabled]="!canCopySelected()" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] disabled:opacity-40 text-[#CCCCCC] flex justify-between cursor-pointer disabled:cursor-not-allowed">
+                  <span>Kopyala</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Ctrl+C</span>
+                </button>
+                <button type="button" (click)="pasteCopiedItem(); activeTopMenu.set(null)" [disabled]="!clipboardItem" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] disabled:opacity-40 text-[#CCCCCC] flex justify-between cursor-pointer disabled:cursor-not-allowed">
+                  <span>Yapıştır</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Ctrl+V</span>
+                </button>
+                <button type="button" (click)="duplicateSelectedItems(); activeTopMenu.set(null)" [disabled]="!canCopySelected()" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] disabled:opacity-40 text-[#CCCCCC] flex justify-between cursor-pointer disabled:cursor-not-allowed">
+                  <span>Çoğalt</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Ctrl+D</span>
+                </button>
+                <button type="button" (click)="deleteSelectedItems(); activeTopMenu.set(null)" [disabled]="!canCopySelected()" class="w-full px-3 py-1.5 text-left hover:bg-[#3A2226] disabled:opacity-40 text-rose-300 flex justify-between cursor-pointer disabled:cursor-not-allowed">
+                  <span>Sil</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Del</span>
+                </button>
+                <div class="h-px bg-[#2C2C2C] my-1"></div>
+                <button type="button" (click)="addSplitMarker(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>İmleçten Böl</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">B</span>
+                </button>
+                <button type="button" (click)="rippleDeleteLeft(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Soldakini Kırp &amp; Birleştir</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">X</span>
+                </button>
+                <button type="button" (click)="rippleDeleteRight(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Sağdakini Kırp &amp; Birleştir</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">N</span>
+                </button>
+                <div *ngIf="autoCuts().length > 0" class="h-px bg-[#2C2C2C] my-1"></div>
+                <button *ngIf="autoCuts().length > 0" type="button" (click)="openCutAdjustModal(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Kesim Payı Ayarla...</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">ms</span>
+                </button>
+                <button *ngIf="autoCuts().length > 0" type="button" (click)="restoreCutsByScope('all'); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#3A2226] text-rose-300 flex justify-between cursor-pointer">
+                  <span>Tüm Kesimleri Geri Al</span><span class="nle-timecode text-[10px]">{{ autoCuts().length }}</span>
+                </button>
               </div>
-              <div class="flex justify-between"><span class="text-slate-400">Bağlam Menüsü:</span> <span class="text-brand-yellow font-medium">Sağ Tık</span></div>
+            </div>
+
+            <!-- Görünüm ▾ -->
+            <div class="relative">
+              <button type="button" (click)="toggleTopMenu('view')" [class.bg-[#2A2A2A]]="activeTopMenu() === 'view'" class="px-2 py-0.5 rounded-[2px] text-[#CCCCCC] hover:text-white hover:bg-[#262626] flex items-center gap-1 cursor-pointer">
+                <span>Görünüm &amp; Paneller</span>
+                <app-nle-icon name="chevron-down" [size]="10" />
+              </button>
+              <div *ngIf="activeTopMenu() === 'view'" class="absolute left-0 top-full mt-1 w-60 bg-[#1D1D1D] border border-[#303030] rounded-[2px] shadow-2xl z-50 py-1 text-[11px]">
+                <button type="button" (click)="showVerticalGuide916.set(!showVerticalGuide916()); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>9:16 Dikey Kadraj Rehberi</span><span class="text-[10px] text-[#4A88E5]">{{ showVerticalGuide916() ? 'Açık' : 'Kapalı' }}</span>
+                </button>
+                <button type="button" (click)="toggleSubtitles(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Altyazılar (C)</span><span class="text-[10px] text-[#4A88E5]">{{ showSubtitles() ? 'Açık' : 'Kapalı' }}</span>
+                </button>
+                <div class="h-px bg-[#2C2C2C] my-1"></div>
+                <button type="button" (click)="focusDockPanel('inspector'); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] cursor-pointer">Özellikler Panelini Göster</button>
+                <button type="button" (click)="focusDockPanel('color'); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] cursor-pointer">Lumetri Renk Panelini Göster</button>
+                <button type="button" (click)="focusDockPanel('ai'); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] cursor-pointer">AI Yönetmen Panelini Göster</button>
+                <button type="button" (click)="focusDockPanel('media'); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] cursor-pointer">Medya &amp; SFX Kütüphanesi</button>
+                <div class="h-px bg-[#2C2C2C] my-1"></div>
+                <button type="button" (click)="resetNleLayout(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#4A88E5] font-medium cursor-pointer">
+                  Panel Düzenini Sıfırla (FilmCraft)
+                </button>
+              </div>
+            </div>
+
+            <!-- AI Yönetmen ▾ -->
+            <div class="relative">
+              <button type="button" (click)="toggleTopMenu('ai')" [class.bg-[#2A2A2A]]="activeTopMenu() === 'ai'" class="px-2 py-0.5 rounded-[2px] text-[#CCCCCC] hover:text-white hover:bg-[#262626] flex items-center gap-1 cursor-pointer">
+                <span>AI</span>
+                <app-nle-icon name="chevron-down" [size]="10" />
+              </button>
+              <div *ngIf="activeTopMenu() === 'ai'" class="absolute left-0 top-full mt-1 w-64 bg-[#1D1D1D] border border-[#303030] rounded-[2px] shadow-2xl z-50 py-1 text-[11px]">
+                <button type="button" (click)="openScenarioInspectorModal(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Senaryo &amp; Revize</span><span class="nle-timecode text-[10px] text-[#4A88E5]">{{ masterScriptScenes().length }} sahne</span>
+                </button>
+                <button type="button" (click)="runScenarioComplianceAudit(true); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] flex justify-between cursor-pointer">
+                  <span>Edit-Senaryo Uyum Kontrolü</span>
+                </button>
+                <button type="button" [disabled]="isScenarioBusy() || onDemandAiLoading()" (click)="reapplyScenarioAndRefreshEdit(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] disabled:opacity-50 cursor-pointer">
+                  <span>{{ isScenarioBusy() ? 'Uygulanıyor...' : 'Senaryoyu Tekrar Uygula / Yenile' }}</span>
+                </button>
+                <div class="h-px bg-[#2C2C2C] my-1"></div>
+                <button type="button" (click)="applyAutoDirectorCompose(); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#4A88E5] text-[#E6E6E6] hover:text-white cursor-pointer">
+                  <span>Tek Tıkla Oto-Zenginleştir</span>
+                </button>
+                <button type="button" (click)="focusDockPanel('ai'); activeTopMenu.set(null)" class="w-full px-3 py-1.5 text-left hover:bg-[#2A2A2A] text-[#CCCCCC] cursor-pointer">
+                  <span>AI Yönetmen Sekmesini Aç</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <!-- Eski Renderlar (Render Geçmişi) Butonu -->
-          <button
-            type="button"
-            (click)="openRenderHistoryModal()"
-            class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-700 font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
-            title="Bu projenin geçmişte alınmış tüm render çıktılarını görüntüle, sonuca git veya indir">
-            <span>🎬</span>
-            <span class="text-[11px]">Eski Renderlar</span>
-            <span *ngIf="renderHistory().length > 0" class="px-1.5 py-0.2 rounded-full bg-brand-cyan/20 text-brand-cyan text-[10px] font-mono">{{ renderHistory().length }}</span>
+          <span class="text-[#303030] hidden lg:inline">|</span>
+          <div class="hidden lg:flex items-center gap-0.5 text-[11px]">
+            <button type="button" (click)="triggerAssetUpload('default')" class="px-2 py-0.5 rounded-[2px] text-[#8E8E8E] hover:text-white hover:bg-[#262626] cursor-pointer">İçe Aktar</button>
+            <button type="button" (click)="applyWorkspacePreset('edit')" [class.text-white]="activeWorkspace() === 'edit'" [class.font-semibold]="activeWorkspace() === 'edit'" class="px-2 py-0.5 rounded-[2px] text-[#8E8E8E] hover:text-white cursor-pointer">Kurgu</button>
+            <button type="button" (click)="openPreRenderModal()" class="px-2 py-0.5 rounded-[2px] text-[#8E8E8E] hover:text-white hover:bg-[#262626] cursor-pointer">Dışa Aktar</button>
+          </div>
+        </div>
+
+        <!-- Orta: Proje Adı (FilmCraft Center Title) -->
+        <div class="hidden md:flex items-center gap-2 min-w-0 max-w-[260px] xl:max-w-[360px]">
+          <span class="text-[11px] font-medium text-[#DCDCDC] truncate">{{ project()?.ad || 'Kurgu Projesi' }}</span>
+          <span class="text-[10px] text-[#6E6E6E]">— Düzenleniyor</span>
+        </div>
+
+        <!-- Sağ: Workspace Seçici, Yardımcılar & Dışa Aktar -->
+        <div class="flex items-center gap-1 shrink-0 text-[11px]">
+          <div class="hidden xl:flex items-center bg-[#121212] border border-[#2C2C2C] rounded-[2px] p-0.5 mr-1">
+            <button type="button" (click)="applyWorkspacePreset('edit')" [ngClass]="activeWorkspace() === 'edit' ? 'bg-[#2C2C2C] text-white font-semibold' : 'text-[#8E8E8E] hover:text-white'" class="px-2 py-0.5 rounded-[1px] cursor-pointer">Kurgu</button>
+            <button type="button" (click)="applyWorkspacePreset('color')" [ngClass]="activeWorkspace() === 'color' ? 'bg-[#2C2C2C] text-white font-semibold' : 'text-[#8E8E8E] hover:text-white'" class="px-2 py-0.5 rounded-[1px] cursor-pointer">Renk</button>
+            <button type="button" (click)="applyWorkspacePreset('captions')" [ngClass]="activeWorkspace() === 'captions' ? 'bg-[#2C2C2C] text-white font-semibold' : 'text-[#8E8E8E] hover:text-white'" class="px-2 py-0.5 rounded-[1px] cursor-pointer">Altyazı</button>
+            <button type="button" (click)="applyWorkspacePreset('audio')" [ngClass]="activeWorkspace() === 'audio' ? 'bg-[#2C2C2C] text-white font-semibold' : 'text-[#8E8E8E] hover:text-white'" class="px-2 py-0.5 rounded-[1px] cursor-pointer">Ses</button>
+          </div>
+
+          <button type="button" (click)="openRenderHistoryModal()" class="px-2 py-0.5 rounded-[2px] hover:bg-[#262626] text-[#9E9E9E] hover:text-white flex items-center gap-1 cursor-pointer" title="Geçmiş Renderlar">
+            <app-nle-icon name="history" [size]="12" />
+            <span *ngIf="renderHistory().length > 0" class="nle-timecode text-[10px] text-[#4A88E5]">{{ renderHistory().length }}</span>
           </button>
 
-          <!-- YouTube Yayın Paketi (Açıklama, Etiket & Saniyeli Bölümler) Butonu -->
-          <button
-            type="button"
-            (click)="youtubePackageInitialTab.set('description'); showYoutubePackageModal.set(true)"
-            class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500/20 via-amber-500/20 to-purple-500/20 hover:from-rose-500 hover:to-amber-500 text-rose-200 hover:text-slate-950 border border-rose-400/40 font-extrabold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
-            title="Videoya özel YouTube Açıklaması (<= 5000 karakter), Etiketler ve Kesim Sonrası Saniyeli Bölümler (Chapters) üret">
-            <span>📦</span>
-            <span class="text-[11px]">YouTube Paketi</span>
+          <button type="button" (click)="youtubePackageInitialTab.set('description'); showYoutubePackageModal.set(true)" class="px-2 py-0.5 rounded-[2px] hover:bg-[#262626] text-[#B8B8B8] hover:text-white flex items-center gap-1 cursor-pointer" title="YouTube Paketi ve Kapak Stüdyosu">
+            <app-nle-icon name="youtube" [size]="12" />
+            <span class="hidden 2xl:inline">YouTube</span>
           </button>
 
-          <!-- Render / Dışa Aktar Butonu (Önce Başlık & AI Kapak Öneri Penceresini Açar) -->
-          <button 
+          <button type="button" (click)="openSettingsModal('api')" class="px-2 py-0.5 rounded-[2px] hover:bg-[#262626] text-[#9E9E9E] hover:text-white flex items-center gap-1 cursor-pointer" [title]="'AI Ayarları: ' + settingsService.activeModel()">
+            <app-nle-icon name="settings" [size]="12" />
+          </button>
+
+          <div class="relative group">
+            <button type="button" class="px-1.5 py-0.5 rounded-[2px] hover:bg-[#262626] text-[#9E9E9E] hover:text-white flex items-center cursor-pointer" title="Klavye Kısayolları">
+              <app-nle-icon name="keyboard" [size]="12" />
+            </button>
+            <div class="absolute right-0 top-full mt-1 w-72 p-3 bg-[#1D1D1D] border border-[#303030] rounded-[2px] shadow-2xl opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50 text-[11px] space-y-1">
+              <div class="font-semibold text-white border-b border-[#2C2C2C] pb-1 flex items-center justify-between">
+                <span>Pro NLE Kısayolları</span>
+                <span class="text-[9px] text-[#7A7A7A]">Sekmeleri sürükleyip taşıyın</span>
+              </div>
+              <div class="flex justify-between"><span class="text-[#9E9E9E]">Oynat / Duraklat:</span> <kbd class="px-1 bg-[#262626] border border-[#333333] nle-timecode">Space</kbd></div>
+              <div class="flex justify-between"><span class="text-[#9E9E9E]">1 / 5 Kare Adım:</span> <kbd class="px-1 bg-[#262626] border border-[#333333] nle-timecode">← / → (Shift)</kbd></div>
+              <div class="flex justify-between"><span class="text-[#9E9E9E]">Baş / Son:</span> <kbd class="px-1 bg-[#262626] border border-[#333333] nle-timecode">Home / End</kbd></div>
+              <div class="flex justify-between"><span class="text-[#9E9E9E]">Böl / Sol Kırp / Sağ Kırp:</span> <kbd class="px-1 bg-[#262626] border border-[#333333] nle-timecode">B / X / N</kbd></div>
+              <div class="flex justify-between"><span class="text-[#9E9E9E]">Mıknatıs / Sığdır / Zoom:</span> <kbd class="px-1 bg-[#262626] border border-[#333333] nle-timecode">S / F / +-</kbd></div>
+              <div class="flex justify-between"><span class="text-[#9E9E9E]">Hız Mekiği:</span> <kbd class="px-1 bg-[#262626] border border-[#333333] nle-timecode">J / K / L</kbd></div>
+            </div>
+          </div>
+
+          <button
+            type="button"
             (click)="openPreRenderModal()"
             [disabled]="rendering()"
-            class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-purple hover:from-blue-600 hover:to-purple-600 text-white font-bold text-xs shadow-glow-sm hover:shadow-glow-purple transition-all active:scale-95 flex items-center gap-2 cursor-pointer">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-            </svg>
-            {{ rendering() ? 'Kuyruğa Alınıyor...' : 'Nihai Videoyu Render Et' }}
+            class="px-2.5 py-0.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] disabled:opacity-50 text-white font-medium text-[11px] flex items-center gap-1 cursor-pointer ml-1 transition-colors">
+            <app-nle-icon name="download" [size]="11" />
+            <span>{{ rendering() ? 'Kuyrukta...' : 'Dışa Aktar' }}</span>
           </button>
         </div>
       </header>
 
-      <!-- Üst Alan: 3 Panelli Grid (Sol Kütüphane + Orta Video Monitör + Sağ Inspector) -->
-      <div class="h-[56%] min-h-0 flex flex-row overflow-hidden border-b border-slate-800">
-        
-        <!-- 1. SOL PANEL: Medya, AI Kurgu Sohbeti, Transkript & Katman Listesi -->
-        <aside class="w-[310px] xl:w-[350px] shrink-0 flex flex-col border-r border-slate-800 bg-dark-950 overflow-hidden">
-          <!-- Sekme Butonları -->
-          <div class="flex border-b border-slate-800 bg-dark-900/90 shrink-0">
-            <button 
-              (click)="activeTab.set('media')"
-              [ngClass]="activeTab() === 'media' ? 'text-brand-cyan border-brand-cyan bg-dark-950 font-bold' : 'text-slate-400 hover:text-slate-200 border-transparent'"
-              class="flex-1 py-2.5 text-[10px] border-b-2 transition-all flex items-center justify-center gap-1 cursor-pointer" title="Medya, Sticker & GIF">
-              <span>📁</span>
-              <span>Medya</span>
+      <!-- Üst Alan: Taşınabilir Dock Panelleri (topLeft + Monitor + topRight) -->
+      <div [style.height.%]="topAreaPercent()" class="min-h-[200px] flex flex-row overflow-hidden shrink-0">
+
+        <!-- 1. SOL ÜST DOCK BÖLGESİ (Varsayılan: Özellikler | AI Yönetmen | Transkript — Sürükle-Bırak Taşınabilir) -->
+        <aside
+          (mousedown)="activePanel.set('topLeft')"
+          (dragover)="onDockZoneDragOver($event, 'topLeft')"
+          (dragleave)="onDockZoneDragLeave('topLeft')"
+          (drop)="onDockZoneDrop($event, 'topLeft')"
+          [style.width.px]="leftPanelCollapsed() ? 30 : leftPanelWidth()"
+          [class.nle-dock-active]="activePanel() === 'topLeft'"
+          [class.nle-drop-target]="dragOverZone() === 'topLeft'"
+          class="nle-dock shrink-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+
+          <!-- Daraltılmış Dikey Şerit -->
+          <div *ngIf="leftPanelCollapsed()" class="flex-1 flex flex-col items-center py-2 gap-1.5 bg-[#171717]">
+            <button type="button" (click)="leftPanelCollapsed.set(false); saveNleLayoutPrefs()" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] text-[#9E9E9E] hover:text-white flex items-center justify-center cursor-pointer" title="Paneli Genişlet">
+              <app-nle-icon name="panel-left" [size]="13" />
             </button>
-            <button 
-              (click)="activeTab.set('sfx')"
-              [ngClass]="activeTab() === 'sfx' ? 'text-emerald-400 border-emerald-400 bg-dark-950 font-bold' : 'text-slate-400 hover:text-slate-200 border-transparent'"
-              class="flex-1 py-2.5 text-[10px] border-b-2 transition-all flex items-center justify-center gap-1 cursor-pointer" title="Ses Efektleri (SFX) & Ses Mastering">
-              <span>🔊</span>
-              <span>SFX</span>
-            </button>
-            <button 
-              (click)="activeTab.set('chat')"
-              [ngClass]="activeTab() === 'chat' ? 'text-brand-cyan border-brand-cyan bg-dark-950 font-bold' : 'text-slate-400 hover:text-slate-200 border-transparent'"
-              class="flex-1 py-2.5 text-[10px] border-b-2 transition-all flex items-center justify-center gap-1 cursor-pointer" title="Otonom AI Yönetmen & Sohbet">
-              <span>🤖</span>
-              <span>AI Kurgu</span>
-            </button>
-            <button 
-              (click)="activeTab.set('transcript')"
-              [ngClass]="activeTab() === 'transcript' ? 'text-brand-cyan border-brand-cyan bg-dark-950 font-bold' : 'text-slate-400 hover:text-slate-200 border-transparent'"
-              class="flex-1 py-2.5 text-[10px] border-b-2 transition-all flex items-center justify-center gap-1 cursor-pointer" title="Transkript & Altyazı">
-              <span>📝</span>
-              <span>Metin</span>
-            </button>
-            <button 
-              (click)="activeTab.set('overlays')"
-              [ngClass]="activeTab() === 'overlays' ? 'text-brand-cyan border-brand-cyan bg-dark-950 font-bold' : 'text-slate-400 hover:text-slate-200 border-transparent'"
-              class="flex-1 py-2.5 text-[10px] border-b-2 transition-all flex items-center justify-center gap-1 cursor-pointer" title="Katman Listesi">
-              <span>🥞</span>
-              <span>({{ activeEdl()?.overlays?.length || 0 }})</span>
+            <div class="w-4 h-px bg-[#2C2C2C]"></div>
+            <button *ngFor="let pid of dockZones().topLeft" type="button" (click)="selectZoneTab('topLeft', pid); leftPanelCollapsed.set(false); saveNleLayoutPrefs()" [class.text-[#4A88E5]]="zoneActivePanel().topLeft === pid" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] text-[#8E8E8E] flex items-center justify-center cursor-pointer" [title]="panelMeta[pid].label">
+              <app-nle-icon [name]="panelMeta[pid].icon" [size]="13" />
             </button>
           </div>
 
-          <!-- Sekme 1: Medya Kütüphanesi & Yükleme -->
-          <div *ngIf="activeTab() === 'media'" class="flex-1 p-3.5 overflow-y-auto space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Proje Varlıkları</span>
-              <span class="text-[10px] font-mono text-brand-cyan">{{ assets().length }} Dosya</span>
+          <!-- Sürükle-Bırak Sekme Başlığı -->
+          <div *ngIf="!leftPanelCollapsed()" class="h-7 flex items-center justify-between border-b border-[#2B2B2B] bg-[#171717] shrink-0">
+            <div class="flex items-stretch h-full overflow-x-auto no-scrollbar flex-1">
+              <button
+                *ngFor="let pid of dockZones().topLeft"
+                type="button"
+                draggable="true"
+                (dragstart)="onPanelTabDragStart($event, pid)"
+                (dragend)="onPanelTabDragEnd()"
+                (dragover)="onDockZoneDragOver($event, 'topLeft')"
+                (drop)="onDockZoneDrop($event, 'topLeft', pid)"
+                (click)="selectZoneTab('topLeft', pid)"
+                [ngClass]="zoneActivePanel().topLeft === pid ? 'text-white border-b-2 border-b-[#4A88E5] bg-[#1D1D1D] font-medium' : 'text-[#8E8E8E] hover:text-[#CCCCCC] border-b-2 border-b-transparent'"
+                class="px-2.5 h-full text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-grab active:cursor-grabbing border-r border-[#262626] transition-colors"
+                [title]="panelMeta[pid].label + ' (Taşımak için başka panele sürükleyin)'">
+                <span class="truncate">{{ panelMeta[pid].label }}</span>
+              </button>
+            </div>
+            <div class="flex items-center px-1 gap-0.5 shrink-0">
+              <button *ngIf="dockZones().topLeft.length > 0" type="button" (click)="floatPanel(zoneActivePanel().topLeft)" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#7A7A7A] hover:text-white flex items-center justify-center cursor-pointer" title="Bu paneli serbest pencere yap">
+                <app-nle-icon name="external-link" [size]="11" />
+              </button>
+              <button type="button" (click)="leftPanelCollapsed.set(true); saveNleLayoutPrefs()" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#7A7A7A] hover:text-white flex items-center justify-center cursor-pointer" title="Paneli Daralt">
+                <app-nle-icon name="panel-left" [size]="11" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Aktif Sekme Çıkışı (Outlet) -->
+          <div [class.hidden]="leftPanelCollapsed()" class="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+            <div *ngIf="dockZones().topLeft.length === 0" class="flex-1 flex flex-col items-center justify-center p-4 text-center text-[11px] text-[#7A7A7A] space-y-2">
+              <p>Buradaki tüm paneller taşındı. Herhangi bir sekmeyi buraya sürükleyebilirsiniz.</p>
+            </div>
+            <ng-container *ngIf="dockZones().topLeft.length > 0">
+              <ng-container [ngTemplateOutlet]="getPanelTemplate(zoneActivePanel().topLeft)"></ng-container>
+            </ng-container>
+          </div>
+
+          <!-- Sol Alt Modül Şablonları (Kalıcı @ViewChild — Yalnızca NgTemplateOutlet ile çizilir) -->
+          <ng-template #panelMediaTpl>
+          <div
+            (dragover)="onAssetDragOver($event)"
+            (dragleave)="onAssetDragLeave($event)"
+            (drop)="onAssetDrop($event)"
+            [class.ring-1]="isDragOver()"
+            [class.ring-[#4A88E5]]="isDragOver()"
+            class="flex-1 flex flex-col h-full overflow-hidden bg-[#1D1D1D]">
+            <!-- İç Alt Sekmeler: Varlıklar | Çıkartma & GIF | Stok Görsel -->
+            <div class="h-[26px] flex items-stretch border-b border-[#2A2A2A] bg-[#181818] shrink-0 text-[10px]">
+              <button
+                type="button"
+                (click)="mediaSubTab.set('assets')"
+                [ngClass]="mediaSubTab() === 'assets' ? 'text-white border-b-2 border-b-[#4A88E5] bg-[#1D1D1D] font-medium' : 'text-[#8E8E8E] hover:text-[#CCCCCC] border-b-2 border-b-transparent'"
+                class="flex-1 px-2 flex items-center justify-center gap-1 cursor-pointer transition-colors">
+                <span>Varlıklar</span>
+                <span class="nle-timecode text-[9px] text-[#7A7A7A]">({{ assets().length }})</span>
+              </button>
+              <button
+                type="button"
+                (click)="mediaSubTab.set('stickers')"
+                [ngClass]="mediaSubTab() === 'stickers' ? 'text-white border-b-2 border-b-[#4A88E5] bg-[#1D1D1D] font-medium' : 'text-[#8E8E8E] hover:text-[#CCCCCC] border-b-2 border-b-transparent'"
+                class="flex-1 px-2 flex items-center justify-center cursor-pointer transition-colors">
+                <span>Çıkartma &amp; GIF</span>
+              </button>
+              <button
+                type="button"
+                (click)="mediaSubTab.set('stock')"
+                [ngClass]="mediaSubTab() === 'stock' ? 'text-white border-b-2 border-b-[#4A88E5] bg-[#1D1D1D] font-medium' : 'text-[#8E8E8E] hover:text-[#CCCCCC] border-b-2 border-b-transparent'"
+                class="flex-1 px-2 flex items-center justify-center cursor-pointer transition-colors">
+                <span>Stok Görsel</span>
+              </button>
             </div>
 
-            <div 
-              (click)="triggerAssetUpload('default')"
-              (dragover)="onAssetDragOver($event)"
-              (dragleave)="onAssetDragLeave($event)"
-              (drop)="onAssetDrop($event)"
-              [ngClass]="isDragOver() ? 'border-brand-cyan bg-brand-cyan/10 scale-[1.02]' : 'border-slate-700 hover:border-slate-500 bg-dark-900/60'"
-              class="p-3.5 rounded-xl border-2 border-dashed text-center space-y-2 cursor-pointer transition-all duration-150">
-              <div *ngIf="isUploadingAsset()" class="py-2 flex flex-col items-center gap-2">
-                <div class="w-5 h-5 border-2 border-brand-cyan border-t-transparent rounded-full animate-spin"></div>
-                <span class="text-xs text-brand-cyan font-bold">Medya Yükleniyor & Ekleniyor...</span>
+            <!-- Alt Sekme 1: Proje Varlıkları -->
+            <ng-container *ngIf="mediaSubTab() === 'assets'">
+              <!-- Kompakt 1 Satır Monokrom Aksiyon Çubuğu -->
+              <div class="grid grid-cols-4 gap-1 p-1.5 border-b border-[#262626] bg-[#191919] shrink-0">
+                <button
+                  type="button"
+                  (click)="triggerAssetUpload('default')"
+                  class="py-1 px-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[#DCDCDC] hover:text-white text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  title="MP4, MOV, MKV, PNG, JPG, GIF, MP3, WAV yükle">
+                  <app-nle-icon name="plus" [size]="10" class="text-[#4A88E5]" />
+                  <span>Yükle</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="triggerAssetUpload('broll')"
+                  class="py-1 px-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[#DCDCDC] hover:text-white text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  title="İmlecin olduğu saniyeye Tam Ekran B-Roll video katmanı ekler">
+                  <app-nle-icon name="film" [size]="10" />
+                  <span>B-Roll</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="triggerAssetUpload('pip')"
+                  class="py-1 px-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[#DCDCDC] hover:text-white text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  title="İmlecin olduğu saniyeye PiP katmanı ekler">
+                  <app-nle-icon name="image" [size]="10" />
+                  <span>PiP</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="showPhotoStudioModal.set(true)"
+                  class="py-1 px-1 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[#DCDCDC] hover:text-white text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  title="AI Görsel Tasarla / Foto Stüdyo">
+                  <app-nle-icon name="wand" [size]="10" class="text-[#4A88E5]" />
+                  <span>Stüdyo</span>
+                </button>
               </div>
-              <div *ngIf="!isUploadingAsset()" class="space-y-2">
-                <div>
-                  <span class="text-2xl block mb-0.5">📤</span>
-                  <p class="text-xs text-slate-200 font-medium">
-                    <span class="text-brand-cyan font-bold">Dosya Seçin</span> veya buraya sürükleyin
-                  </p>
-                  <p class="text-[9px] text-slate-400">MP4, MOV, MKV, PNG, JPG, GIF, MP3, WAV</p>
-                </div>
-                <div class="grid grid-cols-2 gap-1.5 pt-1" (click)="$event.stopPropagation()">
-                  <button
-                    type="button"
-                    (click)="triggerAssetUpload('broll')"
-                    class="py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/40 text-[9px] font-extrabold cursor-pointer transition-colors"
-                    title="İmlecin olduğu saniyeye Tam Ekran B-Roll video katmanı olarak ekler">
-                    🎬 + B-Roll Video Yükle
-                  </button>
-                  <button
-                    type="button"
-                    (click)="triggerAssetUpload('pip')"
-                    class="py-1.5 px-2 rounded-lg bg-brand-cyan/20 hover:bg-brand-cyan text-brand-cyan hover:text-slate-950 border border-brand-cyan/40 text-[9px] font-extrabold cursor-pointer transition-colors"
-                    title="İmlecin olduğu saniyeye taşınabilir/boyutlandırılabilir PiP katman olarak ekler">
-                    🖼️ + PiP Katmana Yükle
-                  </button>
-                </div>
+
+              <!-- Yükleniyor Şeridi -->
+              <div *ngIf="isUploadingAsset()" class="px-2.5 py-1.5 bg-[#161616] border-b border-[#2C2C2C] flex items-center gap-2 shrink-0">
+                <div class="w-3.5 h-3.5 border-2 border-[#4A88E5] border-t-transparent rounded-full animate-spin shrink-0"></div>
+                <span class="text-[10px] text-[#4A88E5] font-medium">Medya yükleniyor...</span>
               </div>
-            </div>
 
-            <!-- Editör İçi AI Görsel Üret & Foto Stüdyo Butonu -->
-            <button
-              type="button"
-              (click)="showPhotoStudioModal.set(true)"
-              class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 via-purple-500/20 to-brand-cyan/20 hover:from-amber-500/35 hover:to-purple-500/35 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all">
-              <span>🎨</span>
-              <span>AI Görsel Tasarla / Foto Stüdyo</span>
-            </button>
+              <!-- Varlık Yokken Temiz Sürükle-Bırak Kutusu -->
+              <div
+                *ngIf="assets().length === 0 && !isUploadingAsset()"
+                (click)="triggerAssetUpload('default')"
+                [ngClass]="isDragOver() ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#333333] hover:border-[#4E4E4E] bg-[#161616]'"
+                class="m-2 flex-1 rounded-[2px] border border-dashed flex flex-col items-center justify-center text-center p-3 cursor-pointer transition-colors">
+                <app-nle-icon name="folder" [size]="20" class="text-[#6E6E6E] mb-1.5" />
+                <p class="text-[11px] text-[#CCCCCC] font-medium">Dosya sürükleyin veya + Yükle'ye tıklayın</p>
+                <p class="text-[9px] text-[#7A7A7A] mt-0.5">MP4, MOV, MKV, PNG, JPG, GIF, MP3, WAV</p>
+              </div>
 
-            <!-- Yüklenen Dosyalar (Her Zaman Görünür Ekleme Butonları) -->
-            <div *ngIf="assets().length > 0" class="space-y-1.5 pt-1">
-              <div class="grid grid-cols-2 gap-2">
-                <div 
-                  *ngFor="let asset of assets()"
-                  class="bg-dark-900 border border-slate-700/80 rounded-lg overflow-hidden flex flex-col hover:border-brand-cyan transition-all shadow">
-                  <div class="aspect-video relative bg-dark-950 overflow-hidden">
-                    <img *ngIf="isImageAsset(asset)" [src]="asset.url" [alt]="asset.dosyaAdi" class="w-full h-full object-cover" />
-                    <video *ngIf="isVideoAsset(asset)" [src]="asset.url" muted preload="metadata" (loadedmetadata)="onMediaAssetMetadataLoaded(asset, $event)" class="w-full h-full object-cover"></video>
-                    <div *ngIf="!isImageAsset(asset) && !isVideoAsset(asset)" class="w-full h-full flex flex-col items-center justify-center bg-dark-800 p-1 text-center">
-                      <span class="text-lg">🎵</span>
-                    </div>
-                    <span *ngIf="isVideoAsset(asset) && getAssetDurationSec(asset) as durSec"
-                          class="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/80 text-cyan-300 font-mono font-bold text-[8px] border border-cyan-500/40 pointer-events-none">
-                      {{ formatAssetDuration(durSec) }}
-                    </span>
-                    <button
-                      type="button"
-                      (click)="$event.stopPropagation(); deleteAsset(asset.id)"
-                      class="absolute top-1 right-1 w-5 h-5 rounded bg-black/75 hover:bg-rose-600 text-slate-300 hover:text-white text-[9px] flex items-center justify-center cursor-pointer"
-                      title="Medyayı Sil">
-                      ✕
-                    </button>
-                    <div class="absolute bottom-0 inset-x-0 bg-black/75 backdrop-blur-xs px-1.5 py-0.5 truncate text-[8px] text-slate-200 font-medium">
-                      {{ asset.dosyaAdi }}
-                    </div>
-                  </div>
-
-                  <!-- Her Zaman Görünür Hızlı Ekleme Butonları -->
-                  <div class="p-1 bg-dark-900 border-t border-slate-800 flex flex-col gap-1">
-                    <ng-container *ngIf="isVideoAsset(asset)">
-                      <div class="grid grid-cols-2 gap-1">
-                        <button
-                          type="button"
-                          (click)="$event.stopPropagation(); addAssetOverlay(asset, getAssetDurationSec(asset) ?? undefined, true)"
-                          class="py-1 px-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[8px] rounded cursor-pointer truncate"
-                          title="İmlecin olduğu saniyeye Tam Ekran B-Roll video katmanı olarak ekle">
-                          🎬 B-Roll
-                        </button>
-                        <button
-                          type="button"
-                          (click)="$event.stopPropagation(); addAssetOverlay(asset, getAssetDurationSec(asset) ?? undefined, false)"
-                          class="py-1 px-1 bg-brand-cyan hover:bg-cyan-400 text-slate-950 font-extrabold text-[8px] rounded cursor-pointer truncate"
-                          title="İmlecin olduğu saniyeye PiP video katmanı olarak ekle">
-                          🖼️ PiP
-                        </button>
+              <!-- Yüklenen Dosyalar Izgarası -->
+              <div *ngIf="assets().length > 0" class="flex-1 min-h-0 overflow-y-auto p-2">
+                <div class="grid grid-cols-2 gap-1.5">
+                  <div
+                    *ngFor="let asset of assets()"
+                    class="bg-[#161616] border border-[#2C2C2C] rounded-[2px] overflow-hidden flex flex-col hover:border-[#4A88E5] transition-colors">
+                    <div class="aspect-video relative bg-[#0E0E0E] overflow-hidden">
+                      <img *ngIf="isImageAsset(asset)" [src]="asset.url" [alt]="asset.dosyaAdi" class="w-full h-full object-cover" />
+                      <video *ngIf="isVideoAsset(asset)" [src]="asset.url" muted preload="metadata" (loadedmetadata)="onMediaAssetMetadataLoaded(asset, $event)" class="w-full h-full object-cover"></video>
+                      <div *ngIf="!isImageAsset(asset) && !isVideoAsset(asset)" class="w-full h-full flex flex-col items-center justify-center bg-[#181818] p-1 text-center">
+                        <app-nle-icon name="music" [size]="16" class="text-[#8E8E8E]" />
                       </div>
+                      <span *ngIf="isVideoAsset(asset) && getAssetDurationSec(asset) as durSec"
+                            class="absolute top-1 left-1 px-1 py-0.5 rounded-[1px] bg-black/80 text-[#DCDCDC] nle-timecode text-[8px] border border-[#333333] pointer-events-none">
+                        {{ formatAssetDuration(durSec) }}
+                      </span>
                       <button
                         type="button"
-                        (click)="$event.stopPropagation(); appendAssetVideoToMainTrack(asset, 'end', getAssetDurationSec(asset) ?? undefined)"
-                        class="py-1 px-1 bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-[8px] rounded w-full cursor-pointer truncate"
-                        title="Videoyu ana kanala (V1) ayrı klip olarak birleştir">
-                        ➕ Ana Kanala (V1) Ekle
+                        (click)="$event.stopPropagation(); deleteAsset(asset.id)"
+                        class="absolute top-1 right-1 w-4 h-4 rounded-[1px] bg-black/80 hover:bg-rose-600 text-[#B8B8B8] hover:text-white text-[9px] flex items-center justify-center cursor-pointer"
+                        title="Medyayı Sil">
+                        ×
                       </button>
-                    </ng-container>
-                    <button
-                      *ngIf="isImageAsset(asset)"
-                      type="button"
-                      (click)="$event.stopPropagation(); addAssetOverlay(asset)"
-                      class="py-1 px-1.5 bg-brand-cyan hover:bg-cyan-400 text-slate-950 font-extrabold text-[9px] rounded w-full cursor-pointer">
-                      + 🖼️ Katmana Ekle
-                    </button>
-                    <button
-                      *ngIf="isAudioAsset(asset)"
-                      type="button"
-                      (click)="$event.stopPropagation(); addAssetAudioToSfxTrack(asset)"
-                      class="py-1 px-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[9px] rounded w-full cursor-pointer">
-                      + 🔊 SFX (A2) Ekle
-                    </button>
+                      <div class="absolute bottom-0 inset-x-0 bg-black/75 px-1.5 py-0.5 truncate text-[9px] text-[#E0E0E0]">
+                        {{ asset.dosyaAdi }}
+                      </div>
+                    </div>
+
+                    <div class="p-1 bg-[#181818] border-t border-[#262626] flex flex-col gap-1">
+                      <ng-container *ngIf="isVideoAsset(asset)">
+                        <div class="grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            (click)="$event.stopPropagation(); addAssetOverlay(asset, getAssetDurationSec(asset) ?? undefined, true)"
+                            class="py-0.5 px-1 bg-[#262626] hover:bg-[#2F6BDF] text-[#DCDCDC] hover:text-white border border-[#333333] text-[9px] font-medium rounded-[2px] cursor-pointer truncate"
+                            title="İmlecin olduğu saniyeye Tam Ekran B-Roll video katmanı olarak ekle">
+                            B-Roll
+                          </button>
+                          <button
+                            type="button"
+                            (click)="$event.stopPropagation(); addAssetOverlay(asset, getAssetDurationSec(asset) ?? undefined, false)"
+                            class="py-0.5 px-1 bg-[#262626] hover:bg-[#2F6BDF] text-[#DCDCDC] hover:text-white border border-[#333333] text-[9px] font-medium rounded-[2px] cursor-pointer truncate"
+                            title="İmlecin olduğu saniyeye PiP video katmanı olarak ekle">
+                            PiP
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          (click)="$event.stopPropagation(); appendAssetVideoToMainTrack(asset, 'end', getAssetDurationSec(asset) ?? undefined)"
+                          class="py-0.5 px-1 bg-[#222222] hover:bg-[#2F6BDF] text-[#B8B8B8] hover:text-white border border-[#303030] text-[9px] rounded-[2px] w-full cursor-pointer truncate"
+                          title="Videoyu ana kanala (V1) ayrı klip olarak birleştir">
+                          + Ana Kanala (V1)
+                        </button>
+                      </ng-container>
+                      <button
+                        *ngIf="isImageAsset(asset)"
+                        type="button"
+                        (click)="$event.stopPropagation(); addAssetOverlay(asset)"
+                        class="py-0.5 px-1 bg-[#262626] hover:bg-[#2F6BDF] text-[#DCDCDC] hover:text-white border border-[#333333] font-medium text-[9px] rounded-[2px] w-full cursor-pointer">
+                        + Katmana Ekle
+                      </button>
+                      <button
+                        *ngIf="isAudioAsset(asset)"
+                        type="button"
+                        (click)="$event.stopPropagation(); addAssetAudioToSfxTrack(asset)"
+                        class="py-0.5 px-1 bg-[#262626] hover:bg-[#2F6BDF] text-[#DCDCDC] hover:text-white border border-[#333333] font-medium text-[9px] rounded-[2px] w-full cursor-pointer">
+                        + SFX (A2) Ekle
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            </ng-container>
 
-            <!-- FAZ 5 & FAZ B: GIPHY + Google Noto 881 Hareketli Emoji + 200.000+ Iconify Vektör Sticker Arama -->
-            <div class="pt-2 border-t border-slate-800/80 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-[10px] font-bold text-amber-400 uppercase tracking-wider">✨ GIF, Çıkartma & Hareketli Emoji ({{ filteredStickers().length }})</span>
-                <span class="text-[9px] text-emerald-400 font-mono font-bold">GIPHY • Noto • Iconify</span>
-              </div>
-
-              <!-- Kaynak Seçici Sekmeler (GIPHY Sticker / GIPHY GIF / Noto 881 Emoji / Iconify) -->
-              <div class="grid grid-cols-5 gap-1 p-0.5 bg-dark-950 rounded-lg border border-slate-800 text-[8px] font-bold">
-                <button type="button" (click)="setStickerSource('all')" [ngClass]="selectedStickerSource() === 'all' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'" class="py-1 rounded cursor-pointer">Tümü</button>
-                <button type="button" (click)="setStickerSource('giphy_stickers')" [ngClass]="selectedStickerSource() === 'giphy_stickers' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'" class="py-1 rounded cursor-pointer" title="GIPHY Şeffaf Hareketli Stickerlar">🔥 Sticker</button>
-                <button type="button" (click)="setStickerSource('giphy_gifs')" [ngClass]="selectedStickerSource() === 'giphy_gifs' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'" class="py-1 rounded cursor-pointer" title="GIPHY Tepki GIF'leri">🎬 GIF</button>
-                <button type="button" (click)="setStickerSource('noto_animated')" [ngClass]="selectedStickerSource() === 'noto_animated' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'" class="py-1 rounded cursor-pointer" title="Google Noto 881 Hareketli Emoji">✨ Noto</button>
-                <button type="button" (click)="setStickerSource('iconify')" [ngClass]="selectedStickerSource() === 'iconify' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'" class="py-1 rounded cursor-pointer" title="200.000+ Vektör İkon">🎨 Vektör</button>
-              </div>
-
-              <!-- Canlı GIPHY + Noto + Iconify Arama Kutusu -->
-              <div class="flex gap-1">
+            <!-- Alt Sekme 2: GIPHY + Noto + Iconify Çıkartma & GIF -->
+            <div *ngIf="mediaSubTab() === 'stickers'" class="flex-1 flex flex-col overflow-hidden p-2 space-y-1.5">
+              <div class="flex gap-1 shrink-0">
                 <input
                   type="text"
                   [ngModel]="stickerSearchQuery()"
                   (ngModelChange)="onStickerSearchInput($event)"
-                  placeholder="🔍 GIF & Çıkartma ara (ok işareti, abone ol, ateş, kalp, rofl)..."
-                  class="flex-1 bg-dark-900 border border-slate-700 rounded-lg px-2 py-1 text-[10px] text-white placeholder-slate-500 focus:border-amber-400 outline-none" />
+                  placeholder="GIF & çıkartma ara (ok, abone ol, ateş, kalp)..."
+                  class="flex-1 bg-[#141414] border border-[#303030] rounded-[2px] px-2 py-1 text-[10px] text-white placeholder-[#6E6E6E] focus:border-[#4A88E5] outline-none" />
                 <button
                   *ngIf="stickerSearchQuery()"
                   type="button"
                   (click)="onStickerSearchInput('')"
-                  class="px-2 py-1 bg-dark-800 text-slate-400 hover:text-white rounded-lg text-[10px] cursor-pointer">
-                  ✕
+                  class="px-2 py-1 bg-[#262626] text-[#9E9E9E] hover:text-white border border-[#333333] rounded-[2px] text-[10px] cursor-pointer">
+                  ×
                 </button>
               </div>
 
-              <!-- CapCut Popüler Hızlı Arama Etiketleri -->
-              <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[8px] no-scrollbar">
-                <span class="text-slate-500 shrink-0">Popüler:</span>
-                <button type="button" *ngFor="let tag of ['ok işareti', 'subscribe', 'ateş', 'kalp', 'loading', 'komik', 'alkış']" (click)="onStickerSearchInput(tag)" class="px-1.5 py-0.5 rounded bg-dark-800/80 hover:bg-amber-500/20 text-slate-300 hover:text-amber-300 border border-slate-700/70 whitespace-nowrap cursor-pointer">{{ tag }}</button>
+              <!-- Kaynak Seçici -->
+              <div class="grid grid-cols-5 gap-1 text-[9px] shrink-0">
+                <button type="button" (click)="setStickerSource('all')" [ngClass]="selectedStickerSource() === 'all' ? 'bg-[#2F6BDF] text-white border-[#4A88E5] font-medium' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="py-0.5 rounded-[2px] border cursor-pointer">Tümü</button>
+                <button type="button" (click)="setStickerSource('giphy_stickers')" [ngClass]="selectedStickerSource() === 'giphy_stickers' ? 'bg-[#2F6BDF] text-white border-[#4A88E5] font-medium' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="py-0.5 rounded-[2px] border cursor-pointer">Sticker</button>
+                <button type="button" (click)="setStickerSource('giphy_gifs')" [ngClass]="selectedStickerSource() === 'giphy_gifs' ? 'bg-[#2F6BDF] text-white border-[#4A88E5] font-medium' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="py-0.5 rounded-[2px] border cursor-pointer">GIF</button>
+                <button type="button" (click)="setStickerSource('noto_animated')" [ngClass]="selectedStickerSource() === 'noto_animated' ? 'bg-[#2F6BDF] text-white border-[#4A88E5] font-medium' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="py-0.5 rounded-[2px] border cursor-pointer">Noto</button>
+                <button type="button" (click)="setStickerSource('iconify')" [ngClass]="selectedStickerSource() === 'iconify' ? 'bg-[#2F6BDF] text-white border-[#4A88E5] font-medium' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="py-0.5 rounded-[2px] border cursor-pointer">Vektör</button>
               </div>
 
               <!-- Kategori Çipleri -->
-              <div class="flex items-center gap-1 overflow-x-auto pb-1 text-[9px] no-scrollbar">
-                <button type="button" (click)="selectedStickerCategory.set('all')" [ngClass]="selectedStickerCategory() === 'all' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">Tümü ({{ studio.stickerLibrary.length }})</button>
-                <button type="button" (click)="selectedStickerCategory.set('animated')" [ngClass]="selectedStickerCategory() === 'animated' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🔥 Hareketli GIF</button>
-                <button type="button" (click)="selectedStickerCategory.set('emoji')" [ngClass]="selectedStickerCategory() === 'emoji' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">😀 3D Emoji</button>
-                <button type="button" (click)="selectedStickerCategory.set('social')" [ngClass]="selectedStickerCategory() === 'social' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">📱 Sosyal</button>
-                <button type="button" (click)="selectedStickerCategory.set('badge')" [ngClass]="selectedStickerCategory() === 'badge' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🏷️ Rozet</button>
-                <button type="button" (click)="selectedStickerCategory.set('arrow')" [ngClass]="selectedStickerCategory() === 'arrow' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">➡️ Oklar & Daire</button>
-                <button type="button" (click)="selectedStickerCategory.set('fx')" [ngClass]="selectedStickerCategory() === 'fx' ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">💥 Efekt</button>
+              <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[9px] no-scrollbar shrink-0">
+                <button type="button" (click)="selectedStickerCategory.set('all')" [ngClass]="selectedStickerCategory() === 'all' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Tümü ({{ studio.stickerLibrary.length }})</button>
+                <button type="button" (click)="selectedStickerCategory.set('animated')" [ngClass]="selectedStickerCategory() === 'animated' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Hareketli GIF</button>
+                <button type="button" (click)="selectedStickerCategory.set('emoji')" [ngClass]="selectedStickerCategory() === 'emoji' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Emoji</button>
+                <button type="button" (click)="selectedStickerCategory.set('social')" [ngClass]="selectedStickerCategory() === 'social' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Sosyal</button>
+                <button type="button" (click)="selectedStickerCategory.set('badge')" [ngClass]="selectedStickerCategory() === 'badge' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Rozet</button>
+                <button type="button" (click)="selectedStickerCategory.set('arrow')" [ngClass]="selectedStickerCategory() === 'arrow' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Oklar</button>
+                <button type="button" (click)="selectedStickerCategory.set('fx')" [ngClass]="selectedStickerCategory() === 'fx' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Efekt</button>
               </div>
 
-              <!-- Çıkartma & Emoji Izgarası -->
-              <div class="grid grid-cols-3 gap-1.5 max-h-52 overflow-y-auto pr-1">
+              <!-- Çıkartma Izgarası -->
+              <div class="flex-1 min-h-0 overflow-y-auto grid grid-cols-3 gap-1.5 content-start pr-0.5">
                 <button
                   type="button"
                   *ngFor="let stk of filteredStickers()"
                   (click)="addStickerOverlay(stk)"
-                  class="p-2 rounded-lg bg-dark-900 border border-slate-800 hover:border-amber-400/70 hover:bg-dark-800 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer group relative"
+                  class="p-1.5 rounded-[2px] bg-[#161616] border border-[#2C2C2C] hover:border-[#4A88E5] hover:bg-[#242424] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer group relative"
                   [title]="stk.name + ' Ekle'">
-                  <span *ngIf="stk.isAnimated" class="absolute top-1 right-1 px-1 rounded bg-rose-500/80 text-[7px] font-bold text-white">GIF</span>
-                  <img [src]="stk.dataUrl" [alt]="stk.name" loading="lazy" class="h-8 object-contain group-hover:scale-110 transition-transform" />
-                  <span class="text-[8px] text-slate-300 truncate w-full text-center font-medium">{{ stk.name }}</span>
+                  <span *ngIf="stk.isAnimated" class="absolute top-0.5 right-0.5 px-1 rounded-[1px] bg-[#3A2226] text-[#E6A1A8] text-[7px] font-medium">GIF</span>
+                  <img [src]="stk.dataUrl" [alt]="stk.name" loading="lazy" class="h-7 object-contain" />
+                  <span class="text-[8px] text-[#CCCCCC] truncate w-full text-center">{{ stk.name }}</span>
                 </button>
               </div>
 
-              <!-- Özel Hareketli GIF / Sticker URL Ekle -->
-              <div class="flex gap-1.5 pt-1">
+              <!-- Özel GIF URL -->
+              <div class="flex gap-1 pt-1 border-t border-[#262626] shrink-0">
                 <input
                   type="text"
                   #gifUrlInput
-                  placeholder="Hareketli GIF / WebP / PNG URL'si yapıştır..."
-                  class="flex-1 bg-dark-900 border border-slate-700 rounded-lg px-2 py-1 text-[10px] text-white placeholder-slate-500 focus:border-amber-400 outline-none" />
+                  placeholder="GIF / WebP / PNG URL yapıştır..."
+                  class="flex-1 bg-[#141414] border border-[#303030] rounded-[2px] px-2 py-1 text-[10px] text-white placeholder-[#6E6E6E] focus:border-[#4A88E5] outline-none" />
                 <button
                   type="button"
                   (click)="gifUrlInput.value && addImageOverlayFromUrl(gifUrlInput.value, 'Hareketli GIF'); gifUrlInput.value = ''"
-                  class="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-[10px] font-bold cursor-pointer shrink-0">
-                  + GIF
+                  class="px-2 py-1 bg-[#262626] hover:bg-[#2F6BDF] text-[#DCDCDC] hover:text-white border border-[#333333] rounded-[2px] text-[10px] font-medium cursor-pointer shrink-0">
+                  + Ekle
                 </button>
               </div>
             </div>
 
-            <!-- Zengin B-Roll Stok Kütüphanesi (Openverse + Wikimedia + Unsplash Canlı Arama) -->
-            <div class="pt-2 border-t border-slate-800/80 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">🖼️ B-Roll & Stok Görsel Arama</span>
-                <span class="text-[9px] text-brand-cyan font-mono">Openverse • Wikimedia</span>
-              </div>
-
-              <!-- Canlı Stok Görsel Arama Kutusu -->
-              <div class="flex gap-1">
+            <!-- Alt Sekme 3: B-Roll & Stok Görsel Arama -->
+            <div *ngIf="mediaSubTab() === 'stock'" class="flex-1 flex flex-col overflow-hidden p-2 space-y-1.5">
+              <div class="flex gap-1 shrink-0">
                 <input
                   type="text"
                   [ngModel]="stockSearchQuery()"
                   (ngModelChange)="onStockSearchInput($event)"
-                  placeholder="🔍 Milyonlarca ücretsiz görsel ara (mahkeme, kitap, uzay)..."
-                  class="flex-1 bg-dark-900 border border-slate-700 rounded-lg px-2 py-1 text-[10px] text-white placeholder-slate-500 focus:border-brand-cyan outline-none" />
+                  placeholder="Ücretsiz görsel ara (mahkeme, kitap, uzay)..."
+                  class="flex-1 bg-[#141414] border border-[#303030] rounded-[2px] px-2 py-1 text-[10px] text-white placeholder-[#6E6E6E] focus:border-[#4A88E5] outline-none" />
                 <button
                   *ngIf="stockSearchQuery()"
                   type="button"
                   (click)="onStockSearchInput('')"
-                  class="px-2 py-1 bg-dark-800 text-slate-400 hover:text-white rounded-lg text-[10px] cursor-pointer">
-                  ✕
+                  class="px-2 py-1 bg-[#262626] text-[#9E9E9E] hover:text-white border border-[#333333] rounded-[2px] text-[10px] cursor-pointer">
+                  ×
                 </button>
               </div>
-              
-              <!-- Kategori Seçici Çipler -->
-              <div class="flex items-center gap-1 overflow-x-auto pb-1 text-[9px] no-scrollbar">
-                <button 
-                  type="button" 
-                  *ngFor="let cat of stockCategories" 
-                  (click)="selectedStockCategory.set(cat.id); onStockSearchInput('')" 
-                  [ngClass]="selectedStockCategory() === cat.id && !stockSearchQuery() ? 'bg-brand-cyan text-slate-950 font-bold' : 'bg-dark-800 text-slate-400 hover:text-white'" 
-                  class="px-2 py-0.8 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer transition-colors">
+
+              <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[9px] no-scrollbar shrink-0">
+                <button
+                  type="button"
+                  *ngFor="let cat of stockCategories"
+                  (click)="selectedStockCategory.set(cat.id); onStockSearchInput('')"
+                  [ngClass]="selectedStockCategory() === cat.id && !stockSearchQuery() ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'"
+                  class="px-2 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer transition-colors">
                   {{ cat.name }}
                 </button>
               </div>
 
-              <!-- Görsel Izgarası -->
-              <div class="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
-                <div *ngFor="let img of currentCategoryImages()" class="aspect-video bg-dark-800 border border-slate-700 rounded overflow-hidden relative group hover:border-brand-cyan">
+              <div class="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 gap-1.5 content-start pr-0.5">
+                <div *ngFor="let img of currentCategoryImages()" class="aspect-video bg-[#161616] border border-[#2C2C2C] rounded-[2px] overflow-hidden relative group hover:border-[#4A88E5]">
                   <img [src]="img.thumb" [alt]="img.title" loading="lazy" class="w-full h-full object-cover" />
-                  <div class="absolute inset-0 bg-dark-950/85 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 p-1">
-                    <span class="text-[9px] text-white font-bold truncate max-w-full text-center">{{ img.title }}</span>
-                    <button (click)="$event.stopPropagation(); addImageOverlayFromUrl(img.url, img.title)" class="px-2 py-0.5 bg-brand-cyan text-slate-950 text-[9px] rounded font-bold w-full cursor-pointer hover:bg-cyan-400">+ Katmana Ekle</button>
+                  <div class="absolute inset-0 bg-black/80 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 p-1">
+                    <span class="text-[9px] text-white font-medium truncate max-w-full text-center">{{ img.title }}</span>
+                    <button (click)="$event.stopPropagation(); addImageOverlayFromUrl(img.url, img.title)" class="px-2 py-0.5 bg-[#2F6BDF] text-white text-[9px] rounded-[2px] font-medium w-full cursor-pointer hover:bg-[#4A88E5]">+ Katmana Ekle</button>
                   </div>
                 </div>
               </div>
             </div>
           </div>
+          </ng-template>
 
-          <!-- Sekme 1.5 (FAZ 3): CapCut Stüdyo Ses Efektleri (100+ Yerleşik + Canlı Freesound/Openverse & Wikimedia CC0 Arama) -->
-          <div *ngIf="activeTab() === 'sfx'" class="flex-1 flex flex-col h-full overflow-hidden">
-            <div class="flex-1 p-3 overflow-y-auto space-y-3">
-              <!-- Stüdyo Ses Mastering (-14 LUFS & Genel SFX Ses Kontrolü) -->
-              <div class="p-2.5 rounded-xl bg-gradient-to-br from-emerald-950/50 to-dark-900 border border-emerald-500/30 space-y-2.5">
+          <ng-template #panelSfxTpl>
+          <div class="flex-1 flex flex-col h-full overflow-hidden bg-[#1D1D1D]">
+            <div class="flex-1 p-2 overflow-y-auto space-y-2">
+              <!-- Stüdyo Ses Master (-14 LUFS & Genel SFX Ses Kontrolü) -->
+              <div class="p-2 rounded-[2px] bg-[#171717] border border-[#2B2B2B] space-y-2">
                 <div class="flex items-center justify-between">
-                  <span class="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">🎧 Stüdyo Ses & Kurgu Master</span>
-                  <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">Freesound CC0 + Synth</span>
+                  <span class="text-[10px] font-semibold text-[#DCDCDC] uppercase tracking-wider">Ses Master &amp; Normalizasyon</span>
+                  <span class="text-[9px] text-[#7A7A7A] nle-timecode">-14 LUFS</span>
                 </div>
-                <div class="flex items-center justify-between text-xs">
-                  <div>
-                    <span class="font-semibold text-slate-200 block text-[11px]">-14 LUFS Ses Normalizasyonu</span>
-                    <span class="text-[9px] text-slate-400">YouTube / Reels yayın standardı</span>
-                  </div>
-                  <input type="checkbox" [checked]="normalizeAudio()" (change)="toggleNormalizeAudio($any($event.target).checked)" class="rounded accent-emerald-400 cursor-pointer w-4 h-4" />
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-[#CCCCCC]">YouTube / Reels Otomatik Denge</span>
+                  <input type="checkbox" [checked]="normalizeAudio()" (change)="toggleNormalizeAudio($any($event.target).checked)" class="rounded-[2px] accent-[#4A88E5] cursor-pointer w-3.5 h-3.5" />
                 </div>
 
-                <!-- Genel Ses Efektleri (Master SFX) Seviyesi -->
-                <div class="pt-2 border-t border-emerald-500/20 space-y-1.5">
-                  <div class="flex items-center justify-between text-[11px]">
-                    <span class="font-semibold text-amber-300 flex items-center gap-1">
-                      <span>{{ sfxMuted() || sfxMasterVolume() <= 0.001 ? '🔇' : '🔊' }}</span>
-                      <span>Genel SFX Ses Seviyesi</span>
-                    </span>
+                <!-- Genel SFX Seviyesi -->
+                <div class="pt-1.5 border-t border-[#2A2A2A] space-y-1">
+                  <div class="flex items-center justify-between text-[10px]">
+                    <span class="text-[#B8B8B8] font-medium">Genel SFX Çıkışı</span>
                     <div class="flex items-center gap-1.5">
                       <button
                         type="button"
                         (click)="toggleSfxMute($event)"
-                        [ngClass]="sfxMuted() ? 'bg-rose-500/30 text-rose-300 border-rose-500/50' : 'bg-dark-800 text-slate-300 border-slate-700 hover:text-white'"
-                        class="px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer transition-colors">
-                        {{ sfxMuted() ? 'Sessizde' : 'Sessize Al' }}
+                        [ngClass]="sfxMuted() ? 'bg-[#3A2226] text-rose-300 border-rose-500/40' : 'bg-[#262626] text-[#CCCCCC] border-[#333333] hover:text-white'"
+                        class="px-1.5 py-0.5 rounded-[2px] border text-[9px] cursor-pointer">
+                        {{ sfxMuted() ? 'Sessizde' : 'Açık' }}
                       </button>
-                      <span class="font-mono text-amber-400 font-bold text-[10px] min-w-[34px] text-right">
+                      <span class="nle-timecode text-[#4A88E5] font-medium min-w-[30px] text-right">
                         %{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }}
                       </span>
                     </div>
@@ -548,97 +635,87 @@ export interface ContextMenuState {
                     [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
                     (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
                     (change)="persistSfxMasterSettings()"
-                    class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-400" />
+                    class="w-full cursor-pointer" />
                   <div class="flex items-center justify-between gap-1">
                     <button
                       type="button"
                       *ngFor="let p of [0, 35, 70, 100, 150]"
                       (click)="onSfxMasterVolumePercentInput(p); persistSfxMasterSettings()"
-                      [ngClass]="!sfxMuted() && Math.round(sfxMasterVolume() * 100) === p ? 'bg-amber-500/30 text-amber-200 border-amber-400/60' : 'bg-dark-800/80 text-slate-400 border-slate-700/70 hover:text-white'"
-                      class="flex-1 py-0.5 rounded border text-[9px] font-mono cursor-pointer transition-colors">
+                      [ngClass]="!sfxMuted() && Math.round(sfxMasterVolume() * 100) === p ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#8E8E8E] border-[#303030] hover:text-white'"
+                      class="flex-1 py-0.5 rounded-[2px] border text-[9px] nle-timecode cursor-pointer transition-colors">
                       %{{ p }}
                     </button>
                   </div>
                 </div>
               </div>
 
-              <!-- CapCut Stili Canlı Ses Efekti Arama Çubuğu -->
+              <!-- Ses Efektleri Arama ve Liste -->
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
-                  <span class="text-[10px] font-bold text-slate-300 uppercase tracking-wider">🔊 Ses Efektleri ({{ filteredSfxLibrary().length }})</span>
-                  <div class="flex items-center gap-2">
-                    <button type="button" (click)="triggerAssetUpload()" class="text-[9px] text-amber-300 hover:underline cursor-pointer font-semibold">📤 Ses Yükle</button>
-                    <button type="button" (click)="isBgmSelectorOpen.set(true)" class="text-[9px] text-violet-300 hover:underline cursor-pointer font-semibold">🎵 BGM</button>
+                  <span class="text-[10px] font-semibold text-[#B8B8B8] uppercase tracking-wider">Ses Efektleri ({{ filteredSfxLibrary().length }})</span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" (click)="triggerAssetUpload()" class="px-1.5 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[9px] text-[#DCDCDC] cursor-pointer">+ Ses Yükle</button>
+                    <button type="button" (click)="isBgmSelectorOpen.set(true)" class="px-1.5 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#323232] border border-[#333333] text-[9px] text-[#DCDCDC] cursor-pointer">BGM</button>
                   </div>
                 </div>
 
-                <!-- CapCut Arama Kutusu (Yerleşik 100+ SFX + Online Freesound CC0 HQ MP3 + Wikimedia) -->
                 <div class="flex gap-1">
                   <input
                     type="text"
                     [ngModel]="sfxSearchQuery()"
                     (ngModelChange)="onSfxSearchInput($event)"
-                    placeholder="🔍 Kullanıcılar şunları aratıyor: typing, whoosh, pop, gong..."
-                    class="flex-1 bg-dark-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[10px] text-white placeholder-slate-500 focus:border-emerald-400 outline-none" />
+                    placeholder="SFX ara: typing, whoosh, pop, gong..."
+                    class="flex-1 bg-[#141414] border border-[#303030] rounded-[2px] px-2 py-1 text-[10px] text-white placeholder-[#6E6E6E] focus:border-[#4A88E5] outline-none" />
                   <button
                     *ngIf="sfxSearchQuery()"
                     type="button"
                     (click)="onSfxSearchInput('')"
-                    class="px-2 py-1 bg-dark-800 text-slate-400 hover:text-white rounded-lg text-[10px] cursor-pointer">
-                    ✕
+                    class="px-2 py-1 bg-[#262626] text-[#9E9E9E] hover:text-white border border-[#333333] rounded-[2px] text-[10px] cursor-pointer">
+                    ×
                   </button>
                 </div>
 
-                <!-- Hızlı Arama Etiketleri -->
-                <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[8px] no-scrollbar">
-                  <span class="text-slate-500 shrink-0">Trend:</span>
-                  <button type="button" *ngFor="let sTag of ['typing', 'whoosh', 'pop', 'ding', 'glitch', 'camera', 'laugh', 'thunder']" (click)="onSfxSearchInput(sTag)" class="px-1.5 py-0.5 rounded bg-dark-800/80 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-300 border border-slate-700/70 whitespace-nowrap cursor-pointer">{{ sTag }}</button>
-                </div>
-
-                <!-- CapCut Kategorileri -->
-                <div class="flex items-center gap-1 overflow-x-auto pb-1 text-[9px] no-scrollbar">
-                  <button type="button" (click)="selectedSfxCategory.set('all')" [ngClass]="selectedSfxCategory() === 'all' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🔥 Revaçta ({{ studio.sfxLibrary.length }})</button>
-                  <button type="button" (click)="selectedSfxCategory.set('whoosh')" [ngClass]="selectedSfxCategory() === 'whoosh' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">💨 Geçiş & Whoosh</button>
-                  <button type="button" (click)="selectedSfxCategory.set('pop')" [ngClass]="selectedSfxCategory() === 'pop' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🫧 Pop & Vlog</button>
-                  <button type="button" (click)="selectedSfxCategory.set('foley')" [ngClass]="selectedSfxCategory() === 'foley' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">⌨️ ASMR & Makineler</button>
-                  <button type="button" (click)="selectedSfxCategory.set('funny')" [ngClass]="selectedSfxCategory() === 'funny' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">😂 Komik & Islık</button>
-                  <button type="button" (click)="selectedSfxCategory.set('ui')" [ngClass]="selectedSfxCategory() === 'ui' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🎮 Oyun & Bildirim</button>
-                  <button type="button" (click)="selectedSfxCategory.set('cinematic')" [ngClass]="selectedSfxCategory() === 'cinematic' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">💣 Sinematik</button>
-                  <button type="button" (click)="selectedSfxCategory.set('impact')" [ngClass]="selectedSfxCategory() === 'impact' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🥊 Darbe</button>
-                  <button type="button" (click)="selectedSfxCategory.set('riser')" [ngClass]="selectedSfxCategory() === 'riser' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🚀 Riser</button>
-                  <button type="button" (click)="selectedSfxCategory.set('ambience')" [ngClass]="selectedSfxCategory() === 'ambience' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🌧️ Atmosfer</button>
-                  <button type="button" (click)="selectedSfxCategory.set('musical')" [ngClass]="selectedSfxCategory() === 'musical' ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-dark-800 text-slate-400'" class="px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap cursor-pointer">🎸 Müzikal</button>
+                <div class="flex items-center gap-1 overflow-x-auto pb-0.5 text-[9px] no-scrollbar">
+                  <button type="button" (click)="selectedSfxCategory.set('all')" [ngClass]="selectedSfxCategory() === 'all' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Tümü ({{ studio.sfxLibrary.length }})</button>
+                  <button type="button" (click)="selectedSfxCategory.set('whoosh')" [ngClass]="selectedSfxCategory() === 'whoosh' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Whoosh</button>
+                  <button type="button" (click)="selectedSfxCategory.set('pop')" [ngClass]="selectedSfxCategory() === 'pop' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Pop &amp; Vlog</button>
+                  <button type="button" (click)="selectedSfxCategory.set('foley')" [ngClass]="selectedSfxCategory() === 'foley' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Foley</button>
+                  <button type="button" (click)="selectedSfxCategory.set('funny')" [ngClass]="selectedSfxCategory() === 'funny' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Komik</button>
+                  <button type="button" (click)="selectedSfxCategory.set('ui')" [ngClass]="selectedSfxCategory() === 'ui' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Bildirim</button>
+                  <button type="button" (click)="selectedSfxCategory.set('cinematic')" [ngClass]="selectedSfxCategory() === 'cinematic' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Sinematik</button>
+                  <button type="button" (click)="selectedSfxCategory.set('impact')" [ngClass]="selectedSfxCategory() === 'impact' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Darbe</button>
+                  <button type="button" (click)="selectedSfxCategory.set('riser')" [ngClass]="selectedSfxCategory() === 'riser' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Riser</button>
+                  <button type="button" (click)="selectedSfxCategory.set('ambience')" [ngClass]="selectedSfxCategory() === 'ambience' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Atmosfer</button>
+                  <button type="button" (click)="selectedSfxCategory.set('musical')" [ngClass]="selectedSfxCategory() === 'musical' ? 'bg-[#2F6BDF] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'" class="px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap cursor-pointer">Müzikal</button>
                 </div>
               </div>
 
               <!-- SFX Kartları -->
-              <div class="space-y-1.5">
+              <div class="space-y-1">
                 <div
                   *ngFor="let sfx of filteredSfxLibrary()"
-                  [ngClass]="activePreviewSfx()?.id === sfx.id ? 'border-emerald-400 bg-emerald-950/25' : 'border-slate-800 bg-dark-900 hover:border-emerald-500/50'"
-                  class="p-2 rounded-xl border flex items-center justify-between gap-2 transition-all group">
+                  [ngClass]="activePreviewSfx()?.id === sfx.id ? 'border-[#4A88E5] bg-[#4A88E5]/10' : 'border-[#2C2C2C] bg-[#161616] hover:border-[#444444]'"
+                  class="p-1.5 rounded-[2px] border flex items-center justify-between gap-2 transition-colors">
                   <div class="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
                       (click)="previewSfxItem(sfx)"
-                      class="w-7 h-7 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 flex items-center justify-center text-xs shrink-0 transition-colors cursor-pointer"
+                      class="w-6 h-6 rounded-[2px] bg-[#262626] hover:bg-[#2F6BDF] text-[#CCCCCC] hover:text-white border border-[#333333] flex items-center justify-center text-[10px] shrink-0 transition-colors cursor-pointer"
                       title="Sesi Dinle">
                       ▶
                     </button>
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5">
-                        <span class="text-xs">{{ sfx.icon }}</span>
-                        <span class="text-[11px] font-bold text-slate-100 truncate">{{ sfx.name }}</span>
-                        <span class="text-[9px] font-mono text-emerald-400">{{ sfx.duration }}s</span>
-                        <span *ngIf="sfx.sourceUrl" class="text-[7px] px-1 rounded bg-sky-500/20 text-sky-300 font-mono">HQ MP3</span>
+                        <span class="text-[11px] font-medium text-[#E0E0E0] truncate">{{ sfx.name }}</span>
+                        <span class="text-[9px] nle-timecode text-[#4A88E5]">{{ sfx.duration }}s</span>
                       </div>
-                      <p class="text-[9px] text-slate-400 truncate">{{ sfx.description }}</p>
+                      <p class="text-[9px] text-[#7A7A7A] truncate">{{ sfx.description }}</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     (click)="addSfxToTimeline(sfx)"
-                    class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/40 text-[10px] font-bold shrink-0 cursor-pointer transition-colors"
+                    class="px-2 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#2F6BDF] text-[#DCDCDC] hover:text-white border border-[#333333] text-[10px] font-medium shrink-0 cursor-pointer transition-colors"
                     title="İmlecin olduğu saniyeye (A2 Kanalına) ekle">
                     +
                   </button>
@@ -646,165 +723,157 @@ export interface ContextMenuState {
               </div>
             </div>
 
-            <!-- CapCut Alt Ses Efekti Dinleme Çubuğu (Mini-Player Bar - Screenshot 1) -->
-            <div *ngIf="activePreviewSfx() as curSfx" class="p-2.5 bg-dark-950 border-t border-emerald-500/40 flex items-center justify-between gap-2 shrink-0">
+            <!-- Aktif Dinlenen SFX Alt Çubuğu -->
+            <div *ngIf="activePreviewSfx() as curSfx" class="px-2.5 py-1.5 bg-[#141414] border-t border-[#2B2B2B] flex items-center justify-between gap-2 shrink-0">
               <div class="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   (click)="previewSfxItem(curSfx)"
-                  class="w-7 h-7 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-xs font-bold shrink-0 cursor-pointer">
+                  class="w-6 h-6 rounded-[2px] bg-[#2F6BDF] text-white flex items-center justify-center text-[10px] shrink-0 cursor-pointer">
                   ▶
                 </button>
                 <div class="min-w-0">
-                  <div class="text-[10px] font-bold text-white truncate">{{ curSfx.name }}</div>
-                  <div class="text-[9px] font-mono text-emerald-400">00:00 / 00:0{{ curSfx.duration.toFixed(0) }} • {{ curSfx.description }}</div>
+                  <div class="text-[10px] font-medium text-white truncate">{{ curSfx.name }}</div>
+                  <div class="text-[9px] nle-timecode text-[#8E8E8E]">{{ curSfx.duration.toFixed(1) }}s</div>
                 </div>
               </div>
               <button
                 type="button"
                 (click)="addSfxToTimeline(curSfx)"
-                class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold shrink-0 cursor-pointer">
+                class="px-2 py-0.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white text-[10px] font-medium shrink-0 cursor-pointer">
                 + Ekle
               </button>
             </div>
           </div>
+          </ng-template>
 
-          <!-- Sekme 2: AI Kurgu Sohbeti & Otonom Video Yönetmeni (FAZ 6) -->
-          <div *ngIf="activeTab() === 'chat'" class="flex-1 flex flex-col h-full overflow-hidden">
-            <div #chatMessagesContainer class="flex-1 p-3 overflow-y-auto space-y-3">
+          <ng-template #panelAiTpl>
+          <div class="flex-1 flex flex-col h-full overflow-hidden bg-[#1D1D1D]">
+            <div #chatMessagesContainer class="flex-1 p-2.5 overflow-y-auto space-y-2.5">
 
-              <!-- FAZ D & FAZ 6: OTONOM VİDEO YÖNETMENİ & İHTİYAÇ ANINDA (ON-DEMAND) AI MOTORU -->
-              <div class="p-3 rounded-xl bg-gradient-to-br from-indigo-950/70 via-dark-900 to-slate-950 border border-indigo-500/40 space-y-2.5 shadow-lg">
+              <!-- OTONOM VİDEO YÖNETMENİ (FilmCraft Nötr Grafit Tasarım) -->
+              <div class="p-2.5 rounded-[2px] bg-[#141414] border border-[#2C2C2C] space-y-2">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-sm">🎬</span>
-                    <span class="text-[11px] font-extrabold text-indigo-300 uppercase tracking-wide">Otonom Video Yönetmeni</span>
+                    <app-nle-icon name="sparkles" [size]="12" class="text-[#4A88E5]" />
+                    <span class="text-[11px] font-semibold text-[#DCDCDC]">Otonom Video Yönetmeni</span>
                   </div>
                   <button
                     type="button"
                     (click)="generateAiDirectorSuggestions()"
-                    class="px-2 py-0.5 rounded-md bg-brand-cyan/20 hover:bg-brand-cyan text-brand-cyan hover:text-slate-950 border border-brand-cyan/40 text-[9px] font-bold transition-colors cursor-pointer">
-                    ✨ Sahneyi Analiz Et ({{ pendingSuggestions().length }})
+                    class="px-2 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] text-[#4A88E5] border border-[#333333] text-[10px] font-medium transition-colors cursor-pointer">
+                    Analiz Et ({{ pendingSuggestions().length }})
                   </button>
                 </div>
 
-                <!-- Tek Tıkla Otomatik Kurgula & Zenginleştir Butonu -->
+                <!-- Tek Ana Aksiyon -->
                 <button
                   type="button"
                   (click)="applyAutoDirectorCompose()"
-                  class="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-amber-400 via-brand-cyan to-indigo-500 hover:brightness-110 text-slate-950 font-extrabold text-[10px] shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-all">
-                  <span>✨</span>
-                  <span>Videoyu Otomatik Kurgula (Yazı + Sticker + Geçiş + SFX)</span>
+                  class="w-full py-1.5 px-2.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white font-medium text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+                  <app-nle-icon name="wand" [size]="12" />
+                  <span>Videoyu Otomatik Kurgula</span>
                 </button>
 
-                <!-- Senaryo Kontrol, Uyum Denetimi & Yeniden Uygulama Hızlı Butonları -->
-                <div class="grid grid-cols-3 gap-1 pt-0.5">
+                <!-- Senaryo Kontrol, Uyum Denetimi & Yeniden Uygulama -->
+                <div class="grid grid-cols-3 gap-1">
                   <button
                     type="button"
                     (click)="openScenarioInspectorModal()"
-                    class="py-1.5 px-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/30 border border-purple-400/40 text-[9px] font-bold text-purple-200 cursor-pointer flex items-center justify-center gap-1"
+                    class="py-1 px-1.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#333333] text-[10px] font-medium text-[#CCCCCC] cursor-pointer text-center"
                     title="Kurgu senaryosunu aç, kontrol et ve revize et">
-                    <span>📜</span>
-                    <span>Senaryo & Revize</span>
+                    Senaryo
                   </button>
                   <button
                     type="button"
                     (click)="runScenarioComplianceAudit(true)"
-                    class="py-1.5 px-1.5 rounded-lg bg-brand-cyan/15 hover:bg-brand-cyan/30 border border-brand-cyan/40 text-[9px] font-bold text-brand-cyan cursor-pointer flex items-center justify-center gap-1"
+                    class="py-1 px-1.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#333333] text-[10px] font-medium text-[#CCCCCC] cursor-pointer text-center"
                     title="Edit senaryoya uyuyor mu kontrol et">
-                    <span>🔍</span>
-                    <span>Uyum Kontrol</span>
+                    Uyum Kontrol
                   </button>
                   <button
                     type="button"
                     [disabled]="isScenarioBusy()"
                     (click)="reapplyScenarioAndRefreshEdit()"
-                    class="py-1.5 px-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/40 text-[9px] font-bold text-emerald-300 cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
+                    class="py-1 px-1.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#333333] text-[10px] font-medium text-[#CCCCCC] cursor-pointer text-center disabled:opacity-50"
                     title="Senaryodaki kurguyu ve revizyonları timeline'a tekrar uygula">
-                    <span>🔄</span>
-                    <span>Tekrar Uygula</span>
+                    Yenile
                   </button>
                 </div>
 
-                <!-- On-Demand AI (İhtiyaç Anında AI İşlemleri - Direkt Editöre Geçilen Videolar İçin) -->
-                <div class="pt-1 border-t border-slate-800/80 space-y-1">
-                  <span class="text-[9px] font-bold text-slate-400 uppercase block">⚡ İhtiyaç Anında AI İşlemleri (On-Demand)</span>
+                <!-- İhtiyaç Anında AI İşlemleri -->
+                <div class="pt-1.5 border-t border-[#262626] space-y-1">
+                  <span class="text-[9px] font-semibold text-[#8E8E8E] uppercase tracking-wider block">İhtiyaç Anında AI</span>
                   <div class="grid grid-cols-3 gap-1">
                     <button
                       type="button"
                       [disabled]="onDemandAiLoading()"
                       (click)="triggerOnDemandAi({ autoSubtitles: true })"
-                      class="py-1 px-1.5 rounded bg-dark-950 hover:bg-indigo-500/20 border border-slate-800 hover:border-indigo-400/50 text-[9px] font-semibold text-slate-200 cursor-pointer disabled:opacity-50"
-                      title="Whisper AI ile konuşmaları metne dök ve altyazı oluştur">
-                      🎙️ Altyazı
+                      class="py-1 px-1.5 rounded-[2px] bg-[#222222] hover:bg-[#2E2E2E] border border-[#303030] text-[10px] text-[#B8B8B8] hover:text-white cursor-pointer disabled:opacity-50">
+                      Altyazı
                     </button>
                     <button
                       type="button"
                       [disabled]="onDemandAiLoading()"
                       (click)="triggerOnDemandAi({ autoJumpcut: true, autoSubtitles: true })"
-                      class="py-1 px-1.5 rounded bg-dark-950 hover:bg-emerald-500/20 border border-slate-800 hover:border-emerald-400/50 text-[9px] font-semibold text-slate-200 cursor-pointer disabled:opacity-50"
-                      title="Sessizlikleri otomatik tespit et ve kes">
-                      ✂️ Oto-Kesim
+                      class="py-1 px-1.5 rounded-[2px] bg-[#222222] hover:bg-[#2E2E2E] border border-[#303030] text-[10px] text-[#B8B8B8] hover:text-white cursor-pointer disabled:opacity-50">
+                      Oto-Kesim
                     </button>
                     <button
                       type="button"
                       [disabled]="onDemandAiLoading()"
                       (click)="triggerOnDemandAi({ autoBroll: true, autoSubtitles: true, autoDirector: true })"
-                      class="py-1 px-1.5 rounded bg-dark-950 hover:bg-amber-500/20 border border-slate-800 hover:border-amber-400/50 text-[9px] font-semibold text-slate-200 cursor-pointer disabled:opacity-50"
-                      title="Konuşma içeriğine uygun stok B-Roll görselleri ve kurgu ekle">
-                      🖼️ AI B-Roll
+                      class="py-1 px-1.5 rounded-[2px] bg-[#222222] hover:bg-[#2E2E2E] border border-[#303030] text-[10px] text-[#B8B8B8] hover:text-white cursor-pointer disabled:opacity-50">
+                      AI B-Roll
                     </button>
                   </div>
-                  <div *ngIf="onDemandAiStatus()" class="text-[9px] text-brand-cyan font-mono flex items-center gap-1 pt-0.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-brand-cyan animate-ping"></span>
+                  <div *ngIf="onDemandAiStatus()" class="text-[10px] text-[#4A88E5] nle-timecode flex items-center gap-1 pt-0.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#4A88E5] animate-ping"></span>
                     <span>{{ onDemandAiStatus() }}</span>
                   </div>
                 </div>
-                <p class="text-[10px] text-slate-300 leading-snug">
-                  Videonuzun konuşma vurgularına ve kesim noktalarına göre hazırlanan profesyonel kurgu önerileri:
-                </p>
 
-                <div *ngIf="pendingSuggestions().length === 0" class="p-2.5 rounded-lg bg-dark-950/80 border border-slate-800 text-center space-y-1.5">
-                  <p class="text-[10px] text-slate-400">Bu proje için henüz aktif yönetmen önerisi üretilmedi.</p>
+                <div *ngIf="pendingSuggestions().length === 0" class="p-2 rounded-[2px] bg-[#1D1D1D] border border-[#2A2A2A] text-center space-y-1.5">
+                  <p class="text-[10px] text-[#8E8E8E]">Bu proje için henüz aktif yönetmen önerisi yok.</p>
                   <button
                     type="button"
                     (click)="generateAiDirectorSuggestions()"
-                    class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-brand-cyan to-indigo-500 text-slate-950 font-extrabold text-[10px] shadow-glow-sm cursor-pointer">
-                    🚀 5 Profesyonel Kurgu Önerisi Üret
+                    class="px-2.5 py-1 rounded-[2px] bg-[#262626] hover:bg-[#303030] text-[#4A88E5] border border-[#333333] font-medium text-[10px] cursor-pointer">
+                    5 Kurgu Önerisi Üret
                   </button>
                 </div>
 
                 <!-- Proaktif Öneri Kartları -->
-                <div *ngIf="pendingSuggestions().length > 0" class="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                <div *ngIf="pendingSuggestions().length > 0" class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
                   <div
                     *ngFor="let sug of pendingSuggestions()"
-                    class="p-2.5 rounded-lg bg-dark-950/90 border border-slate-700/80 hover:border-brand-cyan/60 space-y-1.5 transition-all">
+                    class="p-2 rounded-[2px] bg-[#1D1D1D] border border-[#2C2C2C] hover:border-[#4A88E5] space-y-1 transition-colors">
                     <div class="flex items-center justify-between gap-1">
-                      <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">{{ sug.category || '✨ AI Önerisi' }}</span>
-                      <span class="text-[9px] font-mono text-brand-cyan font-bold cursor-pointer hover:underline" (click)="seekToTranscript(sug.timestamp)">
-                        ⏱ {{ sug.timestamp }}s ({{ sug.duration }}s)
+                      <span class="text-[9px] px-1.5 py-0.5 rounded-[2px] bg-[#262626] text-[#B8B8B8]">{{ sug.category || 'AI Önerisi' }}</span>
+                      <span class="text-[10px] nle-timecode text-[#4A88E5] cursor-pointer hover:underline" (click)="seekToTranscript(sug.timestamp)">
+                        {{ sug.timestamp }}s ({{ sug.duration }}s)
                       </span>
                     </div>
-                    <p class="text-[11px] font-bold text-white">{{ sug.title }}</p>
-                    <p class="text-[10px] text-slate-400 leading-snug">{{ sug.reason }}</p>
-                    <div class="flex items-center gap-1.5 pt-1">
+                    <p class="text-[11px] font-medium text-[#E6E6E6]">{{ sug.title }}</p>
+                    <p class="text-[10px] text-[#8E8E8E] leading-snug">{{ sug.reason }}</p>
+                    <div class="flex items-center gap-1 pt-1">
                       <button
                         type="button"
                         (click)="seekToTranscript(sug.timestamp)"
-                        class="px-2 py-1 rounded bg-dark-800 hover:bg-slate-700 text-slate-300 text-[9px] font-semibold cursor-pointer">
-                        👁️ Git
+                        class="px-2 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#333333] text-[#CCCCCC] text-[10px] cursor-pointer">
+                        Git
                       </button>
                       <button
                         type="button"
                         (click)="acceptSuggestion(sug)"
-                        class="flex-1 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold cursor-pointer shadow-sm">
-                        ✓ Tek Tıkla Uygula
+                        class="flex-1 py-0.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white text-[10px] font-medium cursor-pointer">
+                        Uygula
                       </button>
                       <button
                         type="button"
                         (click)="rejectSuggestion(sug)"
-                        class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 text-[9px] font-bold cursor-pointer">
-                        ✕
+                        class="px-2 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#3A2226] text-[#9E9E9E] hover:text-rose-300 text-[10px] cursor-pointer">
+                        ×
                       </button>
                     </div>
                   </div>
@@ -909,80 +978,102 @@ export interface ContextMenuState {
               </form>
             </div>
           </div>
+          </ng-template>
 
-          <!-- Sekme 3: Transkript ve Tıklanabilir Metin Akışı -->
-          <div *ngIf="activeTab() === 'transcript'" class="flex-1 p-3 overflow-y-auto space-y-2.5">
+          <ng-template #panelTranscriptTpl>
+          <div class="flex-1 p-2.5 overflow-y-auto space-y-2 h-full bg-[#1D1D1D]">
             <!-- Arama Kutusu -->
-            <div class="sticky top-0 bg-dark-950 pb-1 z-10">
+            <div class="sticky top-0 bg-[#1D1D1D] pb-1 z-10">
               <input 
                 type="text" 
                 [ngModel]="transcriptSearchQuery()" 
                 (ngModelChange)="transcriptSearchQuery.set($event)"
                 placeholder="Transkriptte kelime ara..."
-                class="w-full bg-dark-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:border-brand-cyan outline-none" />
+                class="w-full bg-[#141414] border border-[#2E2E2E] rounded-[2px] px-2.5 py-1.5 text-xs text-white placeholder-[#6E6E6E] focus:border-[#4A88E5] outline-none" />
             </div>
 
-            <div *ngIf="!filteredTranscriptSegments()?.length" class="text-center py-8 px-3 text-slate-400 text-xs space-y-2.5 bg-dark-900/50 rounded-xl border border-slate-800">
-              <p>Transkript verisi bulunamadı (Direkt Editöre Geç modu veya arama sonucu yok).</p>
+            <div *ngIf="!filteredTranscriptSegments()?.length" class="text-center py-8 px-3 text-[#8E8E8E] text-xs space-y-2.5 bg-[#141414] rounded-[2px] border border-[#2C2C2C]">
+              <p>Transkript verisi bulunamadı.</p>
               <button
                 type="button"
                 [disabled]="onDemandAiLoading()"
                 (click)="triggerOnDemandAi({ autoSubtitles: true })"
-                class="px-3 py-1.5 rounded-lg bg-brand-cyan hover:bg-cyan-400 text-slate-950 font-bold text-[10px] cursor-pointer shadow-glow-sm disabled:opacity-50">
-                🎙️ Şimdi Yapay Zeka ile Altyazı Çıkar (Whisper STT)
+                class="px-3 py-1.5 rounded-[2px] bg-[#2F6BDF] hover:bg-[#4A88E5] text-white font-medium text-[11px] cursor-pointer disabled:opacity-50">
+                Yapay Zeka ile Altyazı Çıkar
               </button>
             </div>
 
             <div 
               *ngFor="let seg of filteredTranscriptSegments()"
               (click)="selectSubtitle(seg)"
-              class="p-2 rounded-lg border cursor-pointer transition-all space-y-1 group"
-              [ngClass]="isSelectedSubtitle(seg) ? 'border-brand-cyan bg-dark-800 ring-1 ring-brand-cyan shadow-glow-sm' : 'border-slate-800 bg-dark-900/60 hover:bg-dark-800 hover:border-brand-cyan/50'">
-              <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                <span class="text-brand-cyan font-bold group-hover:underline">⏱ {{ seg.start | duration }}</span>
-                <span class="opacity-60">{{ (seg.end - seg.start).toFixed(1) }}s</span>
+              class="p-2 rounded-[2px] border cursor-pointer transition-colors space-y-1 group"
+              [ngClass]="isSelectedSubtitle(seg) ? 'border-[#4A88E5] bg-[#262626]' : 'border-[#2B2B2B] bg-[#171717] hover:bg-[#222222]'">
+              <div class="flex items-center justify-between text-[10px] nle-timecode text-[#8E8E8E]">
+                <span class="text-[#4A88E5] font-medium group-hover:underline">{{ seg.start | duration }}</span>
+                <span>{{ (seg.end - seg.start).toFixed(1) }}s</span>
               </div>
-              <p class="text-xs text-slate-200 leading-relaxed">{{ seg.text }}</p>
+              <p class="text-[11px] text-[#DCDCDC] leading-relaxed">{{ seg.text }}</p>
             </div>
           </div>
+          </ng-template>
 
-          <!-- Sekme 4: Katmanlar Listesi (Overlays) -->
-          <div *ngIf="activeTab() === 'overlays'" class="flex-1 p-3 overflow-y-auto space-y-2">
-            <div *ngIf="!activeEdl()?.overlays?.length" class="text-center py-10 text-slate-500 text-xs">
+          <ng-template #panelLayersTpl>
+          <div class="flex-1 p-2.5 overflow-y-auto space-y-1.5 h-full bg-[#1D1D1D]">
+            <div *ngIf="!activeEdl()?.overlays?.length" class="text-center py-10 text-[#6E6E6E] text-xs">
               Henüz eklenmiş katman bulunmuyor.
             </div>
 
             <div 
               *ngFor="let ov of activeEdl()?.overlays"
               (click)="selectOverlay(ov.id)"
-              class="p-2.5 rounded-lg border flex items-start justify-between gap-2 cursor-pointer transition-all"
-              [ngClass]="selectedOverlayId() === ov.id ? 'bg-dark-800 border-brand-cyan shadow-glow-sm' : 'bg-dark-900 border-slate-800 hover:bg-dark-850'">
+              class="p-2 rounded-[2px] border flex items-start justify-between gap-2 cursor-pointer transition-colors"
+              [ngClass]="selectedOverlayId() === ov.id ? 'bg-[#262626] border-[#4A88E5]' : 'bg-[#171717] border-[#2B2B2B] hover:bg-[#222222]'">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-1.5 mb-1">
-                  <span [ngClass]="ov.type === 'text' ? 'bg-sky-500/20 text-sky-400' : 'bg-purple-500/20 text-purple-400'" class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase">
+                  <span [ngClass]="ov.type === 'text' ? 'bg-[#732741]/60 text-[#F2B3C8]' : 'bg-[#37416B]/60 text-[#B8C7F0]'" class="px-1.5 py-0.5 rounded-[2px] text-[9px] font-semibold uppercase">
                     {{ ov.type }}
                   </span>
-                  <span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-slate-800 text-brand-cyan">
+                  <span class="px-1.5 py-0.5 rounded-[2px] text-[9px] nle-timecode bg-[#262626] text-[#4A88E5]">
                     T{{ ov.trackId || 1 }}
                   </span>
-                  <span class="text-[10px] font-mono text-slate-400">{{ ov.timestamp | number:'1.1-1' }}s</span>
+                  <span class="text-[10px] nle-timecode text-[#8E8E8E]">{{ ov.timestamp | number:'1.1-1' }}s</span>
                 </div>
-                <p class="text-xs font-medium text-white truncate">{{ ov.content || ov.source || ov.id }}</p>
+                <p class="text-[11px] font-medium text-[#DCDCDC] truncate">{{ ov.content || ov.source || ov.id }}</p>
               </div>
 
-              <div class="flex items-center gap-1 shrink-0">
-                <button (click)="$event.stopPropagation(); bringOverlayForward(ov.id)" title="Öne Getir" class="text-slate-400 hover:text-white p-1 rounded text-xs">🔼</button>
-                <button (click)="$event.stopPropagation(); sendOverlayBackward(ov.id)" title="Arkaya Gönder" class="text-slate-400 hover:text-white p-1 rounded text-xs">🔽</button>
-                <button (click)="$event.stopPropagation(); removeOverlay(ov.id)" title="Sil" class="text-slate-500 hover:text-rose-400 p-1 rounded text-xs">✕</button>
+              <div class="flex items-center gap-0.5 shrink-0">
+                <button (click)="$event.stopPropagation(); bringOverlayForward(ov.id)" title="Öne Getir" class="text-[#8E8E8E] hover:text-white p-1 rounded-[2px] hover:bg-[#2E2E2E] text-[10px] cursor-pointer">▲</button>
+                <button (click)="$event.stopPropagation(); sendOverlayBackward(ov.id)" title="Arkaya Gönder" class="text-[#8E8E8E] hover:text-white p-1 rounded-[2px] hover:bg-[#2E2E2E] text-[10px] cursor-pointer">▼</button>
+                <button (click)="$event.stopPropagation(); removeOverlay(ov.id)" title="Sil" class="text-[#7A7A7A] hover:text-rose-400 p-1 rounded-[2px] hover:bg-[#2E2E2E] text-[11px] cursor-pointer">×</button>
               </div>
             </div>
           </div>
+          </ng-template>
         </aside>
 
-        <!-- 2. ORTA PANEL: Video Önizleme Monitörü + CapCut Oynatma Barı -->
-        <section class="flex-1 flex flex-col bg-black/95 relative items-center justify-between p-3 min-w-0 overflow-hidden">
-          <!-- Monitör Sahnesi Dış Çerçevesi -->
-          <div class="relative w-full flex-1 max-w-[860px] bg-black rounded-xl overflow-hidden shadow-2xl border border-slate-800/80 flex items-center justify-center min-h-0">
+        <!-- Sol Dikey Ayraç (Splitter) -->
+        <div (mousedown)="startLayoutResize($event, 'left')" class="nle-splitter-v shrink-0" title="Genişliği ayarlamak için sürükleyin"></div>
+
+        <!-- 2. ORTA ÜST DOCK: Program Monitörü + NLE Transport Barı -->
+        <section
+          (mousedown)="activePanel.set('monitor')"
+          [class.nle-dock-active]="activePanel() === 'monitor'"
+          class="nle-dock flex-1 flex flex-col bg-[#000000] relative items-stretch justify-between min-w-0 overflow-hidden">
+          <!-- FilmCraft Program Monitör Sekme Barı (h-7) -->
+          <div class="h-7 px-2 bg-[#171717] border-b border-[#2B2B2B] flex items-center justify-between shrink-0">
+            <div class="flex items-stretch h-full">
+              <div class="px-2.5 h-full flex items-center gap-1.5 text-[11px] font-medium text-white bg-[#1D1D1D] border-b-2 border-b-[#4A88E5] border-r border-[#262626]">
+                <span>Program</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 text-[10px] text-[#8E8E8E]">
+              <span *ngIf="showVerticalGuide916()" class="text-[#4A88E5] font-medium">9:16 Rehber</span>
+              <span *ngIf="isColorGraded()" class="text-[#4A88E5] font-medium">Lumetri Aktif</span>
+            </div>
+          </div>
+
+          <!-- Monitör Sahnesi Dış Çerçevesi (Tam Alanı Doldurur) -->
+          <div style="container-type: size;" class="relative w-full flex-1 bg-[#000000] overflow-hidden flex items-center justify-center p-1.5 min-h-0">
             <!-- Canlı BGM Oynatıcı (E2: Auto-Ducking Destekli) -->
             <audio #bgmAudioPlayer *ngIf="bgmUrl()" [src]="bgmUrl()" loop preload="auto" class="hidden"></audio>
 
@@ -1003,13 +1094,14 @@ export interface ContextMenuState {
               </defs>
             </svg>
 
-            <!-- Video En-Boy Oranına Kilitli Sahne (Video & Kaplamalar Birebir Kilitli) -->
+            <!-- Video En-Boy Oranına Kilitli Responsive Sahne (Tam Ekran #playerStage Hedefi) -->
             <div 
               #playerStage
               style="container-type: inline-size; container-name: player;"
-              class="relative flex items-center justify-center w-full max-h-[460px] shadow-2xl overflow-hidden"
+              class="relative flex items-center justify-center bg-black shadow-2xl overflow-hidden"
               [style.aspectRatio]="videoAspectRatio()"
-              [style.maxWidth]="'calc(460px * (' + videoAspectRatio() + '))'">
+              [style.width]="'min(100cqw, calc(100cqh * (' + videoAspectRatio() + ')))'"
+              [style.height]="'min(100cqh, calc(100cqw / (' + videoAspectRatio() + ')))'">
               
               <video 
                 #videoPlayerA
@@ -1277,149 +1369,237 @@ export interface ContextMenuState {
                 </div>
               </div>
 
+              <!-- Canlı 9:16 Dikey Kadraj Güvenli Alan Rehberi -->
+              <div
+                *ngIf="showVerticalGuide916()"
+                class="absolute inset-0 pointer-events-none z-25 flex items-center justify-center">
+                <div class="flex-1 h-full bg-black/45"></div>
+                <div class="h-full aspect-[9/16] border-x-2 border-dashed border-[#3B82F6]/85 relative flex items-start justify-center">
+                  <span class="mt-2 px-1.5 py-0.5 rounded-[2px] bg-[#2F6BDF]/90 text-white text-[9px] font-semibold nle-timecode">9:16 REELS / SHORTS</span>
+                </div>
+                <div class="flex-1 h-full bg-black/45"></div>
+              </div>
+
               <!-- Sağ Üst Önizleme Hızı Rozeti (Yalnızca 1x dışındayken görünür — Render'a yansımadığını net gösterir) -->
               <div
                 *ngIf="playbackSpeed() !== 1.0"
                 (click)="setPlaybackSpeed(1.0, true); $event.stopPropagation()"
-                class="absolute top-3 right-3 z-30 px-2.5 py-1 rounded-full bg-dark-950/85 backdrop-blur-md border border-emerald-400/50 text-emerald-300 text-[11px] font-mono font-bold flex items-center gap-1.5 shadow-lg cursor-pointer hover:bg-emerald-500/20 transition-all"
+                class="absolute top-2.5 right-2.5 z-30 px-2 py-0.5 rounded-[2px] bg-[#15171D]/90 border border-emerald-500/60 text-emerald-300 text-[10px] nle-timecode font-semibold flex items-center gap-1.5 shadow-lg cursor-pointer hover:bg-emerald-500/20"
                 title="Sadece editör önizleme hızıdır, kurguya veya MP4 çıktısına yansımaz. 1x normal hıza dönmek için tıklayın.">
-                <span>⚡ {{ playbackSpeed() }}x Önizleme</span>
-                <span class="text-[9px] font-sans font-semibold text-slate-300 bg-dark-800/90 px-1.5 py-0.5 rounded-full border border-slate-700">Render: 1x • Sıfırla ✕</span>
+                <span>{{ playbackSpeed() }}x Önizleme</span>
+                <span class="text-[9px] text-[#94A3B8]">Sıfırla ×</span>
               </div>
             </div>
           </div>
 
-          <!-- CapCut Stili Monitör Alt Kontrol / Transport Barı -->
-          <div class="h-11 w-full max-w-[860px] bg-dark-900/90 border border-slate-800 rounded-xl px-4 flex items-center justify-between select-none shadow-lg mt-2 shrink-0">
-            <!-- Sol: Zaman Göstergesi (Timeline Cetveli ile 1:1 Senkron) -->
-            <div class="flex items-center gap-2 font-mono text-xs text-slate-400">
-              <span class="text-white font-semibold" title="Zaman Çizelgesi Konumu">
-                {{ (isAnyRippleActive() ? getVisTimeFromRawTime(currentTime()) : currentTime()) | duration }}
-              </span>
-              <span class="text-slate-600">/</span>
-              <span>{{ (isAnyRippleActive() ? visibleDuration() : totalDuration()) | duration }}</span>
-              <span *ngIf="isAnyRippleActive()" class="text-slate-400 font-normal text-[10px] ml-1 px-1.5 py-0.5 rounded bg-dark-800 border border-slate-700" title="Ham Video Süresi">
-                Ham: {{ currentTime() | duration }} / {{ totalDuration() | duration }}
-              </span>
+          <!-- FilmCraft / Premiere Pro Transport Barı -->
+          <div class="w-full bg-[#171717] border-t border-[#2B2B2B] select-none shrink-0 flex flex-col">
+            <!-- İnce Tam Genişlik Scrub Çubuğu -->
+            <div class="px-2.5 pt-1 flex items-center">
+              <input
+                type="range"
+                min="0"
+                [max]="Math.max(0.1, isAnyRippleActive() ? visibleDuration() : totalDuration())"
+                step="0.03"
+                [value]="isAnyRippleActive() ? getVisTimeFromRawTime(currentTime()) : currentTime()"
+                (input)="onMonitorScrubInput($any($event.target).valueAsNumber)"
+                class="w-full cursor-pointer"
+                title="Video İlerleme Çubuğu" />
             </div>
 
-            <!-- Orta: Oynatma Kontrolleri -->
-            <div class="flex items-center gap-3">
-              <button 
-                (click)="skipSeconds(-5)" 
-                class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-dark-800 transition-colors flex items-center gap-0.5 text-xs font-mono" 
-                title="5 Saniye Geri">
-                <span>⏮</span>
-                <span class="text-[10px]">5s</span>
-              </button>
-              <button 
-                (click)="togglePlayPause()" 
-                class="w-9 h-9 rounded-full bg-brand-cyan hover:bg-cyan-400 text-slate-950 font-black flex items-center justify-center shadow-glow-sm hover:scale-105 active:scale-95 transition-all text-sm cursor-pointer"
-                title="Oynat / Duraklat (Space)">
-                <span>{{ isPlaying() ? '⏸' : '▶' }}</span>
-              </button>
-              <button 
-                (click)="skipSeconds(5)" 
-                class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-dark-800 transition-colors flex items-center gap-0.5 text-xs font-mono" 
-                title="5 Saniye İleri">
-                <span class="text-[10px]">5s</span>
-                <span>⏭</span>
-              </button>
-            </div>
-
-            <!-- Sağ: Önizleme Hızı (Render'a Yansımaz), Renk, Altyazı ve Tam Ekran -->
-            <div class="flex items-center gap-2">
-              <!-- Önizleme Hızı Kontrolü (0.75x .. 4x — Yalnızca Editör Önizleme) -->
-              <div class="relative flex items-center">
-                <div
-                  class="flex items-center rounded-lg border overflow-hidden transition-colors"
-                  [ngClass]="playbackSpeed() !== 1.0 ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300' : 'border-slate-700 bg-dark-800 text-slate-300'">
-                  <button
-                    type="button"
-                    (click)="stepPlaybackSpeed(-1); $event.stopPropagation()"
-                    class="px-1.5 py-1 hover:bg-slate-700/60 text-[11px] font-mono font-bold cursor-pointer"
-                    title="Önizleme Hızını Azalt ( [ )">
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    (click)="showSpeedMenu.set(!showSpeedMenu()); $event.stopPropagation()"
-                    class="px-2 py-1 hover:bg-slate-700/50 flex items-center gap-1 text-[11px] font-mono font-bold cursor-pointer border-x border-slate-700/60"
-                    title="Sadece Editör Önizleme Hızı (Edit'e veya Render'a eklenmez) • Hızlı geçiş: L / K / J">
-                    <span>⚡</span>
-                    <span>{{ playbackSpeed() }}x</span>
-                    <span *ngIf="playbackSpeed() !== 1.0" class="text-[9px] font-sans font-semibold text-emerald-300 hidden sm:inline">Önizleme</span>
-                  </button>
-                  <button
-                    type="button"
-                    (click)="stepPlaybackSpeed(1); $event.stopPropagation()"
-                    class="px-1.5 py-1 hover:bg-slate-700/60 text-[11px] font-mono font-bold cursor-pointer"
-                    title="Önizleme Hızını Artır ( ] veya L )">
-                    +
-                  </button>
-                </div>
-
-                <!-- Hız Seçim Menüsü (Popover) -->
-                <div
-                  *ngIf="showSpeedMenu()"
-                  (click)="$event.stopPropagation()"
-                  class="absolute bottom-full right-0 mb-2 w-64 p-3 rounded-xl bg-dark-900/98 backdrop-blur-xl border border-slate-700 shadow-2xl z-50 space-y-2.5">
-                  <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                    <span class="text-[11px] font-bold text-white flex items-center gap-1">⚡ Önizleme Hızı</span>
-                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">Render'a Yansımaz</span>
-                  </div>
-                  <p class="text-[10px] text-slate-400 leading-snug">
-                    Videoyu kurgularken vakit kazanmanız için <strong class="text-slate-200">yalnızca sizin izleme hızınızı</strong> artırır. Timeline ve MP4 çıktısı orijinal (<strong class="text-emerald-300">1x</strong>) kalır.
-                  </p>
-                  <div class="grid grid-cols-3 gap-1.5">
-                    <button
-                      *ngFor="let spd of previewSpeedOptions"
-                      type="button"
-                      (click)="setPlaybackSpeed(spd, true); showSpeedMenu.set(false)"
-                      [ngClass]="playbackSpeed() === spd ? 'bg-emerald-400 text-slate-950 font-extrabold border-emerald-300 shadow' : 'bg-dark-950 text-slate-300 border-slate-700 hover:border-emerald-400/50 hover:text-white'"
-                      class="py-1.5 rounded-lg text-[11px] font-mono border transition-all cursor-pointer">
-                      {{ spd }}x
-                    </button>
-                  </div>
-                  <div class="pt-1 border-t border-slate-800 text-[9px] text-slate-400 flex items-center justify-between font-mono">
-                    <span>Kısayol: <strong class="text-emerald-300">L</strong> Hızlandır</span>
-                    <span><strong class="text-amber-300">J</strong> -3sn & 1x</span>
-                    <span><strong class="text-slate-200">K</strong> Durdur</span>
-                  </div>
-                </div>
+            <div class="h-8 px-2.5 flex items-center justify-between">
+              <!-- Sol: Mavi Timecode (Premiere Standardı) -->
+              <div class="flex items-center gap-2 nle-timecode text-[11px] min-w-0">
+                <span class="text-[#4A88E5] font-medium" title="Zaman Çizelgesi Konumu">
+                  {{ (isAnyRippleActive() ? getVisTimeFromRawTime(currentTime()) : currentTime()) | duration }}
+                </span>
+                <span class="text-[#6E6E6E]">{{ (isAnyRippleActive() ? visibleDuration() : totalDuration()) | duration }}</span>
               </div>
 
-              <!-- Renk Ayarları (Color Grading) -->
-              <button 
-                type="button"
-                (click)="showColorModal.set(true)" 
-                [ngClass]="isColorGraded() ? 'text-amber-400 bg-amber-500/20 border-amber-500/40 font-bold' : 'text-slate-400 border-slate-700 bg-dark-800'"
-                class="px-2 py-1 rounded border hover:border-slate-500 transition-colors flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
-                title="Renk & Görüntü Ayarları (Parlaklık, Kontrast, Doygunluk, Sıcaklık)">
-                <span>🎨</span>
-                <span>Renk</span>
-              </button>
+              <!-- Orta: Monokrom Transport Kontrolleri (|< < ▶ > >|) -->
+              <div class="flex items-center gap-0.5">
+                <button type="button" (click)="seekToBoundary('start')" class="w-6 h-6 rounded-[2px] text-[#9E9E9E] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Başa Git (Home)">
+                  <app-nle-icon name="skip-start" [size]="12" />
+                </button>
+                <button type="button" (click)="stepFrames(-1)" class="w-6 h-6 rounded-[2px] text-[#9E9E9E] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="1 Kare Geri (←)">
+                  <app-nle-icon name="step-back" [size]="12" />
+                </button>
+                <button
+                  type="button"
+                  (click)="togglePlayPause()"
+                  class="w-7 h-6 rounded-[2px] bg-[#2C2C2C] hover:bg-[#4A88E5] text-white flex items-center justify-center cursor-pointer transition-colors mx-0.5 border border-[#3A3A3A]"
+                  title="Oynat / Duraklat (Space)">
+                  <app-nle-icon [name]="isPlaying() ? 'pause' : 'play'" [size]="12" />
+                </button>
+                <button type="button" (click)="stepFrames(1)" class="w-6 h-6 rounded-[2px] text-[#9E9E9E] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="1 Kare İleri (→)">
+                  <app-nle-icon name="step-fwd" [size]="12" />
+                </button>
+                <button type="button" (click)="seekToBoundary('end')" class="w-6 h-6 rounded-[2px] text-[#9E9E9E] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Sona Git (End)">
+                  <app-nle-icon name="skip-end" [size]="12" />
+                </button>
+              </div>
 
-              <button 
-                (click)="toggleSubtitles()" 
-                [ngClass]="showSubtitles() ? 'text-amber-300 bg-amber-400/20 border-amber-400/40' : 'text-slate-400 border-slate-700 bg-dark-800'"
-                class="px-2.5 py-1 rounded border hover:border-slate-500 transition-colors flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
-                title="Altyazıyı Aç/Kapat (C)">
-                <span>💬</span>
-                <span>Altyazı</span>
-              </button>
-              <button 
-                (click)="toggleFullscreen()" 
-                class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-800 border border-slate-800 transition-colors text-xs cursor-pointer" 
-                title="Tam Ekran Monitör">
-                <span>⛶</span>
-              </button>
+              <!-- Sağ: Hız, 9:16 Rehber, Lumetri Renk, Altyazı & Tam Ekran -->
+              <div class="flex items-center gap-1">
+                <div class="relative flex items-center">
+                  <div
+                    class="flex items-center rounded-[2px] border overflow-hidden"
+                    [ngClass]="playbackSpeed() !== 1.0 ? 'border-[#4A88E5] bg-[#4A88E5]/15 text-[#8AB8F5]' : 'border-[#303030] bg-[#242424] text-[#B8B8B8]'">
+                    <button type="button" (click)="stepPlaybackSpeed(-1); $event.stopPropagation()" class="px-1 py-0.5 hover:bg-[#333333] text-[10px] nle-timecode cursor-pointer" title="Hızı Azalt ([)">−</button>
+                    <button type="button" (click)="showSpeedMenu.set(!showSpeedMenu()); $event.stopPropagation()" class="px-1.5 py-0.5 hover:bg-[#333333] text-[10px] nle-timecode border-x border-[#303030] cursor-pointer" title="Önizleme Hızı (J/K/L)">{{ playbackSpeed() }}x</button>
+                    <button type="button" (click)="stepPlaybackSpeed(1); $event.stopPropagation()" class="px-1 py-0.5 hover:bg-[#333333] text-[10px] nle-timecode cursor-pointer" title="Hızı Artır (] / L)">+</button>
+                  </div>
+
+                  <div
+                    *ngIf="showSpeedMenu()"
+                    (click)="$event.stopPropagation()"
+                    class="absolute bottom-full right-0 mb-1.5 w-56 p-2 rounded-[2px] bg-[#1D1D1D] border border-[#303030] shadow-2xl z-50 space-y-1.5">
+                    <div class="flex items-center justify-between border-b border-[#2C2C2C] pb-1 text-[10px]">
+                      <span class="font-medium text-white">Önizleme Hızı</span>
+                      <span class="text-[#8E8E8E]">Render 1x</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1">
+                      <button
+                        *ngFor="let spd of previewSpeedOptions"
+                        type="button"
+                        (click)="setPlaybackSpeed(spd, true); showSpeedMenu.set(false)"
+                        [ngClass]="playbackSpeed() === spd ? 'bg-[#4A88E5] text-white border-[#4A88E5] font-medium' : 'bg-[#262626] text-[#CCCCCC] border-[#333333] hover:text-white'"
+                        class="py-1 rounded-[2px] text-[10px] nle-timecode border cursor-pointer">
+                        {{ spd }}x
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  (click)="showVerticalGuide916.set(!showVerticalGuide916())"
+                  [ngClass]="showVerticalGuide916() ? 'bg-[#4A88E5]/20 text-[#4A88E5] border-[#4A88E5]' : 'bg-[#242424] text-[#9E9E9E] border-[#303030] hover:text-white'"
+                  class="px-1.5 py-0.5 rounded-[2px] border flex items-center gap-1 text-[10px] cursor-pointer"
+                  title="9:16 Dikey Shorts/Reels Rehberi">
+                  <app-nle-icon name="smartphone" [size]="11" />
+                  <span class="hidden sm:inline">9:16</span>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="focusDockPanel('color')"
+                  [ngClass]="isColorGraded() ? 'text-[#4A88E5] bg-[#4A88E5]/15 border-[#4A88E5]' : 'text-[#9E9E9E] border-[#303030] bg-[#242424] hover:text-white'"
+                  class="px-1.5 py-0.5 rounded-[2px] border flex items-center gap-1 text-[10px] cursor-pointer"
+                  title="Lumetri Renk Panelini Aç">
+                  <app-nle-icon name="palette" [size]="11" />
+                </button>
+
+                <button
+                  type="button"
+                  (click)="toggleSubtitles()"
+                  [ngClass]="showSubtitles() ? 'text-[#4A88E5] bg-[#4A88E5]/20 border-[#4A88E5]' : 'text-[#9E9E9E] border-[#303030] bg-[#242424] hover:text-white'"
+                  class="px-1.5 py-0.5 rounded-[2px] border flex items-center gap-1 text-[10px] cursor-pointer"
+                  title="Altyazıyı Aç/Kapat (C)">
+                  <app-nle-icon name="subtitles" [size]="11" />
+                </button>
+
+                <button
+                  type="button"
+                  (click)="toggleFullscreen()"
+                  class="p-1 rounded-[2px] text-[#9E9E9E] hover:text-white bg-[#242424] hover:bg-[#303030] border border-[#303030] cursor-pointer"
+                  title="Sahneyi Tam Ekran Yap">
+                  <app-nle-icon name="fullscreen" [size]="11" />
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- 3. SAĞ PANEL: Context-Aware Inspector (CapCut / Premiere / Photoshop Studio) -->
-        <aside class="w-[300px] xl:w-[345px] shrink-0 flex flex-col border-l border-slate-800 bg-dark-900 overflow-y-auto p-3.5 space-y-3.5">
+        <!-- Sağ Dikey Ayraç (Splitter) -->
+        <div (mousedown)="startLayoutResize($event, 'right')" class="nle-splitter-v shrink-0" title="Genişliği ayarlamak için sürükleyin"></div>
+
+        <!-- 3. SAĞ ÜST DOCK BÖLGESİ (Varsayılan: Lumetri Renk | Katmanlar — Sürükle-Bırak Taşınabilir) -->
+        <aside
+          (mousedown)="activePanel.set('topRight')"
+          (dragover)="onDockZoneDragOver($event, 'topRight')"
+          (dragleave)="onDockZoneDragLeave('topRight')"
+          (drop)="onDockZoneDrop($event, 'topRight')"
+          [style.width.px]="rightPanelCollapsed() ? 30 : rightPanelWidth()"
+          [class.nle-dock-active]="activePanel() === 'topRight'"
+          [class.nle-drop-target]="dragOverZone() === 'topRight'"
+          class="nle-dock shrink-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+
+          <!-- Daraltılmış Sağ Şerit -->
+          <div *ngIf="rightPanelCollapsed()" class="flex-1 flex flex-col items-center py-2 gap-1.5 bg-[#171717]">
+            <button type="button" (click)="rightPanelCollapsed.set(false); saveNleLayoutPrefs()" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] text-[#9E9E9E] hover:text-white flex items-center justify-center cursor-pointer" title="Sağ Paneli Aç">
+              <app-nle-icon name="panel-right" [size]="13" />
+            </button>
+            <div class="w-4 h-px bg-[#2C2C2C]"></div>
+            <button *ngFor="let pid of dockZones().topRight" type="button" (click)="selectZoneTab('topRight', pid); rightPanelCollapsed.set(false); saveNleLayoutPrefs()" [class.text-[#4A88E5]]="zoneActivePanel().topRight === pid" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] text-[#8E8E8E] flex items-center justify-center cursor-pointer" [title]="panelMeta[pid].label">
+              <app-nle-icon [name]="panelMeta[pid].icon" [size]="13" />
+            </button>
+          </div>
+
+          <!-- Sürükle-Bırak Sekme Başlığı -->
+          <div *ngIf="!rightPanelCollapsed()" class="h-7 flex items-center justify-between border-b border-[#2B2B2B] bg-[#171717] shrink-0">
+            <div class="flex items-stretch h-full overflow-x-auto no-scrollbar flex-1">
+              <button
+                *ngFor="let pid of dockZones().topRight"
+                type="button"
+                draggable="true"
+                (dragstart)="onPanelTabDragStart($event, pid)"
+                (dragend)="onPanelTabDragEnd()"
+                (dragover)="onDockZoneDragOver($event, 'topRight')"
+                (drop)="onDockZoneDrop($event, 'topRight', pid)"
+                (click)="selectZoneTab('topRight', pid)"
+                [ngClass]="zoneActivePanel().topRight === pid ? 'text-white border-b-2 border-b-[#4A88E5] bg-[#1D1D1D] font-medium' : 'text-[#8E8E8E] hover:text-[#CCCCCC] border-b-2 border-b-transparent'"
+                class="px-2.5 h-full text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-grab active:cursor-grabbing border-r border-[#262626] transition-colors"
+                [title]="panelMeta[pid].label + ' (Taşımak için sürükleyin)'">
+                <span class="truncate">{{ panelMeta[pid].label }}</span>
+              </button>
+            </div>
+            <div class="flex items-center px-1 gap-0.5 shrink-0">
+              <span *ngIf="inspectorSaveState() === 'saving'" class="text-[9px] text-[#4A88E5] mr-1">...</span>
+              <span *ngIf="inspectorSaveState() === 'saved'" class="text-[9px] text-emerald-400 mr-1">✓</span>
+              <button *ngIf="dockZones().topRight.length > 0" type="button" (click)="floatPanel(zoneActivePanel().topRight)" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#7A7A7A] hover:text-white flex items-center justify-center cursor-pointer" title="Bu paneli serbest pencere yap">
+                <app-nle-icon name="external-link" [size]="11" />
+              </button>
+              <button type="button" (click)="rightPanelCollapsed.set(true); saveNleLayoutPrefs()" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#7A7A7A] hover:text-white flex items-center justify-center cursor-pointer" title="Paneli Daralt">
+                <app-nle-icon name="panel-right" [size]="11" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Aktif Sekme Çıkışı (Outlet) -->
+          <div [class.hidden]="rightPanelCollapsed()" class="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+            <div *ngIf="dockZones().topRight.length === 0" class="flex-1 flex flex-col items-center justify-center p-4 text-center text-[11px] text-[#7A7A7A]">
+              <p>Buradaki tüm paneller taşındı. Sekmeleri buraya sürükleyebilirsiniz.</p>
+            </div>
+            <ng-container *ngIf="dockZones().topRight.length > 0">
+              <ng-container [ngTemplateOutlet]="getPanelTemplate(zoneActivePanel().topRight)"></ng-container>
+            </ng-container>
+          </div>
+
+          <!-- Lumetri Renk Şablonu -->
+          <ng-template #panelColorTpl>
+            <app-color-grading-panel
+              [docked]="true"
+              [brightness]="videoBrightness()"
+              [contrast]="videoContrast()"
+              [saturation]="videoSaturation()"
+              [temperature]="videoTemperature()"
+              [isColorGraded]="isColorGraded()"
+              [bypassPreview]="colorBypassPreview()"
+              (brightnessChange)="videoBrightness.set($event)"
+              (contrastChange)="videoContrast.set($event)"
+              (saturationChange)="videoSaturation.set($event)"
+              (temperatureChange)="videoTemperature.set($event)"
+              (bypassPreviewChange)="colorBypassPreview.set($event)"
+              (presetSelected)="applyColorPreset($event)"
+              (resetClicked)="resetColorGrading()"
+              (saveClicked)="saveColorGrading()">
+            </app-color-grading-panel>
+          </ng-template>
+
+          <!-- Özellikler (Denetçi) Şablonu -->
+          <ng-template #panelInspectorTpl>
+          <div class="flex-1 overflow-y-auto p-2.5 space-y-2.5 h-full bg-[#1D1D1D]">
           <!-- 1. Durum: Katman Seçili -->
           <div *ngIf="selectedOverlay()" class="space-y-3">
             <div class="flex items-center justify-between border-b border-slate-800 pb-2">
@@ -1920,7 +2100,7 @@ export interface ContextMenuState {
                 <div class="space-y-1 pt-1 border-t border-slate-800/60">
                   <div class="flex items-center justify-between">
                     <label class="text-[9px] text-slate-400 uppercase font-semibold">Görsel / GIF URL</label>
-                    <button type="button" (click)="activeTab.set('media')" class="text-[9px] font-bold text-brand-cyan hover:underline cursor-pointer">📁 Medyadan Seç</button>
+                    <button type="button" (click)="focusDockPanel('media')" class="text-[10px] font-medium text-[#4A88E5] hover:underline cursor-pointer">Medyadan Seç</button>
                   </div>
                   <input type="text" [(ngModel)]="inspectorData.source" (ngModelChange)="onInspectorChange()" class="w-full bg-dark-900 border border-slate-700 rounded-lg p-1 text-[11px] text-white focus:border-brand-cyan focus:outline-none" placeholder="https://..." />
                 </div>
@@ -2666,378 +2846,446 @@ export interface ContextMenuState {
             </div>
           </div>
 
-          <!-- 3. Durum: Hiçbir Şey Seçili Değil -->
-          <div *ngIf="!selectedOverlay() && !selectedSubtitle() && !selectedSfx() && selectedClipIds().length === 0" class="text-center py-8 space-y-4">
-            <div class="w-12 h-12 rounded-2xl bg-dark-800 border border-slate-700/80 flex items-center justify-center mx-auto text-xl shadow-inner">
-              ⚙️
-            </div>
-            <div>
-              <p class="font-bold text-slate-200 text-xs">Özellikler Paneli</p>
-              <p class="text-[11px] text-slate-400 mt-1 max-w-[220px] mx-auto">
-                Düzenlemek için video veya zaman çizelgesindeki bir klip veya katmana tıklayın.
+          <!-- 3. Durum: Hiçbir Şey Seçili Değil (FilmCraft / Premiere Temiz Liste + Proje Özeti) -->
+          <div *ngIf="!selectedOverlay() && !selectedSubtitle() && !selectedSfx() && selectedClipIds().length === 0" class="py-2 px-0.5 space-y-2.5 text-[#CCCCCC]">
+            <div class="text-center space-y-1 border-b border-[#2A2A2A] pb-2.5">
+              <app-nle-icon name="sliders" [size]="15" class="text-[#7A7A7A] mx-auto" />
+              <p class="font-medium text-[#E0E0E0] text-[11px]">Özellikler Denetçisi</p>
+              <p class="text-[10px] text-[#7A7A7A] leading-snug">
+                Düzenlemek için zaman çizelgesinden veya monitörden bir öğe seçin.
               </p>
             </div>
 
-            <div class="pt-2 flex flex-col gap-2">
-              <button (click)="addTextOverlay()" class="w-full py-2 rounded-lg bg-brand-cyan text-slate-900 font-bold text-xs hover:bg-cyan-400 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-                <span class="font-black">T</span> + Yeni Yazı Ekle
+            <!-- Kompakt Proje Özeti (Info Panel Stili) -->
+            <div class="bg-[#171717] border border-[#2A2A2A] rounded-[2px] p-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+              <div class="flex items-center justify-between">
+                <span class="text-[#7A7A7A]">Klip</span>
+                <span class="nle-timecode text-[#DCDCDC]">{{ clips().length }}</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-[#7A7A7A]">Kesim</span>
+                <span class="nle-timecode text-[#DCDCDC]">{{ activeEdl()?.cuts?.length || 0 }}</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-[#7A7A7A]">Katman</span>
+                <span class="nle-timecode text-[#DCDCDC]">{{ allOverlaysSignal().length }}</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-[#7A7A7A]">Ses Efekti</span>
+                <span class="nle-timecode text-[#DCDCDC]">{{ sfxClips().length }}</span>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <span class="text-[9px] font-semibold uppercase tracking-wider text-[#7A7A7A] block px-0.5">Hızlı Katman Ekle</span>
+              <button type="button" (click)="addTextOverlay()" class="w-full py-1.5 px-2.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#323232] text-[#E0E0E0] text-[11px] flex items-center justify-between cursor-pointer transition-colors">
+                <span class="flex items-center gap-2"><app-nle-icon name="type" [size]="12" class="text-[#4A88E5]" /><span>Yeni Yazı Katmanı</span></span>
+                <kbd class="nle-timecode text-[10px] text-[#7A7A7A]">T</kbd>
               </button>
-              <button (click)="showPhotoStudioModal.set(true)" class="w-full py-2 rounded-lg bg-gradient-to-r from-amber-500 to-purple-600 text-white font-bold text-xs hover:from-amber-400 hover:to-purple-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-                <span>🎨</span> + AI Görsel Tasarla / Üret
+              <button type="button" (click)="showPhotoStudioModal.set(true)" class="w-full py-1.5 px-2.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#323232] text-[#E0E0E0] text-[11px] flex items-center justify-between cursor-pointer transition-colors">
+                <span class="flex items-center gap-2"><app-nle-icon name="wand" [size]="12" class="text-[#4A88E5]" /><span>AI Görsel Tasarla / Üret</span></span>
+                <span class="text-[9px] text-[#7A7A7A]">AI</span>
               </button>
-              <button (click)="triggerAssetUpload('pip')" class="w-full py-2 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-                <span>🖼️</span> + Görsel / PiP Video Yükle
+              <button type="button" (click)="triggerAssetUpload('pip')" class="w-full py-1.5 px-2.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#323232] text-[#E0E0E0] text-[11px] flex items-center justify-between cursor-pointer transition-colors">
+                <span class="flex items-center gap-2"><app-nle-icon name="image" [size]="12" /><span>Görsel / PiP Yükle</span></span>
+                <span class="text-[9px] text-[#7A7A7A]">+</span>
               </button>
-              <button (click)="triggerAssetUpload('broll')" class="w-full py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-                <span>🎬</span> + B-Roll / Katman Video Ekle
+              <button type="button" (click)="triggerAssetUpload('broll')" class="w-full py-1.5 px-2.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#323232] text-[#E0E0E0] text-[11px] flex items-center justify-between cursor-pointer transition-colors">
+                <span class="flex items-center gap-2"><app-nle-icon name="film" [size]="12" /><span>B-Roll Video Katmanı</span></span>
+                <span class="text-[9px] text-[#7A7A7A]">+</span>
               </button>
-              <button (click)="triggerAssetUpload('v1')" class="w-full py-2 rounded-lg bg-sky-600 text-white font-bold text-xs hover:bg-sky-500 transition-colors shadow-glow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-                <span>🎞️</span> + Ana Kanala (V1) Klip Birleştir
+              <button type="button" (click)="triggerAssetUpload('v1')" class="w-full py-1.5 px-2.5 rounded-[2px] bg-[#262626] hover:bg-[#303030] border border-[#323232] text-[#E0E0E0] text-[11px] flex items-center justify-between cursor-pointer transition-colors">
+                <span class="flex items-center gap-2"><app-nle-icon name="plus" [size]="12" /><span>V1 Ana Kanala Klip Ekle</span></span>
+                <span class="text-[9px] text-[#7A7A7A]">V1</span>
               </button>
             </div>
 
-            <div class="pt-3 border-t border-slate-800/80 text-left space-y-1.5 text-[10px] text-slate-400">
-              <span class="font-bold text-slate-300 uppercase tracking-wider block mb-1">Hızlı İpuçları</span>
-              <p>• Zaman çizgisinde <kbd class="px-1 bg-dark-800 rounded font-mono text-slate-300">Sağ Tık</kbd> ile gelişmiş bağlam menüsüne erişin.</p>
-              <p>• <kbd class="px-1 bg-dark-800 rounded font-mono text-slate-300">Ctrl + Tekerlek</kbd> ile timeline'a yakınlaşın.</p>
-              <p>• Çift tıklayarak sahneleri anında kesip geri yükleyebilirsiniz.</p>
+            <div class="pt-2 border-t border-[#2A2A2A] text-left space-y-1 text-[10px] text-[#7A7A7A]">
+              <p>• Sekme başlıklarını sürükleyerek panellerin yerini değiştirebilirsiniz.</p>
+              <p>• Çift tıklayarak kesilen sahneleri anında geri yükleyebilirsiniz.</p>
             </div>
           </div>
+          </div>
+          </ng-template>
         </aside>
       </div>
 
-      <!-- Alt Alan: Tam Genişlik Çok Kanallı NLE Zaman Çizelgesi (CapCut Tarzı) -->
-      <section class="h-[44%] min-h-[220px] shrink-0 flex flex-col bg-dark-950 select-none">
-        
-        <!-- Timeline Üst Araç Çubuğu (Toolbar) -->
-        <div class="h-10 px-4 bg-dark-900/95 border-b border-slate-800 flex items-center justify-between shrink-0 select-none">
-          <!-- Sol: Temel Araçlar -->
-          <div class="flex items-center gap-1.5">
-            <button (click)="addSplitMarker()" class="px-2.5 py-1 rounded bg-dark-800 text-slate-300 hover:text-white hover:bg-slate-700 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer" title="Bulunulan Yerden Böl (B)">
-              <span class="text-rose-400 font-bold">✂</span>
-              <span>Böl (B)</span>
+      <!-- Yatay Ayraç (Üst 3-Dock <-> Alt Medya + Araçlar + Timeline Splitter) -->
+      <div (mousedown)="startLayoutResize($event, 'horizontal')" class="nle-splitter-h shrink-0" title="Zaman çizelgesi yüksekliğini ayarlamak için sürükleyin"></div>
+
+      <!-- Alt Alan: FilmCraft Sol Alt Dock (Medya | SFX) + Dikey Araç Çubuğu (32px) + Sağ Alt Timeline -->
+      <div class="flex-1 min-h-[190px] flex flex-row overflow-hidden bg-[#000000]">
+
+        <!-- 4. SOL ALT DOCK BÖLGESİ (Varsayılan: Medya | SFX — Sürükle-Bırak Taşınabilir) -->
+        <aside
+          (mousedown)="activePanel.set('bottomLeft')"
+          (dragover)="onDockZoneDragOver($event, 'bottomLeft')"
+          (dragleave)="onDockZoneDragLeave('bottomLeft')"
+          (drop)="onDockZoneDrop($event, 'bottomLeft')"
+          [style.width.px]="bottomLeftCollapsed() ? 30 : bottomLeftWidth()"
+          [class.nle-dock-active]="activePanel() === 'bottomLeft'"
+          [class.nle-drop-target]="dragOverZone() === 'bottomLeft'"
+          class="nle-dock shrink-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+
+          <div *ngIf="bottomLeftCollapsed()" class="flex-1 flex flex-col items-center py-2 gap-1.5 bg-[#171717]">
+            <button type="button" (click)="bottomLeftCollapsed.set(false); saveNleLayoutPrefs()" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] text-[#9E9E9E] hover:text-white flex items-center justify-center cursor-pointer" title="Medya Panelini Aç">
+              <app-nle-icon name="panel-left" [size]="13" />
             </button>
-            <button (click)="rippleDeleteLeft()" class="px-2.5 py-1 rounded bg-dark-800 text-amber-300 hover:text-amber-200 hover:bg-slate-700 border border-amber-400/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer" title="Soldakini Kırp & Birleştir (X)">
-              <span>⏪</span>
-              <span>Kırp (X)</span>
+            <div class="w-4 h-px bg-[#2C2C2C]"></div>
+            <button *ngFor="let pid of dockZones().bottomLeft" type="button" (click)="selectZoneTab('bottomLeft', pid); bottomLeftCollapsed.set(false); saveNleLayoutPrefs()" [class.text-[#4A88E5]]="zoneActivePanel().bottomLeft === pid" class="w-6 h-6 rounded-[2px] hover:bg-[#2A2A2A] text-[#8E8E8E] flex items-center justify-center cursor-pointer" [title]="panelMeta[pid].label">
+              <app-nle-icon [name]="panelMeta[pid].icon" [size]="13" />
             </button>
-            <button (click)="rippleDeleteRight()" class="px-2.5 py-1 rounded bg-dark-800 text-amber-300 hover:text-amber-200 hover:bg-slate-700 border border-amber-400/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer" title="Sağdakini Kırp & Birleştir (N)">
-              <span>Sağ Kırp (N)</span>
-              <span>⏩</span>
-            </button>
-            <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
-            <button (click)="copySelectedItem()" [disabled]="!canCopySelected()" [class.opacity-40]="!canCopySelected()" class="px-2.5 py-1 rounded bg-dark-800 text-slate-300 hover:text-brand-cyan hover:bg-slate-700 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed" title="Seçili Öğeyi Kopyala (Ctrl+C)">
-              <span class="text-brand-cyan">📋</span>
-              <span>Kopyala</span>
-            </button>
-            <button (click)="pasteCopiedItem()" [disabled]="!clipboardItem" [class.opacity-40]="!clipboardItem" class="px-2.5 py-1 rounded bg-dark-800 text-slate-300 hover:text-emerald-300 hover:bg-slate-700 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed" title="Panodaki Öğeyi İmlece Yapıştır (Ctrl+V)">
-              <span class="text-emerald-400">📥</span>
-              <span>Yapıştır</span>
-              <span *ngIf="clipboardItem" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            </button>
-            <button 
-              *ngIf="selectedClipIds().length > 0 || selectedOverlayId() || selectedSfxId()"
-              (click)="deleteSelectedItems()" 
-              class="px-2.5 py-1 rounded bg-rose-600/20 text-rose-300 hover:bg-rose-600/40 border border-rose-500/40 text-xs font-semibold flex items-center gap-1 transition-colors shadow-glow-sm cursor-pointer" 
-              title="Seçili Klip, Katman veya Ses Efektini Sil (Del)">
-              <span>🗑</span>
-              <span>Sil (Del)</span>
-            </button>
-            <div class="h-4 w-px bg-slate-700 mx-1"></div>
-            <button (click)="undo()" class="p-1 px-2.5 rounded bg-dark-800 text-slate-400 hover:text-white border border-slate-700 text-xs transition-colors cursor-pointer" title="Geri Al (Ctrl+Z)">
-              ⟲ Geri
-            </button>
-            <button (click)="redo()" class="p-1 px-2.5 rounded bg-dark-800 text-slate-400 hover:text-white border border-slate-700 text-xs transition-colors cursor-pointer" title="İleri Al (Ctrl+Y)">
-              ⟳ İleri
-            </button>
-            <!-- FAZ E: Seçili Klibin Sırasını Sola / Sağa Taşıma Butonları -->
-            <ng-container *ngIf="selectedClipIds().length === 1 && selectedHasKeep()">
-              <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
+          </div>
+
+          <div *ngIf="!bottomLeftCollapsed()" class="h-7 flex items-center justify-between border-b border-[#2B2B2B] bg-[#171717] shrink-0">
+            <div class="flex items-stretch h-full overflow-x-auto no-scrollbar flex-1">
               <button
+                *ngFor="let pid of dockZones().bottomLeft"
                 type="button"
-                (click)="moveSelectedClipOrder(-1)"
-                class="px-2 py-1 rounded bg-dark-800 hover:bg-brand-cyan/20 text-slate-300 hover:text-brand-cyan border border-slate-700 hover:border-brand-cyan/50 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                title="Seçili Klibi Sola Taşı (Önceki Kliple Yer Değiştir)">
-                <span>⬅️</span>
-                <span class="text-[11px]">Sola Taşı</span>
+                draggable="true"
+                (dragstart)="onPanelTabDragStart($event, pid)"
+                (dragend)="onPanelTabDragEnd()"
+                (dragover)="onDockZoneDragOver($event, 'bottomLeft')"
+                (drop)="onDockZoneDrop($event, 'bottomLeft', pid)"
+                (click)="selectZoneTab('bottomLeft', pid)"
+                [ngClass]="zoneActivePanel().bottomLeft === pid ? 'text-white border-b-2 border-b-[#4A88E5] bg-[#1D1D1D] font-medium' : 'text-[#8E8E8E] hover:text-[#CCCCCC] border-b-2 border-b-transparent'"
+                class="px-2.5 h-full text-[11px] flex items-center gap-1.5 whitespace-nowrap cursor-grab active:cursor-grabbing border-r border-[#262626] transition-colors"
+                [title]="panelMeta[pid].label + ' (Taşımak için sürükleyin)'">
+                <span class="truncate">{{ panelMeta[pid].label }}</span>
               </button>
-              <button
-                type="button"
-                (click)="moveSelectedClipOrder(1)"
-                class="px-2 py-1 rounded bg-dark-800 hover:bg-brand-cyan/20 text-slate-300 hover:text-brand-cyan border border-slate-700 hover:border-brand-cyan/50 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                title="Seçili Klibi Sağa Taşı (Sonraki Kliple Yer Değiştir)">
-                <span class="text-[11px]">Sağa Taşı</span>
-                <span>➡️</span>
+            </div>
+            <div class="flex items-center px-1 gap-0.5 shrink-0">
+              <button *ngIf="dockZones().bottomLeft.length > 0" type="button" (click)="floatPanel(zoneActivePanel().bottomLeft)" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#7A7A7A] hover:text-white flex items-center justify-center cursor-pointer" title="Bu paneli serbest pencere yap">
+                <app-nle-icon name="external-link" [size]="11" />
               </button>
+              <button type="button" (click)="bottomLeftCollapsed.set(true); saveNleLayoutPrefs()" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#7A7A7A] hover:text-white flex items-center justify-center cursor-pointer" title="Paneli Daralt">
+                <app-nle-icon name="panel-left" [size]="11" />
+              </button>
+            </div>
+          </div>
+
+          <div [class.hidden]="bottomLeftCollapsed()" class="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+            <div *ngIf="dockZones().bottomLeft.length === 0" class="flex-1 flex flex-col items-center justify-center p-4 text-center text-[11px] text-[#7A7A7A]">
+              <p>Buradaki tüm paneller taşındı. Sekmeleri buraya sürükleyebilirsiniz.</p>
+            </div>
+            <ng-container *ngIf="dockZones().bottomLeft.length > 0">
+              <ng-container [ngTemplateOutlet]="getPanelTemplate(zoneActivePanel().bottomLeft)"></ng-container>
             </ng-container>
-            <button 
-              *ngIf="selectedClipIds().length > 1" 
-              (click)="mergeSelectedClips()" 
-              class="px-2.5 py-1 rounded bg-emerald-600/30 text-emerald-300 hover:bg-emerald-600/50 border border-emerald-500/40 text-xs font-semibold flex items-center gap-1 shadow-glow-sm transition-colors cursor-pointer" 
-              title="Seçili Klipleri Birleştir (M)">
-              <span>🔗</span> Birleştir (M)
-            </button>
-            <button 
-              *ngIf="retakeCount() > 0" 
-              (click)="deleteRetakeCuts()" 
-              class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border border-amber-500/40 font-semibold text-xs shadow-glow-sm flex items-center gap-1.5 transition-all cursor-pointer" 
-              title="Hatalı Tekrar (Retake) Kesimlerini İptal Et">
-              <span>🔄</span>
-              <span>{{ retakeCount() }} Retake'i Geri Al</span>
-            </button>
-            <button 
-              *ngIf="uncertainRetakeCount() > 0" 
-              (click)="deleteUncertainRetakeCuts()" 
-              class="px-2.5 py-1 rounded bg-orange-600/25 text-orange-300 hover:bg-orange-600/40 border border-orange-500/50 font-semibold text-xs shadow-glow-sm flex items-center gap-1.5 transition-all cursor-pointer" 
-              title="3-Aşamalı Doğrulama Sonrası Belirsiz Kalan (Koyu Turuncu) Retake Kesimlerini İptal Et">
-              <span>🟠</span>
-              <span>{{ uncertainRetakeCount() }} Belirsiz Retake'i Geri Al</span>
-            </button>
+          </div>
+        </aside>
 
-            <!-- Toplu Kesim İnce Ayar (Milisaniye Trim) Butonu -->
-            <button 
-              *ngIf="autoCuts().length > 0"
-              (click)="openCutAdjustModal()" 
-              class="px-2.5 py-1 rounded bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 border border-indigo-500/40 font-semibold text-xs shadow-glow-sm flex items-center gap-1.5 transition-all cursor-pointer" 
-              title="Tüm Otomatik Kesimlerin Başlangıç ve Bitiş Sürelerini Milisaniye Bazında Kaydır / Genişlet">
-              <span>⏱️</span>
-              <span>Kesim Payı Ayarla</span>
-            </button>
+        <!-- Sol Alt Dikey Ayraç -->
+        <div (mousedown)="startLayoutResize($event, 'bottomLeft')" class="nle-splitter-v shrink-0" title="Genişliği ayarlamak için sürükleyin"></div>
 
-            <!-- Kesimleri Geri Al Dropdown Menüsü -->
-            <div class="relative inline-block" *ngIf="autoCuts().length > 0">
-              <button 
-                type="button"
-                (click)="showRestoreDropdown.set(!showRestoreDropdown())" 
-                class="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40 font-semibold text-xs shadow-glow-sm flex items-center gap-1.5 transition-all cursor-pointer" 
-                title="Otomatik Kesimleri Kategoriye Göre Geri Al">
-                <span>✂️↶</span>
-                <span>Kesimleri Geri Al</span>
-                <span class="text-[9px] px-1 py-0.2 bg-rose-950/80 rounded-full font-mono text-rose-200 border border-rose-800/50">{{ autoCuts().length }}</span>
-                <span class="text-[8px] opacity-70">▼</span>
+        <!-- Premiere / FilmCraft 32px Dikey Araç Çubuğu -->
+        <nav class="w-[32px] shrink-0 bg-[#181818] border-r-2 border-black flex flex-col items-center py-1 gap-0.5 select-none overflow-y-auto no-scrollbar" aria-label="Kurgu Araçları">
+          <button type="button" (click)="clearAllSelections()" class="w-6 h-[22px] shrink-0 rounded-[2px] bg-[#2F6BDF] text-white flex items-center justify-center cursor-pointer" title="Seçim Aracı (V / Esc)">
+            <app-nle-icon name="pointer" [size]="12" />
+          </button>
+          <button type="button" (click)="addSplitMarker()" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Jilet / İmleçten Böl (B)">
+            <app-nle-icon name="scissors" [size]="12" />
+          </button>
+          <button type="button" (click)="rippleDeleteLeft()" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Soldakini Kırp & Birleştir (X)">
+            <app-nle-icon name="trim-left" [size]="12" />
+          </button>
+          <button type="button" (click)="rippleDeleteRight()" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Sağdakini Kırp & Birleştir (N)">
+            <app-nle-icon name="trim-right" [size]="12" />
+          </button>
+
+          <div class="w-4 h-px bg-[#2C2C2C] my-0.5 shrink-0"></div>
+
+          <button type="button" (click)="copySelectedItem()" [disabled]="!canCopySelected()" [class.opacity-35]="!canCopySelected()" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#9E9E9E] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer disabled:cursor-not-allowed" title="Kopyala (Ctrl+C)">
+            <app-nle-icon name="copy" [size]="12" />
+          </button>
+          <button type="button" (click)="pasteCopiedItem()" [disabled]="!clipboardItem" [class.opacity-35]="!clipboardItem" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#9E9E9E] hover:text-white hover:bg-[#2A2A2A] relative flex items-center justify-center cursor-pointer disabled:cursor-not-allowed" title="Yapıştır (Ctrl+V)">
+            <app-nle-icon name="paste" [size]="12" />
+            <span *ngIf="clipboardItem" class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#4A88E5]"></span>
+          </button>
+          <button *ngIf="selectedClipIds().length > 0 || selectedOverlayId() || selectedOverlayIds().length > 0 || selectedSfxId() || selectedSfxIds().length > 0 || selectedSubtitle() || selectedSubtitleIds().length > 0" type="button" (click)="deleteSelectedItems()" class="w-6 h-[22px] shrink-0 rounded-[2px] text-rose-400 hover:bg-[#3A2226] flex items-center justify-center cursor-pointer" title="Sil (Del)">
+            <app-nle-icon name="trash" [size]="12" />
+          </button>
+
+          <div class="w-4 h-px bg-[#2C2C2C] my-0.5 shrink-0"></div>
+
+          <button type="button" (click)="addTextOverlay()" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Yazı Katmanı Ekle (T)">
+            <app-nle-icon name="type" [size]="12" />
+          </button>
+          <button type="button" (click)="triggerAssetUpload('pip')" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Görsel / PiP Katmanı Yükle">
+            <app-nle-icon name="image" [size]="12" />
+          </button>
+          <button type="button" (click)="triggerAssetUpload('broll')" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="B-Roll Video Katmanı Ekle">
+            <app-nle-icon name="film" [size]="12" />
+          </button>
+          <button type="button" (click)="triggerAssetUpload('v1')" class="w-6 h-[22px] shrink-0 rounded-[2px] text-[#B8B8B8] hover:text-white hover:bg-[#2A2A2A] flex items-center justify-center cursor-pointer" title="Ana Kanala (V1) Klip Birleştir">
+            <app-nle-icon name="plus" [size]="12" />
+          </button>
+        </nav>
+
+        <!-- 5. SAĞ ALT DOCK: FilmCraft / Premiere Pro Çok Kanallı Timeline -->
+        <section
+          (mousedown)="activePanel.set('timeline')"
+          [class.nle-dock-active]="activePanel() === 'timeline'"
+          class="nle-dock flex-1 min-w-0 flex flex-col bg-[#141414] select-none overflow-hidden">
+
+          <!-- FilmCraft h-7 Timeline Üst Başlık & Eşit Yükseklikte (h-5) Kontroller -->
+          <div class="h-7 pl-0 pr-2 bg-[#171717] border-b border-[#2B2B2B] flex items-center justify-between gap-2 shrink-0 select-none">
+            <div class="flex items-center gap-1.5 min-w-0 h-full">
+              <div class="px-2.5 h-full flex items-center text-[11px] font-medium text-white bg-[#1D1D1D] border-b-2 border-b-[#4A88E5] border-r border-[#262626]">
+                Timeline
+              </div>
+              <span class="nle-timecode text-[11px] text-[#4A88E5] font-medium pl-1">
+                {{ (isAnyRippleActive() ? getVisTimeFromRawTime(currentTime()) : currentTime()) | duration }}
+              </span>
+
+              <div class="h-3.5 w-px bg-[#2C2C2C] mx-0.5"></div>
+
+              <button type="button" (click)="undo()" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#9E9E9E] hover:text-white inline-flex items-center justify-center cursor-pointer" title="Geri Al (Ctrl+Z)">
+                <app-nle-icon name="undo" [size]="11" />
               </button>
-              
-              <!-- Dropdown Panel -->
-              <div *ngIf="showRestoreDropdown()" (click)="$event.stopPropagation()" class="absolute left-0 top-full mt-1.5 w-64 bg-dark-900/98 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl z-50 p-1.5 space-y-1 text-xs animate-in fade-in zoom-in-95 duration-100">
-                <div class="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 flex items-center justify-between">
-                  <span>Geri Alma Seçenekleri</span>
-                  <button type="button" (click)="showRestoreDropdown.set(false)" class="text-slate-500 hover:text-white">✕</button>
+              <button type="button" (click)="redo()" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#9E9E9E] hover:text-white inline-flex items-center justify-center cursor-pointer" title="İleri Al (Ctrl+Y)">
+                <app-nle-icon name="redo" [size]="11" />
+              </button>
+
+              <!-- Tek Klip Sıra / Çoklu Birleştir -->
+              <ng-container *ngIf="selectedClipIds().length === 1 && selectedHasKeep()">
+                <div class="h-3.5 w-px bg-[#2C2C2C] mx-0.5"></div>
+                <button type="button" (click)="moveSelectedClipOrder(-1)" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#CCCCCC] inline-flex items-center justify-center cursor-pointer" title="Klibi Sola Taşı">
+                  <app-nle-icon name="move-left" [size]="11" />
+                </button>
+                <button type="button" (click)="moveSelectedClipOrder(1)" class="w-5 h-5 rounded-[2px] hover:bg-[#2A2A2A] text-[#CCCCCC] inline-flex items-center justify-center cursor-pointer" title="Klibi Sağa Taşı">
+                  <app-nle-icon name="move-right" [size]="11" />
+                </button>
+              </ng-container>
+              <button
+                *ngIf="selectedClipIds().length > 1"
+                type="button"
+                (click)="mergeSelectedClips()"
+                class="h-5 px-2 rounded-[2px] bg-[#262626] hover:bg-[#4A88E5] text-white border border-[#333333] text-[10px] font-medium inline-flex items-center gap-1 leading-none cursor-pointer"
+                title="Seçili Klipleri Birleştir (M)">
+                <app-nle-icon name="link" [size]="10" />
+                <span>Birleştir</span>
+              </button>
+            </div>
+
+            <!-- Sağ: Mıknatıs, Kesimler Menüsü, Katman & Zoom -->
+            <div class="flex items-center gap-1 shrink-0" (click)="$event.stopPropagation()">
+              <!-- Kesimler Popover -->
+              <div class="relative flex items-center gap-1">
+                <button
+                  type="button"
+                  (click)="showCutsMenu.set(!showCutsMenu())"
+                  [ngClass]="showCutsMenu() ? 'bg-[#2C2C2C] text-white border-[#4A88E5]' : 'bg-[#242424] text-[#B8B8B8] border-[#303030] hover:text-white'"
+                  class="h-5 px-2 rounded-[2px] border text-[10px] font-medium inline-flex items-center gap-1 leading-none cursor-pointer"
+                  title="AI, Retake, Sessizlik ve Manuel Kesimleri Yönet">
+                  <app-nle-icon name="sliders" [size]="10" />
+                  <span>Kesimler</span>
+                  <span *ngIf="autoCuts().length > 0" class="nle-timecode text-[9px] text-[#4A88E5]">{{ autoCuts().length }}</span>
+                  <app-nle-icon name="chevron-down" [size]="9" />
+                </button>
+
+                <button
+                  *ngIf="retakeCount() > 0"
+                  type="button"
+                  (click)="deleteRetakeCuts()"
+                  class="hidden 2xl:inline-flex h-5 px-2 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#D8B46A] border border-[#353535] text-[10px] items-center gap-1 leading-none cursor-pointer"
+                  title="Tespit edilen Retake kesimlerini geri al">
+                  <app-nle-icon name="rotate-ccw" [size]="10" />
+                  <span>{{ retakeCount() }} Retake</span>
+                </button>
+
+                <div *ngIf="showCutsMenu()" class="absolute right-0 top-full mt-1 w-72 bg-[#1D1D1D] border border-[#303030] rounded-[2px] shadow-2xl z-50 p-2 space-y-2 text-[11px]">
+                  <div class="flex items-center justify-between border-b border-[#2C2C2C] pb-1">
+                    <span class="font-medium text-white">Kesim Görünümü &amp; Sıkıştırma</span>
+                    <button type="button" (click)="showCutsMenu.set(false)" class="text-[#7A7A7A] hover:text-white cursor-pointer"><app-nle-icon name="x" [size]="11" /></button>
+                  </div>
+                  <div class="grid grid-cols-2 gap-1 text-[10px]">
+                    <button type="button" (click)="rippleAi.set(!rippleAi())" [ngClass]="rippleAi() ? 'bg-[#4A88E5]/20 text-[#8AB8F5] border-[#4A88E5]' : 'bg-[#141414] text-[#9E9E9E] border-[#2C2C2C]'" class="px-2 py-1 rounded-[2px] border text-left cursor-pointer">
+                      AI Sessizlik: {{ rippleAi() ? 'Sıkışık' : 'Açık' }}
+                    </button>
+                    <button type="button" (click)="rippleRetake.set(!rippleRetake())" [ngClass]="rippleRetake() ? 'bg-[#4A88E5]/20 text-[#8AB8F5] border-[#4A88E5]' : 'bg-[#141414] text-[#9E9E9E] border-[#2C2C2C]'" class="px-2 py-1 rounded-[2px] border text-left cursor-pointer">
+                      Retake: {{ rippleRetake() ? 'Sıkışık' : 'Açık' }}
+                    </button>
+                    <button type="button" (click)="rippleUncertainRetake.set(!rippleUncertainRetake())" [ngClass]="rippleUncertainRetake() ? 'bg-[#4A88E5]/20 text-[#8AB8F5] border-[#4A88E5]' : 'bg-[#141414] text-[#9E9E9E] border-[#2C2C2C]'" class="px-2 py-1 rounded-[2px] border text-left cursor-pointer">
+                      Belirsiz: {{ rippleUncertainRetake() ? 'Sıkışık' : 'Açık' }}
+                    </button>
+                    <button type="button" (click)="rippleManual.set(!rippleManual())" [ngClass]="rippleManual() ? 'bg-[#4A88E5]/20 text-[#8AB8F5] border-[#4A88E5]' : 'bg-[#141414] text-[#9E9E9E] border-[#2C2C2C]'" class="px-2 py-1 rounded-[2px] border text-left cursor-pointer">
+                      Manuel: {{ rippleManual() ? 'Sıkışık' : 'Açık' }}
+                    </button>
+                  </div>
+                  <div *ngIf="autoCuts().length > 0" class="border-t border-[#2C2C2C] pt-1.5 space-y-1">
+                    <button type="button" (click)="openCutAdjustModal(); showCutsMenu.set(false)" class="w-full px-2 py-1 rounded-[2px] bg-[#262626] hover:bg-[#303030] text-left text-[#DCDCDC] flex justify-between cursor-pointer">
+                      <span>Kesim Payı Ayarla (ms)...</span><span class="nle-timecode text-[10px] text-[#7A7A7A]">Trim</span>
+                    </button>
+                    <button *ngIf="retakeCount() > 0" type="button" (click)="deleteRetakeCuts(); showCutsMenu.set(false)" class="w-full px-2 py-1 rounded-[2px] hover:bg-[#2A2A2A] text-left text-[#D8B46A] flex justify-between cursor-pointer">
+                      <span>Tüm Retake Kesimlerini Geri Al</span><span class="nle-timecode text-[10px]">{{ retakeCount() }}</span>
+                    </button>
+                    <button *ngIf="uncertainRetakeCount() > 0" type="button" (click)="deleteUncertainRetakeCuts(); showCutsMenu.set(false)" class="w-full px-2 py-1 rounded-[2px] hover:bg-[#2A2A2A] text-left text-[#D8B46A] flex justify-between cursor-pointer">
+                      <span>Belirsiz Retake Kesimlerini Geri Al</span><span class="nle-timecode text-[10px]">{{ uncertainRetakeCount() }}</span>
+                    </button>
+                    <button type="button" (click)="restoreCutsByScope('short'); showCutsMenu.set(false)" class="w-full px-2 py-1 rounded-[2px] hover:bg-[#2A2A2A] text-left text-[#CCCCCC] flex justify-between cursor-pointer">
+                      <span>1sn Altı Nefes Kesimlerini Geri Al</span><span class="nle-timecode text-[10px] text-[#8E8E8E]">{{ shortCuts().length }}</span>
+                    </button>
+                    <button type="button" (click)="restoreCutsByScope('long'); showCutsMenu.set(false)" class="w-full px-2 py-1 rounded-[2px] hover:bg-[#2A2A2A] text-left text-[#CCCCCC] flex justify-between cursor-pointer">
+                      <span>1sn Üstü Duraklamaları Geri Al</span><span class="nle-timecode text-[10px] text-[#8E8E8E]">{{ longCuts().length }}</span>
+                    </button>
+                    <button type="button" (click)="restoreCutsByScope('all'); showCutsMenu.set(false)" class="w-full px-2 py-1 rounded-[2px] hover:bg-[#3A2226] text-left text-rose-300 flex justify-between cursor-pointer">
+                      <span>Tüm Otomatik Kesimleri Geri Al</span><span class="nle-timecode text-[10px]">{{ autoCuts().length }}</span>
+                    </button>
+                  </div>
                 </div>
-                <button 
-                  type="button"
-                  (click)="restoreCutsByScope('short'); showRestoreDropdown.set(false)" 
-                  class="w-full text-left px-2.5 py-2 rounded-lg hover:bg-rose-500/20 text-slate-200 hover:text-rose-200 flex items-center justify-between transition-colors cursor-pointer group">
-                  <div class="flex flex-col">
-                    <span class="font-medium group-hover:text-rose-300">💨 Sadece Kısaları Geri Al</span>
-                    <span class="text-[10px] text-slate-400">1 saniyeden kısa nefes kesimleri</span>
-                  </div>
-                  <span class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-amber-300 border border-slate-700">{{ shortCuts().length }}</span>
+              </div>
+
+              <button
+                type="button"
+                (click)="timelineSnapEnabled.set(!timelineSnapEnabled())"
+                [ngClass]="timelineSnapEnabled() ? 'bg-[#4A88E5]/20 text-[#4A88E5] border-[#4A88E5]' : 'bg-[#242424] text-[#8E8E8E] border-[#303030] hover:text-white'"
+                class="w-5 h-5 rounded-[2px] border inline-flex items-center justify-center cursor-pointer"
+                title="Mıknatıs / Manyetik Hizalama (S)">
+                <app-nle-icon name="magnet" [size]="11" />
+              </button>
+
+              <button type="button" (click)="addTrackLane()" class="h-5 px-1.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#B8B8B8] hover:text-white border border-[#303030] text-[10px] inline-flex items-center gap-1 leading-none cursor-pointer" title="Yeni Katman Kanalı Ekle">
+                <app-nle-icon name="plus" [size]="10" />
+                <span class="hidden xl:inline">Katman</span>
+              </button>
+
+              <div class="h-5 flex items-center gap-1 bg-[#141414] px-1.5 rounded-[2px] border border-[#2C2C2C]">
+                <button type="button" (click)="setTimelineZoomAnchored(1)" class="w-4 h-4 text-[#8E8E8E] hover:text-white inline-flex items-center justify-center cursor-pointer" title="Ekrana Sığdır (F)">
+                  <app-nle-icon name="fit" [size]="10" />
                 </button>
-                <button 
-                  type="button"
-                  (click)="restoreCutsByScope('long'); showRestoreDropdown.set(false)" 
-                  class="w-full text-left px-2.5 py-2 rounded-lg hover:bg-rose-500/20 text-slate-200 hover:text-rose-200 flex items-center justify-between transition-colors cursor-pointer group">
-                  <div class="flex flex-col">
-                    <span class="font-medium group-hover:text-rose-300">⏳ Sadece Uzunları Geri Al</span>
-                    <span class="text-[10px] text-slate-400">1 saniyeden uzun duraklamalar</span>
-                  </div>
-                  <span class="px-1.5 py-0.5 rounded bg-dark-800 text-[10px] font-mono text-sky-300 border border-slate-700">{{ longCuts().length }}</span>
+                <button type="button" (click)="zoomOut()" class="w-4 h-4 text-[#8E8E8E] hover:text-white inline-flex items-center justify-center cursor-pointer" title="Uzaklaştır (-)">
+                  <app-nle-icon name="zoom-out" [size]="10" />
                 </button>
-                <div class="h-px bg-slate-800 my-1"></div>
-                <button 
-                  type="button"
-                  (click)="restoreCutsByScope('all'); showRestoreDropdown.set(false)" 
-                  class="w-full text-left px-2.5 py-2 rounded-lg hover:bg-rose-600/30 text-rose-300 hover:text-rose-100 flex items-center justify-between transition-colors cursor-pointer">
-                  <span class="font-bold">🚫 Tüm Kesimleri Geri Al</span>
-                  <span class="px-1.5 py-0.5 rounded bg-rose-950 text-[10px] font-mono text-rose-300 border border-rose-800">{{ autoCuts().length }}</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  [ngModel]="zoomSliderValue()"
+                  (ngModelChange)="onZoomSliderChange($event)"
+                  class="w-16 xl:w-20 cursor-pointer"
+                  title="Zoom (Ctrl + Tekerlek imleç odaklı)" />
+                <button type="button" (click)="zoomIn()" class="w-4 h-4 text-[#8E8E8E] hover:text-white inline-flex items-center justify-center cursor-pointer" title="Yakınlaştır (+)">
+                  <app-nle-icon name="zoom-in" [size]="10" />
                 </button>
+                <span class="nle-timecode text-[10px] text-[#8E8E8E] min-w-[28px] text-right leading-none">{{ timelineZoom() >= 10 ? timelineZoom().toFixed(0) : timelineZoom().toFixed(1) }}x</span>
               </div>
             </div>
           </div>
-
-          <!-- Orta: Görünüm Filtreleri -->
-          <div class="flex items-center gap-1 text-[11px]">
-            <button (click)="rippleAi.set(!rippleAi())" [ngClass]="rippleAi() ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-dark-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border transition-colors cursor-pointer" title="AI Kesimlerini Sıkıştır/Genişlet">
-              🤖 AI {{ rippleAi() ? 'Sıkışık' : 'Açık' }}
-            </button>
-            <button (click)="rippleRetake.set(!rippleRetake())" [ngClass]="rippleRetake() ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-dark-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border transition-colors cursor-pointer" title="Retake Kesimlerini Sıkıştır/Genişlet">
-              🔄 Retake {{ rippleRetake() ? 'Sıkışık' : 'Açık' }}
-            </button>
-            <button (click)="rippleUncertainRetake.set(!rippleUncertainRetake())" [ngClass]="rippleUncertainRetake() ? 'bg-orange-600/25 text-orange-300 border-orange-500/50' : 'bg-dark-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border transition-colors cursor-pointer" title="Belirsiz (Koyu Turuncu) Retake Kesimlerini Sıkıştır/Genişlet">
-              🟠 Belirsiz {{ rippleUncertainRetake() ? 'Sıkışık' : 'Açık' }}
-            </button>
-            <button (click)="rippleManual.set(!rippleManual())" [ngClass]="rippleManual() ? 'bg-purple-500/20 text-purple-300 border-purple-500/40' : 'bg-dark-800 text-slate-400 border-slate-700'" class="px-2 py-0.5 rounded border transition-colors cursor-pointer" title="Manuel Kesimleri Sıkıştır/Genişlet">
-              🖐 Manuel {{ rippleManual() ? 'Sıkışık' : 'Açık' }}
-            </button>
-          </div>
-
-          <!-- Sağ: Mıknatıs, Zoom Slider ve Hızlı Ekleme -->
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              (click)="timelineSnapEnabled.set(!timelineSnapEnabled())"
-              [ngClass]="timelineSnapEnabled() ? 'bg-brand-cyan/20 text-brand-cyan border-brand-cyan/50 shadow-glow-sm' : 'bg-dark-800 text-slate-400 border-slate-700 hover:text-slate-200'"
-              class="px-2 py-0.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer"
-              title="Manyetik Hizalama / Mıknatıs Aç-Kapat (Sürüklerken Alt tuşuna basılı tutarak da geçici kapatabilirsiniz)">
-              <span>🧲</span>
-              <span>{{ timelineSnapEnabled() ? 'Mıknatıs Açık' : 'Serbest' }}</span>
-            </button>
-
-            <div class="flex items-center gap-1.5 bg-dark-800 px-2 py-0.5 rounded-lg border border-slate-700">
-              <button (click)="zoomOut()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer" title="Uzaklaştır">🔍-</button>
-              <input 
-                type="range" 
-                min="0" 
-                max="100" 
-                step="0.5" 
-                [ngModel]="zoomSliderValue()" 
-                (ngModelChange)="onZoomSliderChange($event)" 
-                class="w-24 h-1 accent-brand-cyan cursor-pointer" 
-                title="Kare düzeyine kadar yakınlaşır (Ctrl + Tekerlek imleç odaklı)" />
-              <button (click)="zoomIn()" class="text-slate-400 hover:text-white text-xs px-1 cursor-pointer" title="Yakınlaştır">🔍+</button>
-              <span class="text-[10px] font-mono text-slate-300 ml-1 min-w-[34px] text-right">{{ timelineZoom() >= 10 ? timelineZoom().toFixed(0) : timelineZoom().toFixed(1) }}x</span>
-            </div>
-
-            <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
-
-            <button (click)="addTrackLane()" class="px-2 py-1 rounded bg-dark-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer" title="Yeni Boş Katman Kanalı Ekle">
-              <span>+</span>
-              <span>Katman</span>
-            </button>
-            <button (click)="addTextOverlay()" class="px-2.5 py-1 rounded bg-brand-cyan text-slate-900 font-bold hover:bg-cyan-400 border border-cyan-500 shadow-glow-sm text-xs flex items-center gap-1 transition-all cursor-pointer" title="Zaman çizgisine yazı katmanı ekle (T)">
-              <span class="font-black">T</span>
-              <span>Yazı</span>
-            </button>
-            <button (click)="triggerAssetUpload('pip')" class="px-2.5 py-1 rounded bg-purple-500 text-white font-bold hover:bg-purple-400 border border-purple-400 shadow-glow-sm text-xs flex items-center gap-1 transition-all cursor-pointer" title="Dışarıdan görsel veya PiP katman yükle">
-              <span>🖼️</span>
-              <span>Görsel</span>
-            </button>
-            <button (click)="triggerAssetUpload('broll')" class="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 border border-emerald-400 shadow-glow-sm text-xs flex items-center gap-1 transition-all cursor-pointer" title="Dışarıdan video yükleyip imlecin olduğu saniyeye taşınabilir/boyutlandırılabilir video katmanı olarak ekle">
-              <span>🎬</span>
-              <span>+ Video</span>
-            </button>
-            <button (click)="triggerAssetUpload('v1')" class="px-2.5 py-1 rounded bg-sky-600 text-white font-bold hover:bg-sky-500 border border-sky-400 shadow-glow-sm text-xs flex items-center gap-1 transition-all cursor-pointer" title="Ana video kanalına (V1) ayrı klip yükleyip birleştir">
-              <span>➕</span>
-              <span>V1 Klip</span>
-            </button>
-          </div>
-        </div>
 
         <!-- Çok Kanallı Zaman Çizelgesi Gövdesi (Sol Sabit Başlıklar + Sağ Kaydırılabilir Alan) -->
         <div class="flex-1 flex overflow-hidden relative">
           
-          <!-- 1. SOL SABİT KATMAN BAŞLIKLARI (Track Headers Panel - Dikey Scroll & Yükseklik Sağ Tarafla %100 Senkron) -->
-          <div class="w-32 md:w-36 shrink-0 bg-dark-900 border-r border-slate-800 flex flex-col z-30 select-none shadow-lg overflow-hidden">
+          <!-- 1. SOL SABİT KATMAN BAŞLIKLARI (FilmCraft 148px Net Başlıklar) -->
+          <div class="w-36 md:w-[148px] shrink-0 bg-[#191919] border-r border-[#2B2B2B] flex flex-col z-30 select-none overflow-hidden">
             <!-- Cetvel Köşesi -->
-            <div class="h-7 shrink-0 border-b border-slate-800/90 px-2.5 flex items-center justify-between bg-dark-950 text-[10px] font-mono text-slate-400">
-              <span class="font-bold text-slate-300 flex items-center gap-1">
-                <span>🎬</span> KANALLAR
-              </span>
-              <div class="flex items-center gap-0.5">
-                <button (click)="addTrackLane()" class="px-1.5 py-0.5 rounded bg-dark-800 hover:bg-slate-700 text-sky-400 border border-slate-700 hover:text-white transition-colors text-[9px] font-bold cursor-pointer" title="Yeni Katman Kanalı Ekle">
-                  + Katman
-                </button>
-              </div>
+            <div class="h-6 shrink-0 border-b border-[#2B2B2B] px-1.5 flex items-center justify-between bg-[#141414] text-[10px] text-[#8E8E8E]">
+              <span class="font-medium text-[#B8B8B8]">KANALLAR</span>
+              <button type="button" (click)="addTrackLane()" class="px-1.5 py-0.5 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#CCCCCC] border border-[#323232] text-[9px] cursor-pointer" title="Yeni Katman Kanalı Ekle">
+                +
+              </button>
             </div>
 
-            <div #leftTrackHeadersBody class="flex-1 overflow-hidden flex flex-col pb-3">
-              <!-- Altyazı Kanalı Başlığı -->
+            <div #leftTrackHeadersBody class="flex-1 overflow-hidden flex flex-col pb-2">
+              <!-- Altyazı Kanalı Başlığı (C1) -->
               <div
                 [style.height.px]="trackHeights().subtitle"
                 (dblclick)="toggleTrackHeight('subtitle')"
-                class="relative shrink-0 border-b border-slate-800/70 px-2 flex items-center justify-between text-xs bg-dark-900/40 hover:bg-dark-800/60 transition-colors shadow-md z-10"
-                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
-                <span class="text-[10px] font-bold text-amber-400">💬 Altyazı</span>
-                <button 
-                  type="button"
-                  (click)="toggleSubtitles()" 
-                  [title]="showSubtitles() ? 'Altyazıyı Devre Dışı Bırak (Renderda Çıkmaz)' : 'Altyazıyı Etkinleştir (Renderda Çıkar)'"
-                  class="px-1.5 py-0.5 rounded text-[9px] font-bold transition-colors cursor-pointer border"
-                  [ngClass]="showSubtitles() ? 'text-amber-300 bg-amber-400/20 border-amber-400/40 hover:bg-amber-400/30' : 'text-slate-500 bg-dark-800 border-slate-700 hover:text-slate-300'">
-                  {{ showSubtitles() ? 'Açık' : 'Kapalı' }}
-                </button>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'subtitle')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
-              </div>
-
-              <!-- Overlay Katman Başlıkları (T3, T2, T1) - CapCut Stili Kontroller -->
-              <div 
-                *ngFor="let trackNum of overlayTrackNumbers()" 
-                [style.height.px]="getOverlayTrackHeight(trackNum)"
-                (dblclick)="toggleTrackHeight('overlay', trackNum)"
-                class="relative shrink-0 border-b border-slate-800/70 px-2 flex items-center justify-between text-xs bg-dark-900/90 hover:bg-dark-800/60 transition-colors group"
+                class="relative shrink-0 border-b border-[#262626] px-1.5 flex items-center justify-between text-xs bg-[#191919] hover:bg-[#222222] transition-colors z-10"
                 title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
                 <div class="flex items-center gap-1 min-w-0">
-                  <span class="w-4 h-4 rounded flex items-center justify-center text-[9px] font-black shrink-0 bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                  <span class="w-4 h-4 rounded-[2px] shrink-0 flex items-center justify-center text-[8px] font-semibold bg-[#4A3A66]/70 text-[#C5B3E6]">C1</span>
+                  <span class="text-[10px] font-medium text-[#CCCCCC] whitespace-nowrap">Altyazı</span>
+                </div>
+                <button
+                  type="button"
+                  (click)="toggleSubtitles()"
+                  [title]="showSubtitles() ? 'Altyazıyı Gizle' : 'Altyazıyı Göster'"
+                  class="w-4 h-4 rounded-[2px] flex items-center justify-center cursor-pointer"
+                  [ngClass]="showSubtitles() ? 'text-[#4A88E5] hover:bg-[#2A2A2A]' : 'text-[#666666] hover:text-[#CCCCCC]'">
+                  <app-nle-icon [name]="showSubtitles() ? 'eye' : 'eye-off'" [size]="10" />
+                </button>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'subtitle')" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5]"></div>
+              </div>
+
+              <!-- Overlay Katman Başlıkları (T1..Tn) -->
+              <div
+                *ngFor="let trackNum of overlayTrackNumbers()"
+                [style.height.px]="getOverlayTrackHeight(trackNum)"
+                (dblclick)="toggleTrackHeight('overlay', trackNum)"
+                class="relative shrink-0 border-b border-[#262626] px-1.5 flex items-center justify-between text-xs bg-[#191919] hover:bg-[#222222] transition-colors group"
+                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
+                <div class="flex items-center gap-1 min-w-0">
+                  <span class="w-4 h-4 rounded-[2px] flex items-center justify-center text-[8px] font-semibold shrink-0 bg-[#732741]/60 text-[#E6A1B8]">
                     T{{ trackNum }}
                   </span>
-                  <span class="text-[10px] font-semibold text-slate-300 truncate" [title]="'Katman #' + trackNum">
+                  <span class="text-[10px] text-[#CCCCCC] whitespace-nowrap" [title]="'Katman #' + trackNum">
                     Katman {{ trackNum }}
                   </span>
                 </div>
 
-                <!-- CapCut Stili Kontroller: Göz (Gizle/Göster), Kilit, Hedefli Sil -->
                 <div class="flex items-center gap-0.5 shrink-0">
-                  <button 
+                  <button
                     type="button"
                     (click)="toggleTrackVisibility(trackNum)"
                     [title]="isTrackHidden(trackNum) ? 'Katmanı Göster' : 'Katmanı Gizle'"
-                    class="w-5 h-5 rounded flex items-center justify-center text-[10px] transition-colors cursor-pointer"
-                    [ngClass]="isTrackHidden(trackNum) ? 'text-rose-400 bg-rose-950/40 border border-rose-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-700/50'">
-                    <span>{{ isTrackHidden(trackNum) ? '🚫' : '👁️' }}</span>
+                    class="w-4 h-4 rounded-[2px] flex items-center justify-center cursor-pointer"
+                    [ngClass]="isTrackHidden(trackNum) ? 'text-rose-400' : 'text-[#8E8E8E] hover:text-white'">
+                    <app-nle-icon [name]="isTrackHidden(trackNum) ? 'eye-off' : 'eye'" [size]="10" />
                   </button>
 
-                  <button 
+                  <button
                     type="button"
                     (click)="toggleTrackLock(trackNum)"
                     [title]="isTrackLocked(trackNum) ? 'Kilidi Aç' : 'Katmanı Kilitle'"
-                    class="w-5 h-5 rounded flex items-center justify-center text-[10px] transition-colors cursor-pointer"
-                    [ngClass]="isTrackLocked(trackNum) ? 'text-amber-400 bg-amber-950/40 border border-amber-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-700/50'">
-                    <span>{{ isTrackLocked(trackNum) ? '🔒' : '🔓' }}</span>
+                    class="w-4 h-4 rounded-[2px] flex items-center justify-center cursor-pointer"
+                    [ngClass]="isTrackLocked(trackNum) ? 'text-[#4A88E5]' : 'text-[#666666] hover:text-[#CCCCCC]'">
+                    <app-nle-icon [name]="isTrackLocked(trackNum) ? 'lock' : 'unlock'" [size]="10" />
                   </button>
 
-                  <button 
+                  <button
                     type="button"
                     (click)="deleteTrackLane(trackNum)"
                     [title]="'Katman #' + trackNum + ' Kanalını Sil'"
-                    class="w-5 h-5 rounded flex items-center justify-center text-[10px] text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer opacity-70 group-hover:opacity-100">
-                    <span>✕</span>
+                    class="w-3.5 h-4 rounded-[2px] flex items-center justify-center text-[#666666] hover:text-rose-400 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity">
+                    <app-nle-icon name="x" [size]="9" />
                   </button>
                 </div>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'overlay', trackNum)" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'overlay', trackNum)" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5]"></div>
               </div>
 
               <!-- Video Kanalı Başlığı (V1) -->
               <div
                 [style.height.px]="audioTrackHeight()"
                 (dblclick)="toggleTrackHeight('v1')"
-                class="relative shrink-0 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-b border-slate-800"
+                class="relative shrink-0 px-1.5 flex items-center justify-between text-xs bg-[#191919] border-b border-[#262626]"
                 title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
-                <div class="flex items-center gap-1.5">
-                  <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="w-4 h-4 rounded-[2px] shrink-0 flex items-center justify-center text-[8px] font-semibold bg-[#2B4F6B] text-[#B3D6EE]">
                     V1
                   </span>
-                  <div class="flex flex-col">
-                    <span class="text-[11px] font-bold text-emerald-400">Ana Video</span>
-                    <span class="text-[9px] text-slate-500 font-mono">{{ clips().length }} Klip</span>
+                  <div class="flex flex-col leading-tight min-w-0">
+                    <span class="text-[10px] font-medium text-[#DCDCDC] truncate">Ana Video</span>
+                    <span class="text-[9px] text-[#7A7A7A] nle-timecode">{{ clips().length }} Klip</span>
                   </div>
                 </div>
-                <span class="text-xs text-emerald-500/70" title="Ses Dalga Formu Aktif">🔊</span>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'v1')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+                <app-nle-icon name="volume" [size]="11" class="text-[#7A7A7A] shrink-0" />
+                <div (mousedown)="onAnyTrackResizeStart($event, 'v1')" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5]"></div>
               </div>
 
               <!-- Arka Plan Müziği Kanalı Başlığı (A1) -->
               <div
                 [style.height.px]="trackHeights().bgm"
                 (dblclick)="toggleTrackHeight('bgm')"
-                class="relative shrink-0 px-2.5 flex items-center justify-between text-xs bg-dark-900/95 border-b border-slate-800 group"
-                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
-                <div class="flex items-center gap-1.5">
-                  <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-black bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                class="relative shrink-0 px-1.5 flex items-center justify-between text-xs bg-[#191919] border-b border-[#262626] group"
+                [title]="'A1 BGM: ' + (bgmUrl() ? bgmTitle() : 'Parça Yok') + ' (Yeniden boyutlandırmak için alt kenarı sürükleyin)'">
+                <div class="flex items-center gap-1 min-w-0">
+                  <span class="w-4 h-4 rounded-[2px] flex items-center justify-center text-[8px] font-semibold bg-[#2E5233] text-[#9ED4A5] shrink-0">
                     A1
                   </span>
-                  <div class="flex flex-col overflow-hidden max-w-[90px]">
-                    <span class="text-[11px] font-bold text-violet-400 truncate">BGM Müzik</span>
-                    <span class="text-[9px] text-slate-400 font-mono truncate" [title]="bgmTitle()">
+                  <div class="flex flex-col overflow-hidden leading-tight">
+                    <span class="text-[10px] font-medium text-[#CCCCCC] truncate">BGM</span>
+                    <span *ngIf="trackHeights().bgm >= 38" class="text-[8px] text-[#7A7A7A] truncate">
                       {{ bgmUrl() ? bgmTitle() : 'Parça Yok' }}
                     </span>
                   </div>
@@ -3045,52 +3293,50 @@ export interface ContextMenuState {
                 <button
                   type="button"
                   (click)="isBgmSelectorOpen.set(true)"
-                  class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 border border-violet-500/40 transition-colors cursor-pointer"
+                  class="w-4 h-4 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#9E9E9E] hover:text-white border border-[#323232] flex items-center justify-center cursor-pointer shrink-0"
                   title="Müzik Seç / Ayarla">
-                  🎵
+                  <app-nle-icon name="music" [size]="9" />
                 </button>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'bgm')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'bgm')" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5]"></div>
               </div>
 
               <!-- Ses Efektleri (SFX) Kanalı Başlığı (A2) -->
               <div
                 [style.height.px]="trackHeights().sfx"
                 (dblclick)="toggleTrackHeight('sfx')"
-                class="relative shrink-0 px-2 flex items-center justify-between gap-1 text-xs bg-dark-900/95 border-b border-slate-800 group"
-                title="Yüksekliği ayarlamak için alt kenarı sürükleyin veya çift tıklayın">
-                <div class="flex items-center gap-1 min-w-0">
+                class="relative shrink-0 px-1.5 flex items-center justify-between gap-1 text-xs bg-[#191919] border-b border-[#262626] group"
+                [title]="'A2 SFX Seviyesi: %' + (sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0))">
+                <div class="flex items-center gap-1 min-w-0 flex-1">
                   <button
                     type="button"
                     (click)="toggleSfxMute($event)"
-                    [ngClass]="sfxMuted() || sfxMasterVolume() <= 0.001 ? 'bg-rose-500/25 text-rose-300 border-rose-500/50' : 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35'"
-                    class="w-5 h-5 shrink-0 rounded flex items-center justify-center text-[10px] font-black border cursor-pointer transition-colors"
-                    [title]="sfxMuted() ? 'Ses Efektlerinin Sesini Aç' : 'Tüm Ses Efektlerini Sessize Al'">
-                    {{ sfxMuted() || sfxMasterVolume() <= 0.001 ? '🔇' : '🔊' }}
+                    [ngClass]="sfxMuted() || sfxMasterVolume() <= 0.001 ? 'bg-[#3A2226] text-rose-300 border-rose-500/40' : 'bg-[#244F5C] text-[#9BD4E4] border-[#316878]'"
+                    class="w-4 h-4 shrink-0 rounded-[2px] flex items-center justify-center border cursor-pointer"
+                    [title]="sfxMuted() ? 'SFX Sesini Aç' : 'Tüm SFX Seslerini Kapat'">
+                    <app-nle-icon [name]="sfxMuted() || sfxMasterVolume() <= 0.001 ? 'volume-x' : 'volume'" [size]="9" />
                   </button>
-                  <div class="flex flex-col overflow-hidden min-w-0">
-                    <span class="text-[9px] font-bold text-amber-400 truncate leading-tight">SFX (%{{ sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0) }})</span>
-                    <input
-                      type="range"
-                      min="0"
-                      max="200"
-                      step="5"
-                      [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
-                      (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
-                      (change)="persistSfxMasterSettings()"
-                      (mousedown)="$event.stopPropagation()"
-                      (click)="$event.stopPropagation()"
-                      title="Genel Ses Efektleri Seviyesi (%0 - %200)"
-                      class="w-16 h-1 bg-slate-700 rounded appearance-none cursor-pointer accent-amber-400 mt-0.5" />
-                  </div>
+                  <span class="text-[9px] font-medium text-[#CCCCCC] shrink-0">A2</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="200"
+                    step="5"
+                    [value]="sfxMuted() ? 0 : (sfxMasterVolume() * 100)"
+                    (input)="onSfxMasterVolumePercentInput($any($event.target).value)"
+                    (change)="persistSfxMasterSettings()"
+                    (mousedown)="$event.stopPropagation()"
+                    (click)="$event.stopPropagation()"
+                    [title]="'Genel SFX Seviyesi: %' + (sfxMuted() ? 0 : (sfxMasterVolume() * 100).toFixed(0))"
+                    class="w-12 flex-1 min-w-0 cursor-pointer" />
                 </div>
                 <button
                   type="button"
-                  (click)="activeTab.set('sfx')"
-                  class="px-1 py-0.5 shrink-0 rounded text-[9px] font-semibold bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer"
+                  (click)="focusDockPanel('sfx')"
+                  class="w-4 h-4 shrink-0 rounded-[2px] bg-[#242424] hover:bg-[#303030] text-[#9E9E9E] hover:text-white border border-[#323232] flex items-center justify-center cursor-pointer"
                   title="SFX Kütüphanesini Aç ({{ sfxClips().length }} SFX)">
-                  +🔊
+                  <app-nle-icon name="plus" [size]="9" />
                 </button>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'sfx')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'sfx')" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5]"></div>
               </div>
             </div>
           </div>
@@ -3101,7 +3347,7 @@ export interface ContextMenuState {
             data-timeline-scroll="true"
             (wheel)="onTimelineWheel($event)"
             (scroll)="onTimelineScroll($event)"
-            class="flex-1 overflow-x-auto overflow-y-auto relative pb-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-dark-900">
+            class="flex-1 overflow-x-auto overflow-y-auto relative pb-2">
             <div 
               #timelineTrack
               id="timelineTrack"
@@ -3109,28 +3355,28 @@ export interface ContextMenuState {
               (click)="seekTimeline($event)"
               (contextmenu)="openTimelineContextMenu($event)"
               [style.width.%]="100 * timelineZoom()"
-              class="relative min-w-full flex flex-col select-none cursor-pointer bg-dark-950 min-h-full">
+              class="relative min-w-full flex flex-col select-none cursor-pointer bg-[#141414] min-h-full">
               
-              <!-- Zaman Cetveli (Timecode Ruler with Ticks - Sticky Top & Viewport Sanallaştırılmış) -->
+              <!-- Zaman Cetveli (Timecode Ruler) -->
               <div 
                 (mousedown)="onRulerMouseDown($event)"
-                class="sticky top-0 shrink-0 h-7 bg-dark-950 border-b border-slate-800 overflow-hidden select-none cursor-pointer z-40">
-                <div class="absolute inset-0 bg-[linear-gradient(to_right,#334155_1px,transparent_1px)] bg-[size:10px_100%] opacity-20 pointer-events-none"></div>
+                class="sticky top-0 shrink-0 h-6 bg-[#141414] border-b border-[#2B2B2B] overflow-hidden select-none cursor-pointer z-40">
+                <div class="absolute inset-0 bg-[linear-gradient(to_right,#262626_1px,transparent_1px)] bg-[size:12px_100%] opacity-60 pointer-events-none"></div>
                 <ng-container *ngFor="let mark of timelineRulerMarks(); trackBy: trackByRulerMark">
-                  <div class="absolute top-0 bottom-0 flex flex-col items-center pointer-events-none -translate-x-1/2" [style.left.%]="mark.percent">
-                    <span class="text-[9px] font-mono text-slate-400 font-semibold pt-0.5 tracking-tight whitespace-nowrap">{{ mark.label }}</span>
-                    <div class="w-px flex-1 bg-slate-700/80 mt-0.5"></div>
+                  <div
+                    class="absolute top-0 bottom-0 flex flex-col pointer-events-none"
+                    [ngClass]="mark.percent === 0 ? 'translate-x-3 items-start' : '-translate-x-1/2 items-center'"
+                    [style.left.%]="mark.percent">
+                    <span class="text-[9px] nle-timecode text-[#8E8E8E] pt-0.5 whitespace-nowrap">{{ mark.label }}</span>
+                    <div class="w-px flex-1 bg-[#333333] mt-0.5"></div>
                   </div>
                 </ng-container>
               </div>
 
-              
-              <!-- Altyazı Kanalı (Subtitle Track - O(1) Pre-Computed Layout) -->
+              <!-- Altyazı Kanalı (C1 - Mat Lavanta) -->
               <div [ngClass]="showSubtitles() ? 'opacity-100' : 'opacity-40'"
                    [style.height.px]="trackHeights().subtitle"
-                   class="relative shrink-0 bg-dark-900/40 border-b border-slate-800/60 overflow-hidden flex items-center hover:bg-dark-900/70 transition-colors">
-                <div class="absolute inset-0 bg-[linear-gradient(to_right,#1e293b_1px,transparent_1px)] bg-[size:50px_100%] opacity-15 pointer-events-none"></div>
-                
+                   class="relative shrink-0 bg-[#161616] border-b border-[#262626] overflow-hidden flex items-center">
                 <div class="absolute left-0 right-0 top-0 bottom-0 overflow-hidden">
                   <div *ngFor="let seg of visibleSubtitleSegments(); trackBy: trackBySubtitleId"
                        [attr.data-marquee-kind]="'subtitle'"
@@ -3139,8 +3385,8 @@ export interface ContextMenuState {
                        (click)="$event.stopPropagation(); selectSubtitle(seg, undefined, $event)"
                        (dblclick)="$event.stopPropagation(); startEditSubtitle(seg)"
                        (contextmenu)="openSubtitleContextMenu($event, seg)"
-                       class="subtitle-segment group absolute top-1 bottom-1 bg-amber-500/20 border border-amber-500/50 rounded flex items-center px-0 box-border min-w-[1px] text-[8px] text-amber-100 overflow-hidden hover:bg-amber-500/40 z-20 cursor-pointer select-none"
-                       [ngClass]="isSelectedSubtitle(seg) ? 'ring-2 ring-brand-cyan bg-amber-500/50 shadow-glow-sm z-30 font-bold' : (editingSubtitleId() === getSubtitleId(seg) ? 'ring-1 ring-white z-30 bg-amber-500/40' : 'cursor-pointer')"
+                       class="subtitle-segment group absolute top-1 bottom-1 bg-[#4A3A66]/85 border border-[#6E5996] border-t-2 border-t-[#8E75C2] rounded-[1px] flex items-center px-0 box-border min-w-[1px] text-[9px] text-[#E9E2F5] overflow-hidden hover:brightness-110 z-20 cursor-pointer select-none"
+                       [ngClass]="isSelectedSubtitle(seg) ? 'ring-1 ring-white z-30 brightness-120 font-semibold' : ''"
                        [style.left.%]="seg.leftPercent"
                        [style.width.%]="seg.widthPercent"
                        [title]="editingSubtitleId() === getSubtitleId(seg) ? '' : 'Düzenlemek için tıkla: ' + seg.text">
@@ -3227,7 +3473,7 @@ export interface ContextMenuState {
                   <span class="font-mono text-[8px] text-cyan-200 bg-dark-950/80 px-1 rounded shrink-0 ml-1">{{ ghost.timeLabel }}</span>
                 </div>
 
-                <!-- Katman Öğeleri (Pill'ler — Uzak/Yakın Zoom'da Gerçek Saniye Genişliği) -->
+                <!-- Katman Öğeleri (Mat FilmCraft Semantik Etiketler) -->
                 <div 
                   *ngFor="let ov of getOverlaysForTrack(trackNum); trackBy: trackByOverlayId"
                   [attr.data-marquee-kind]="'overlay'"
@@ -3235,18 +3481,18 @@ export interface ContextMenuState {
                   (mousedown)="!isTrackLocked(trackNum) && onOverlayDragStart($event, ov.id)"
                   (click)="$event.stopPropagation(); !isTrackLocked(trackNum) && selectOverlay(ov.id, $event)"
                   (contextmenu)="openOverlayContextMenu($event, ov)"
-                  class="overlay-item absolute top-1 bottom-1 rounded-md px-0 box-border flex items-center justify-between text-[11px] font-bold z-20 group transition-colors select-none shadow-lg overflow-hidden min-w-[4px] border"
+                  class="overlay-item absolute top-1 bottom-1 rounded-[1px] px-0 box-border flex items-center justify-between text-[10px] font-medium z-20 group transition-colors select-none overflow-hidden min-w-[4px] border border-t-2"
                   [ngClass]="[
                      isTrackLocked(trackNum) ? 'cursor-not-allowed opacity-85' : 'cursor-grab active:cursor-grabbing',
                      ov.type === 'text' 
-                       ? 'bg-gradient-to-r from-[#ba5748] to-[#994033] text-white border-[#e07567]/70 hover:brightness-110 shadow-rose-950/50' 
+                       ? 'bg-[#732741] text-[#F5E6EB] border-[#591E32] border-t-[#B84A6F] hover:brightness-110' 
                        : (ov.type === 'video'
-                           ? 'bg-gradient-to-r from-cyan-700 to-teal-700 text-white border-cyan-400/75 hover:brightness-110 shadow-cyan-950/50'
-                           : 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white border-purple-400/70 hover:brightness-110 shadow-purple-950/50'),
+                           ? 'bg-[#37416B] text-[#E6EBF5] border-[#293152] border-t-[#5E70B8] hover:brightness-110'
+                           : 'bg-[#4F3669] text-[#EEE6F5] border-[#3C2852] border-t-[#8660AD] hover:brightness-110'),
                      (selectedOverlayId() === ov.id || selectedOverlayIds().includes(ov.id))
-                       ? 'ring-2 ring-brand-cyan shadow-[0_0_12px_rgba(6,182,212,0.85)] z-30 brightness-115' 
+                       ? 'ring-1 ring-white z-30 brightness-120' 
                        : '',
-                     (isDraggingOverlay && (selectedOverlayId() === ov.id || selectedOverlayIds().includes(ov.id))) ? 'opacity-65 ring-2 ring-white' : ''
+                     (isDraggingOverlay && (selectedOverlayId() === ov.id || selectedOverlayIds().includes(ov.id))) ? 'opacity-65 ring-1 ring-white' : ''
                   ]"
                   [ngStyle]="getOverlayStyle(ov)"
                   [title]="(ov.type === 'text' ? 'Metin: ' : (ov.type === 'video' ? 'Video: ' : 'Görsel: ')) + (ov.content || ov.source || ov.id) + ' (' + getOverlaySeqDuration(ov).toFixed(1) + 'sn — Katman #' + trackNum + (isTrackLocked(trackNum) ? ' - Kilitli' : '') + ')'">
@@ -3292,16 +3538,16 @@ export interface ContextMenuState {
                     (click)="selectClip(clip.id, $event)"
                     (dblclick)="toggleClip(clip, $event)"
                     (contextmenu)="openClipContextMenu($event, clip)"
-                    class="timeline-clip absolute top-0 bottom-0 transition-colors border-r border-white/20 box-border group flex flex-col justify-between p-0 overflow-hidden min-w-[2px] select-none z-10 cursor-pointer"
+                    class="timeline-clip absolute top-0.5 bottom-0.5 transition-colors border-r border-black/80 border-t-2 box-border group flex flex-col justify-between p-0 overflow-hidden min-w-[2px] select-none z-10 cursor-pointer"
                     [ngClass]="{
-                       'bg-orange-600/85 hover:bg-orange-500/90 border-l border-orange-300/60 backdrop-blur-xs': clip.isUncertainRetake,
-                       'bg-amber-500/70 hover:bg-amber-500/80 backdrop-blur-xs': clip.isRetake && !clip.isUncertainRetake,
-                       'bg-rose-500/70 hover:bg-rose-500/80 backdrop-blur-xs': clip.isManual,
-                       'bg-rose-950/75 hover:bg-rose-900/85 backdrop-blur-xs': clip.isCut && !clip.isRetake && !clip.isUncertainRetake && !clip.isManual,
-                       'bg-cyan-700/35 hover:bg-cyan-600/45 border-l-2 border-l-cyan-400': !clip.isCut && clip.isExternal,
-                       'bg-emerald-600/20 hover:bg-emerald-500/35': !clip.isCut && !clip.isExternal,
-                       'ring-2 ring-inset ring-brand-yellow shadow-[0_0_12px_rgba(250,204,21,0.6)] z-20': selectedClipIds().includes(clip.id),
-                       'opacity-45 border-dashed border-brand-cyan': draggedClipIdSignal() === clip.id
+                       'bg-[#38251C] hover:bg-[#452E23] border-t-[#B87C44]': clip.isUncertainRetake,
+                       'bg-[#382E1C] hover:bg-[#473A23] border-t-[#B08A42]': clip.isRetake && !clip.isUncertainRetake,
+                       'bg-[#2C1C20] hover:bg-[#3A2429] border-t-[#9E4F5B]': clip.isManual,
+                       'bg-[#241B1E] hover:bg-[#302327] border-t-[#7A444E]': clip.isCut && !clip.isRetake && !clip.isUncertainRetake && !clip.isManual,
+                       'bg-[#354873] hover:bg-[#3F5587] border-t-[#5A75B5]': !clip.isCut && clip.isExternal,
+                       'bg-[#2B4F6B] hover:bg-[#325B7A] border-t-[#4A80A8]': !clip.isCut && !clip.isExternal,
+                       'ring-1 ring-inset ring-white z-20': selectedClipIds().includes(clip.id),
+                       'opacity-45 border-dashed border-[#4A88E5]': draggedClipIdSignal() === clip.id
                     }"
                     [style.left.%]="clip.leftPercent"
                     [style.width.%]="clip.widthPercent"
@@ -3322,44 +3568,44 @@ export interface ContextMenuState {
                       </canvas>
                     </div>
 
-                    <!-- Üst Klip Başlığı -->
-                    <div class="relative flex items-center justify-between px-1 pt-0.5 text-[9px] text-white/90 font-mono truncate pointer-events-none z-10 w-full overflow-hidden">
+                    <!-- Üst Klip Başlığı (Sadece yeterli genişlikteyse göster — 1.0x zoomda çakışmayı önler) -->
+                    <div *ngIf="(clip.widthPercent * timelineZoom()) >= 3.2" class="relative flex items-center justify-between px-1 pt-0.5 text-[9px] text-white/90 font-mono truncate pointer-events-none z-10 w-full overflow-hidden">
                       <span class="truncate font-semibold flex items-center gap-1">
                         <span *ngIf="clip.isCut" class="w-1.5 h-1.5 rounded-full" [ngClass]="clip.isUncertainRetake ? 'bg-orange-300' : 'bg-rose-400'"></span>
-                        <span>{{ clip.isCut ? (clip.isUncertainRetake ? '❓ Belirsiz Retake' : (clip.isRetake ? '🔁 Retake' : '✕ Kesilen')) : (clip.label || 'Klip') }}</span>
+                        <span>{{ clip.isCut ? (clip.isUncertainRetake ? 'Belirsiz Tekrar' : (clip.isRetake ? 'Tekrar' : 'Kesilen')) : (clip.label || 'Klip') }}</span>
                       </span>
-                      <span class="text-[8px] opacity-80">{{ clip.duration.toFixed(1) }}s</span>
+                      <span *ngIf="(clip.widthPercent * timelineZoom()) >= 5.5" class="text-[8px] opacity-80">{{ clip.duration.toFixed(1) }}s</span>
                     </div>
 
-                    <!-- FAZ E: Seçili veya Üzerine Gelinen Klipte Hızlı Sola/Sağa Taşıma Butonları -->
+                    <!-- FAZ E: Seçili Klipte Hızlı Sola/Sağa Taşıma Butonları -->
                     <div *ngIf="!clip.isCut && selectedClipIds().includes(clip.id)" class="relative z-20 flex items-center justify-center gap-1 my-auto">
                       <button
                         type="button"
                         (click)="$event.stopPropagation(); moveClipOrder(clip.id, -1)"
-                        class="px-1.5 py-0.5 rounded bg-dark-950/90 hover:bg-brand-cyan text-white hover:text-slate-950 border border-slate-600 text-[9px] font-bold cursor-pointer shadow"
+                        class="px-1.5 py-0.5 rounded-[2px] bg-[#1D1D1D]/95 hover:bg-[#2F6BDF] text-white border border-[#4A88E5] text-[9px] font-bold cursor-pointer"
                         title="Bu klibi sola taşı">
-                        ⬅️
+                        ←
                       </button>
                       <button
                         type="button"
                         (click)="$event.stopPropagation(); moveClipOrder(clip.id, 1)"
-                        class="px-1.5 py-0.5 rounded bg-dark-950/90 hover:bg-brand-cyan text-white hover:text-slate-950 border border-slate-600 text-[9px] font-bold cursor-pointer shadow"
+                        class="px-1.5 py-0.5 rounded-[2px] bg-[#1D1D1D]/95 hover:bg-[#2F6BDF] text-white border border-[#4A88E5] text-[9px] font-bold cursor-pointer"
                         title="Bu klibi sağa taşı">
-                        ➡️
+                        →
                       </button>
                     </div>
 
-                    <!-- Kesilen Alan Rozeti -->
-                    <div *ngIf="clip.isCut" class="my-auto self-center pointer-events-none">
-                      <span class="px-1.5 py-0.5 rounded text-[8px] font-bold shadow-sm border"
+                    <!-- Kesilen Alan Rozeti (Yeterli genişlikteyse göster) -->
+                    <div *ngIf="clip.isCut && (clip.widthPercent * timelineZoom()) >= 4.5" class="my-auto self-center pointer-events-none">
+                      <span class="px-1.5 py-0.5 rounded-[1px] text-[8px] font-semibold border"
                             [ngClass]="clip.isUncertainRetake ? 'bg-orange-950/90 text-orange-200 border-orange-500/60' : 'bg-rose-900/90 text-rose-200 border-rose-600/50'">
                         {{ clip.isUncertainRetake ? 'BELİRSİZ TEKRAR' : (clip.isRetake ? 'TEKRAR' : 'SESSİZLİK') }}
                       </span>
                     </div>
 
                     <!-- Çift Tıkla İade İpucu -->
-                    <div *ngIf="clip.isCut" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 bg-rose-950/90 transition-opacity z-20 whitespace-nowrap">
-                      <span class="text-[10px] text-white font-bold">↩ Geri Yükle</span>
+                    <div *ngIf="clip.isCut" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-[2px] opacity-0 group-hover:opacity-100 bg-rose-950/95 border border-rose-500/40 transition-opacity z-20 whitespace-nowrap">
+                      <span class="text-[9px] text-white font-medium">↩ Geri Yükle</span>
                     </div>
                   </div>
                 </ng-container>
@@ -3369,54 +3615,52 @@ export interface ContextMenuState {
                   *ngIf="clipDropPreview() as cGhost"
                   [style.left.%]="cGhost.ghostLeftPercent"
                   [style.width.%]="cGhost.ghostWidthPercent"
-                  class="absolute top-0.5 bottom-0.5 rounded-lg border-2 border-dashed border-brand-cyan bg-brand-cyan/30 backdrop-blur-xs pointer-events-none z-40 flex flex-col items-center justify-center px-2 text-center shadow-[0_0_18px_rgba(6,182,212,0.75)]">
-                  <span class="px-1.5 py-0.5 rounded bg-brand-cyan text-slate-950 text-[8px] font-black uppercase tracking-wider shadow">
-                    {{ cGhost.insertBefore ? '⬅️ ARAYA EKLE (SOL)' : 'ARAYA EKLE (SAĞ) ➡️' }}
+                  class="absolute top-0.5 bottom-0.5 rounded-[1px] border border-dashed border-[#4A88E5] bg-[#4A88E5]/20 pointer-events-none z-40 flex flex-col items-center justify-center px-2 text-center">
+                  <span class="px-1.5 py-0.5 rounded-[1px] bg-[#2F6BDF] text-white text-[8px] font-semibold uppercase tracking-wider">
+                    {{ cGhost.insertBefore ? '← Araya Ekle (Sol)' : 'Araya Ekle (Sağ) →' }}
                   </span>
-                  <span class="text-[9px] font-bold text-white truncate max-w-full mt-0.5 drop-shadow">{{ cGhost.label }}</span>
+                  <span class="text-[9px] font-medium text-white truncate max-w-full mt-0.5">{{ cGhost.label }}</span>
                 </div>
 
-                <!-- Sahne Geçiş İkonları ([⚡] Transition Buttons on Clip Boundaries) -->
-                <button
-                  *ngFor="let b of clipTransitionBoundaries(); trackBy: trackByBoundaryId"
-                  type="button"
-                  (click)="$event.stopPropagation(); openTransitionModal(b)"
-                  [style.left.%]="b.leftPercent"
-                  [ngClass]="b.existing ? 'bg-amber-400 text-slate-950 border-white scale-110 shadow-[0_0_10px_rgba(251,191,36,0.9)]' : 'bg-dark-900/90 text-slate-300 hover:bg-brand-cyan hover:text-slate-950 border-slate-600 opacity-75 hover:opacity-100'"
-                  class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-md border flex items-center justify-center text-[10px] font-black z-30 transition-colors cursor-pointer"
-                  [title]="b.existing ? ('Geçiş: ' + b.existing.type + ' (' + b.existing.duration + 'sn) — Düzenlemek için tıkla') : 'Sahne Geçiş Efekti Ekle (Fade, Whip Pan, Zoom...)'">
-                  ⚡
-                </button>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'v1')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+                <!-- Sahne Geçiş İkonları (Mat FilmCraft Crossfade İşaretçileri) -->
+                <ng-container *ngFor="let b of clipTransitionBoundaries(); trackBy: trackByBoundaryId">
+                  <button
+                    *ngIf="b.existing || timelineZoom() >= 2.5"
+                    type="button"
+                    (click)="$event.stopPropagation(); openTransitionModal(b)"
+                    [style.left.%]="b.leftPercent"
+                    [ngClass]="b.existing ? 'w-3 h-4 hover:scale-110 bg-[#D49B38] hover:bg-[#E8B24D] text-[#141414] border-black/85 opacity-100' : 'w-3 h-4 bg-[#1D1D1D]/95 hover:bg-[#2F6BDF] text-[#8E8E8E] hover:text-white border-[#3A3A3A] hover:border-[#4A88E5] opacity-0 hover:opacity-100'"
+                    class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-[1px] border flex items-center justify-center z-30 transition-all cursor-pointer"
+                    [title]="b.existing ? ('Geçiş: ' + b.existing.type + ' (' + b.existing.duration + 'sn) — Düzenlemek için tıkla') : 'Sahne Geçiş Efekti Ekle'">
+                    <svg *ngIf="b.existing" viewBox="0 0 12 12" class="w-2 h-2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                      <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+                    </svg>
+                    <span *ngIf="!b.existing" class="text-[9px] leading-none pointer-events-none">+</span>
+                  </button>
+                </ng-container>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'v1')" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5] transition-colors"></div>
               </div>
 
               <!-- Arka Plan Müziği Kanalı (A1 BGM Track) -->
               <div [style.height.px]="trackHeights().bgm"
                    (contextmenu)="openBgmContextMenu($event)"
-                   class="relative shrink-0 bg-dark-900/60 border-b border-slate-800/80 overflow-hidden flex items-center select-none">
-                <div class="absolute inset-0 bg-[linear-gradient(to_right,#312e81_1px,transparent_1px)] bg-[size:60px_100%] opacity-15 pointer-events-none"></div>
+                   class="relative shrink-0 bg-[#151515] border-b border-[#262626] overflow-hidden flex items-center select-none">
 
-                <!-- Müzik Yüklü İse -->
+                <!-- Müzik Yüklü İse (A1 Mat Orman Yeşili) -->
                 <ng-container *ngIf="bgmUrl(); else noBgmTemplate">
-                  <div class="absolute inset-x-1 top-1 bottom-1 rounded-md bg-gradient-to-r from-violet-950/80 via-purple-900/60 to-indigo-950/80 border border-violet-500/50 shadow-sm flex items-center justify-between px-3 text-white">
-                    <!-- Sol: Parça Bilgisi & Ses Dalgası Efekti -->
+                  <div class="absolute inset-x-1 top-1 bottom-1 rounded-[1px] bg-[#2E5233] border border-[#244028] border-t-2 border-t-[#4E8A56] flex items-center justify-between px-2.5 text-[#E4F0E5]">
                     <div class="flex items-center gap-2 overflow-hidden">
-                      <span class="text-sm">🎵</span>
-                      <div class="flex flex-col truncate">
-                        <span class="text-xs font-bold text-violet-200 truncate">{{ bgmTitle() }}</span>
-                        <div class="flex items-center gap-2 text-[9px] text-violet-300/80">
-                          <span>Döngü (Loop) Aktif</span>
-                          <span>•</span>
-                          <span class="text-emerald-400 font-semibold" *ngIf="bgmAutoDucking()">🦆 Auto-Ducking Aktif</span>
-                        </div>
+                      <app-nle-icon name="music" [size]="11" class="text-[#9ED4A5] shrink-0" />
+                      <div class="flex items-center gap-2 truncate">
+                        <span class="text-[11px] font-medium text-[#E4F0E5] truncate">{{ bgmTitle() }}</span>
+                        <span class="text-[9px] text-[#9ED4A5]/80 hidden sm:inline">Döngü</span>
+                        <span class="text-[9px] text-[#9ED4A5] font-medium" *ngIf="bgmAutoDucking()">· Auto-Ducking</span>
                       </div>
                     </div>
 
-                    <!-- Sağ: Hızlı Kontroller (Ses Seviyesi & Ducking & Değiştir/Sil) -->
-                    <div class="flex items-center gap-3 shrink-0" (click)="$event.stopPropagation()">
-                      <!-- Ses Slider -->
+                    <div class="flex items-center gap-2.5 shrink-0" (click)="$event.stopPropagation()">
                       <div class="flex items-center gap-1.5" title="Müzik Seviyesi">
-                        <span class="text-[10px] text-slate-400">🔊</span>
+                        <app-nle-icon name="volume" [size]="11" class="text-[#9ED4A5]" />
                         <input
                           type="range"
                           min="0"
@@ -3424,70 +3668,67 @@ export interface ContextMenuState {
                           step="0.05"
                           [value]="bgmVolume()"
                           (input)="bgmVolume.set($any($event.target).value); persistBgmSettings()"
-                          class="w-16 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-violet-500" />
-                        <span class="text-[9px] font-mono text-slate-300 w-6">{{ (bgmVolume() * 100).toFixed(0) }}%</span>
+                          class="w-16 cursor-pointer" />
+                        <span class="text-[9px] nle-timecode text-[#E4F0E5] w-7 text-right">{{ (bgmVolume() * 100).toFixed(0) }}%</span>
                       </div>
 
-                      <!-- Auto-Ducking Aç/Kapat Butonu -->
                       <button
                         type="button"
                         (click)="toggleAutoDucking()"
-                        [ngClass]="bgmAutoDucking() ? 'bg-emerald-600/30 text-emerald-300 border-emerald-500/50' : 'bg-slate-800 text-slate-400 border-slate-700'"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold border transition-colors flex items-center gap-1 cursor-pointer"
+                        [ngClass]="bgmAutoDucking() ? 'bg-[#1D3520] text-[#9ED4A5] border-[#4E8A56]' : 'bg-[#242424] text-[#8E8E8E] border-[#333333]'"
+                        class="px-1.5 py-0.5 rounded-[2px] text-[9px] font-medium border transition-colors cursor-pointer"
                         title="Konuşmacı varken müzik sesini otomatik kısar">
-                        <span>🦆 Ducking</span>
-                        <span class="text-[9px]">{{ bgmAutoDucking() ? 'AÇIK' : 'KAPALI' }}</span>
+                        Ducking: {{ bgmAutoDucking() ? 'Açık' : 'Kapalı' }}
                       </button>
 
-                      <!-- Değiştir / Sil Butonları -->
                       <button
                         type="button"
                         (click)="isBgmSelectorOpen.set(true)"
-                        class="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-700/50 text-xs transition-colors cursor-pointer"
+                        class="p-1 rounded-[2px] text-[#B8D8BD] hover:text-white hover:bg-[#1D3520] transition-colors cursor-pointer"
                         title="Müzik Ayarları">
-                        ⚙️
+                        <app-nle-icon name="settings" [size]="11" />
                       </button>
                       <button
                         type="button"
                         (click)="removeBgm()"
-                        class="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 text-xs transition-colors cursor-pointer"
+                        class="p-1 rounded-[2px] text-[#B8D8BD] hover:text-rose-300 hover:bg-[#3A2226] transition-colors cursor-pointer"
                         title="Müziği Kaldır">
-                        ✕
+                        <app-nle-icon name="x" [size]="11" />
                       </button>
                     </div>
                   </div>
                 </ng-container>
 
-                <!-- Müzik Yüklü Değil İse Boş Slot -->
+                <!-- Müzik Yüklü Değil İse Mat FilmCraft Boş Slot -->
                 <ng-template #noBgmTemplate>
                   <div
                     (click)="isBgmSelectorOpen.set(true)"
-                    class="absolute inset-x-2 top-1 bottom-1 rounded-md border border-dashed border-violet-500/30 hover:border-violet-400/70 bg-violet-950/10 hover:bg-violet-950/30 flex items-center justify-center gap-2 text-violet-400/80 hover:text-violet-200 transition-colors cursor-pointer">
-                    <span class="text-xs">🎵</span>
-                    <span class="text-[11px] font-medium">+ Arka Plan Müziği Ekle (Lo-Fi, Vlog, Sinematik...)</span>
+                    class="absolute inset-x-2 top-1 bottom-1 rounded-[2px] border border-dashed border-[#303030] hover:border-[#4A88E5] bg-[#161616] hover:bg-[#1E1E1E] flex items-center justify-center gap-1.5 text-[#7A7A7A] hover:text-[#CCCCCC] transition-colors cursor-pointer">
+                    <app-nle-icon name="music" [size]="11" />
+                    <span class="text-[10px] font-medium">+ Arka Plan Müziği Ekle (Lo-Fi, Vlog, Sinematik...)</span>
                   </div>
                 </ng-template>
-                <div (mousedown)="onAnyTrackResizeStart($event, 'bgm')" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize z-30 hover:bg-brand-cyan/60 transition-colors"></div>
+                <div (mousedown)="onAnyTrackResizeStart($event, 'bgm')" class="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-30 hover:bg-[#4A88E5] transition-colors"></div>
               </div>
 
               <!-- Ses Efektleri Kanalı (A2 SFX Track) -->
               <div [style.height.px]="trackHeights().sfx" class="relative shrink-0 bg-dark-900/50 border-b border-slate-800/80 overflow-hidden flex items-center select-none">
                 <div class="absolute inset-0 bg-[linear-gradient(to_right,#78350f_1px,transparent_1px)] bg-[size:50px_100%] opacity-15 pointer-events-none"></div>
 
-                <div *ngIf="sfxClips().length === 0" (click)="activeTab.set('sfx')" class="absolute inset-x-2 top-1 bottom-1 rounded border border-dashed border-amber-500/25 hover:border-amber-400/60 flex items-center justify-center gap-1.5 text-[10px] text-amber-400/70 hover:text-amber-300 cursor-pointer transition-colors">
-                  <span>🔊</span>
-                  <span>+ Ses Efekti (SFX) Ekle (Whoosh, Pop, Ding, Bass Drop...)</span>
+                <div *ngIf="sfxClips().length === 0" (click)="focusDockPanel('sfx')" class="absolute inset-x-2 top-1 bottom-1 rounded-[2px] border border-dashed border-[#353535] hover:border-[#4A88E5] flex items-center justify-center gap-1.5 text-[10px] text-[#7A7A7A] hover:text-[#CCCCCC] cursor-pointer transition-colors">
+                  <app-nle-icon name="volume" [size]="11" />
+                  <span>+ Ses Efekti (SFX) Ekle</span>
                 </div>
 
-                <!-- A2 SFX Sürükleme Hayalet Önizlemesi (Ghost Drop Preview) -->
+                <!-- A2 SFX Sürükleme Hayalet Önizlemesi -->
                 <div
                   *ngIf="timelineGhostPreview() as ghost"
                   [ngClass]="ghost.kind === 'sfx' ? 'flex' : 'hidden'"
                   [style.left.%]="ghost.leftPercent"
                   [style.width.%]="ghost.widthPercent"
-                  class="absolute top-0.5 bottom-0.5 rounded-md border-2 border-dashed border-brand-cyan bg-brand-cyan/30 backdrop-blur-xs pointer-events-none z-40 items-center justify-between px-2 text-[9px] font-extrabold text-white shadow-[0_0_14px_rgba(6,182,212,0.65)]">
-                  <span class="truncate">🔊 {{ ghost.label }}</span>
-                  <span class="font-mono text-[8px] text-cyan-200 ml-1">{{ ghost.timeLabel }}</span>
+                  class="absolute top-0.5 bottom-0.5 rounded-[1px] border border-dashed border-[#4A88E5] bg-[#4A88E5]/20 pointer-events-none z-40 items-center justify-between px-2 text-[9px] font-medium text-white">
+                  <span class="truncate">{{ ghost.label }}</span>
+                  <span class="nle-timecode text-[8px] text-[#8AB8F5] ml-1">{{ ghost.timeLabel }}</span>
                 </div>
 
                 <div
@@ -3500,12 +3741,12 @@ export interface ContextMenuState {
                   [ngStyle]="getSfxClipStyle(sfx)"
                   [ngClass]="[
                     (selectedSfxId() === sfx.id || selectedSfxIds().includes(sfx.id))
-                      ? 'ring-2 ring-brand-cyan shadow-[0_0_12px_rgba(6,182,212,0.85)] z-30 brightness-115 from-amber-500 to-orange-500 border-white'
-                      : 'from-amber-600/85 to-orange-600/85 border-amber-300/70 hover:brightness-110 z-20',
-                    (isDraggingSfx && (selectedSfxId() === sfx.id || selectedSfxIds().includes(sfx.id))) ? 'opacity-65 ring-2 ring-white' : '',
+                      ? 'ring-1 ring-white z-30 brightness-125 bg-[#2B5F6E] border-[#428CA1]'
+                      : 'bg-[#244F5C] border-[#1B3D47] border-t-[#428CA1] hover:brightness-110 z-20',
+                    (isDraggingSfx && (selectedSfxId() === sfx.id || selectedSfxIds().includes(sfx.id))) ? 'opacity-65 ring-1 ring-white' : '',
                     (sfxMuted() || sfxMasterVolume() <= 0.001 || (sfx.volume !== undefined && sfx.volume <= 0.005)) ? 'opacity-40 grayscale' : ''
                   ]"
-                  class="sfx-clip absolute top-1 bottom-1 rounded-md bg-gradient-to-r border px-0 box-border flex items-center justify-between text-[10px] font-bold text-white shadow-lg cursor-grab active:cursor-grabbing group transition-colors select-none overflow-hidden min-w-[4px]"
+                  class="sfx-clip absolute top-1 bottom-1 rounded-[1px] border border-t-2 px-0 box-border flex items-center justify-between text-[10px] font-medium text-[#E2F2F7] cursor-grab active:cursor-grabbing group transition-colors select-none overflow-hidden min-w-[4px]"
                   [title]="'Ses Efekti: ' + (sfx.name || sfx.title || 'SFX') + ' | Ses: %' + Math.round((sfx.volume ?? 0.85) * 100) + ' (Net: %' + Math.round(getEffectiveSfxVolume(sfx.volume) * 100) + ') | Başlangıç: ' + getVisTimeFromRawTime(sfx.start).toFixed(2) + 'sn — Sesi ayarlamak için tıkla'">
                   <!-- Sol Süre Boyutlandırma Tutamacı (Yalnızca Seçili İken Aktif) -->
                   <div
@@ -3555,60 +3796,57 @@ export interface ContextMenuState {
                 class="absolute bg-brand-cyan/15 border border-brand-cyan rounded-[2px] pointer-events-none z-50 shadow-[0_0_12px_rgba(6,182,212,0.3)]">
               </div>
 
-              <!-- Ortak Zaman İmleci (Playhead) -->
-              <div 
+              <!-- Ortak Zaman İmleci (FilmCraft Keskin #4A88E5 Playhead) -->
+              <div
                 #playhead
                 id="playhead"
                 (pointerdown)="onPlayheadPointerDown($event)"
                 (pointermove)="onPlayheadPointerMove($event)"
                 (pointerup)="onPlayheadPointerUp($event)"
                 (pointercancel)="onPlayheadPointerUp($event)"
-                class="absolute top-0 bottom-0 w-6 -translate-x-1/2 z-50 cursor-ew-resize pointer-events-auto flex flex-col items-center group touch-none select-none"
+                class="absolute top-0 bottom-0 w-4 -translate-x-1/2 z-50 cursor-ew-resize pointer-events-auto flex flex-col items-center group touch-none select-none"
                 [style.left.%]="getPlayheadPosition()">
-                <div class="w-3.5 h-3.5 bg-white rotate-45 shadow-lg rounded-sm border border-slate-300 group-hover:scale-125 transition-transform shrink-0 pointer-events-none"></div>
-                <div class="w-0.5 flex-1 bg-white shadow-[0_0_8px_white] pointer-events-none"></div>
+                <svg
+                  viewBox="0 0 11 11"
+                  [style.transform]="getPlayheadPosition() < 0.25 ? 'translateX(5px)' : 'none'"
+                  class="w-[11px] h-[11px] shrink-0 pointer-events-none text-[#4A88E5] group-hover:text-[#6DA4F2] transition-colors"
+                  fill="currentColor">
+                  <path d="M1 0h9a1 1 0 0 1 1 1v5.2L5.5 11 0 6.2V1a1 1 0 0 1 1-1z" />
+                </svg>
+                <div class="w-px flex-1 bg-[#4A88E5] group-hover:bg-[#6DA4F2] pointer-events-none"></div>
               </div>
             </div>
           </div>
         </div>
-
-        <!-- Timeline Alt Kaydırma Çubuğu -->
-        <div class="h-7 px-4 bg-dark-900/95 border-t border-slate-800 flex items-center justify-between shrink-0 select-none">
-          <!-- Sol: Bilgi -->
-          <div class="flex items-center gap-2 text-[10px] text-slate-500">
-            <span class="font-mono text-slate-300">{{ formatTime(isAnyRippleActive() ? getVisTimeFromRawTime(currentTime()) : currentTime()) }}</span>
-            <span>/</span>
-            <span class="font-mono">{{ formatTime(isAnyRippleActive() ? visibleDuration() : totalDuration()) }}</span>
-          </div>
-          
-          <!-- Orta: Kaydırma Butonları -->
-          <div class="flex items-center gap-1">
-            <button 
-              (click)="scrollTimelineLeft()" 
-              class="px-2 py-0.5 rounded bg-dark-800 text-slate-400 hover:text-white hover:bg-slate-700 border border-slate-700 text-[10px] font-bold transition-colors cursor-pointer"
-              title="Sola Kaydır">
-              ◀ Sol
-            </button>
-            <button 
-              (click)="scrollTimelineToPlayhead()" 
-              class="px-2 py-0.5 rounded bg-dark-800 text-brand-cyan hover:text-white hover:bg-slate-700 border border-slate-700 text-[10px] font-bold transition-colors cursor-pointer"
-              title="İmlece Git">
-              ⊙ İmleç
-            </button>
-            <button 
-              (click)="scrollTimelineRight()" 
-              class="px-2 py-0.5 rounded bg-dark-800 text-slate-400 hover:text-white hover:bg-slate-700 border border-slate-700 text-[10px] font-bold transition-colors cursor-pointer"
-              title="Sağa Kaydır">
-              Sağ ▶
-            </button>
-          </div>
-          
-          <!-- Sağ: Kısayol İpucu -->
-          <div class="text-[9px] text-slate-600">
-            Tekerlek: Sola/Sağa kaydır • Ctrl+Tekerlek: Yakınlaş/Uzaklaş
-          </div>
-        </div>
       </section>
+      </div>
+
+      <!-- En Alt Tek Satır 24px FilmCraft / Premiere Pro Durum & Gezinme Çubuğu -->
+      <footer class="h-[24px] px-2.5 bg-[#141414] border-t-2 border-black flex items-center justify-between text-[10px] text-[#7A7A7A] shrink-0 select-none">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="flex items-center gap-1.5 nle-timecode shrink-0">
+            <span class="text-[#CCCCCC]">{{ formatTime(isAnyRippleActive() ? getVisTimeFromRawTime(currentTime()) : currentTime()) }}</span>
+            <span>/</span>
+            <span>{{ formatTime(isAnyRippleActive() ? visibleDuration() : totalDuration()) }}</span>
+          </div>
+          <span class="hidden xl:inline text-[#5E5E5E] truncate">Ctrl+Tekerlek: Yakınlaş • Alt: Mıknatıs Kapat • Sekmeleri sürükle</span>
+        </div>
+
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" (click)="scrollTimelineLeft()" class="h-[17px] px-1.5 rounded-[2px] bg-[#222222] text-[#9E9E9E] hover:text-white border border-[#303030] text-[9px] leading-none inline-flex items-center justify-center cursor-pointer" title="Sola Kaydır">◀</button>
+          <button type="button" (click)="scrollTimelineToPlayhead()" class="h-[17px] px-2 rounded-[2px] bg-[#222222] text-[#4A88E5] hover:text-white border border-[#303030] text-[9px] leading-none inline-flex items-center justify-center cursor-pointer" title="İmlece Odaklan">İmleç</button>
+          <button type="button" (click)="scrollTimelineRight()" class="h-[17px] px-1.5 rounded-[2px] bg-[#222222] text-[#9E9E9E] hover:text-white border border-[#303030] text-[9px] leading-none inline-flex items-center justify-center cursor-pointer" title="Sağa Kaydır">▶</button>
+        </div>
+
+        <div class="flex items-center gap-3 shrink-0">
+          <span *ngIf="inspectorSaveState() === 'saving'" class="text-[#4A88E5]">Kaydediliyor...</span>
+          <span *ngIf="inspectorSaveState() !== 'saving'" class="text-[#8E8E8E]">Hazır</span>
+          <span class="flex items-center gap-1" [title]="signalr.isConnected() ? 'Canlı EDL Bağlı' : 'Bağlanıyor...'">
+            <span class="w-1.5 h-1.5 rounded-full" [ngClass]="signalr.isConnected() ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'"></span>
+            <span>{{ signalr.isConnected() ? 'Canlı Senkron' : 'Bağlanıyor' }}</span>
+          </span>
+        </div>
+      </footer>
 
       <!-- CapCut Stili Kayan Sağ Tık Bağlam Menüsü (Floating Context Menu) -->
       <div 
@@ -4309,188 +4547,41 @@ export interface ContextMenuState {
         </div>
       </div>
 
-      <!-- VİDEO RENK AYARLARI (COLOR GRADING) MODALI -->
-      <div 
-        *ngIf="showColorModal()" 
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        (click)="showColorModal.set(false)">
-        <div 
-          class="bg-dark-900 border border-amber-500/40 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col"
-          (click)="$event.stopPropagation()">
-          
-          <!-- Modal Başlığı -->
-          <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-dark-950/80">
-            <div class="flex items-center gap-2.5">
-              <span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-lg border border-amber-500/30">
-                🎨
-              </span>
-              <div>
-                <h3 class="text-sm font-bold text-white">Video Renk Ayarları (Color Grading)</h3>
-                <p class="text-[11px] text-slate-400">Canlı parlaklık, kontrast, doygunluk ve renk sıcaklığı filtreleri</p>
-              </div>
+      <!-- AYRILMIŞ SERBEST YÜZER PANELLER (Draggable & Resizable Floating Panels) -->
+      <ng-container *ngFor="let fp of floatingPanels()">
+        <div
+          (mousedown)="bringFloatingPanelToFront(fp.id); $event.stopPropagation()"
+          [style.left.px]="fp.x"
+          [style.top.px]="fp.y"
+          [style.width.px]="fp.width"
+          [style.height.px]="fp.height"
+          [style.zIndex]="fp.zIndex"
+          class="fixed bg-[#1D1D1D] border border-[#4A88E5] rounded-[2px] shadow-2xl flex flex-col overflow-hidden select-none">
+          <!-- Sürüklenebilir Başlık -->
+          <div
+            (mousedown)="startFloatingPanelDrag($event, fp.id)"
+            class="h-7 px-2 bg-[#171717] border-b border-[#2C2C2C] flex items-center justify-between cursor-move shrink-0">
+            <div class="flex items-center gap-1.5 text-[11px] font-medium text-white">
+              <app-nle-icon name="grip" [size]="11" class="text-[#7A7A7A]" />
+              <span>{{ panelMeta[fp.id].label }}</span>
             </div>
-            <button 
-              type="button" 
-              (click)="showColorModal.set(false)"
-              class="w-7 h-7 rounded-lg bg-dark-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-sm transition-colors cursor-pointer">
-              ✕
-            </button>
-          </div>
-
-          <!-- Modal İçeriği (Kaydırıcılar ve Ön Tanımlar) -->
-          <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-            
-            <!-- Hazır Filtre Presets -->
-            <div class="space-y-1.5">
-              <label class="text-[10px] text-slate-400 uppercase font-semibold block">Hazır Renk Stilleri (Presets)</label>
-              <div class="grid grid-cols-5 gap-1.5 text-[11px]">
-                <button 
-                  type="button" 
-                  (click)="applyColorPreset('default')"
-                  [ngClass]="!isColorGraded() ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-dark-800 text-slate-300 hover:bg-slate-700'"
-                  class="p-2 rounded-lg border border-slate-700 text-center transition-colors cursor-pointer">
-                  Doğal
-                </button>
-                <button 
-                  type="button" 
-                  (click)="applyColorPreset('vibrant')"
-                  class="p-2 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-center text-slate-300 transition-colors cursor-pointer">
-                  ✨ Canlı
-                </button>
-                <button 
-                  type="button" 
-                  (click)="applyColorPreset('cinematic')"
-                  class="p-2 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-center text-slate-300 transition-colors cursor-pointer">
-                  🎬 Sinematik
-                </button>
-                <button 
-                  type="button" 
-                  (click)="applyColorPreset('cool')"
-                  class="p-2 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-center text-slate-300 transition-colors cursor-pointer">
-                  ❄️ Soğuk
-                </button>
-                <button 
-                  type="button" 
-                  (click)="applyColorPreset('bw')"
-                  class="p-2 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-center text-slate-300 transition-colors cursor-pointer">
-                  🎞️ S&B
-                </button>
-              </div>
-            </div>
-
-            <!-- 1. Parlaklık (Brightness) -->
-            <div class="p-3.5 rounded-xl bg-dark-950/60 border border-slate-800 space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-white">☀️ Parlaklık (Brightness)</span>
-                <span class="font-mono text-amber-400 font-bold">%{{ videoBrightness() }}</span>
-              </div>
-              <input 
-                type="range" 
-                min="50" 
-                max="150" 
-                step="1" 
-                [value]="videoBrightness()" 
-                (input)="videoBrightness.set($any($event.target).valueAsNumber)"
-                class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500" />
-              <div class="flex justify-between text-[9px] text-slate-500 font-mono">
-                <span>Koyu (%50)</span>
-                <span>Varsayılan (%100)</span>
-                <span>Açık (%150)</span>
-              </div>
-            </div>
-
-            <!-- 2. Kontrast (Contrast) -->
-            <div class="p-3.5 rounded-xl bg-dark-950/60 border border-slate-800 space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-white">🌓 Kontrast (Contrast)</span>
-                <span class="font-mono text-amber-400 font-bold">%{{ videoContrast() }}</span>
-              </div>
-              <input 
-                type="range" 
-                min="50" 
-                max="160" 
-                step="1" 
-                [value]="videoContrast()" 
-                (input)="videoContrast.set($any($event.target).valueAsNumber)"
-                class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500" />
-              <div class="flex justify-between text-[9px] text-slate-500 font-mono">
-                <span>Yumuşak (%50)</span>
-                <span>Varsayılan (%100)</span>
-                <span>Keskin (%160)</span>
-              </div>
-            </div>
-
-            <!-- 3. Doygunluk (Saturation) -->
-            <div class="p-3.5 rounded-xl bg-dark-950/60 border border-slate-800 space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-white">🌈 Doygunluk (Saturation)</span>
-                <span class="font-mono text-amber-400 font-bold">%{{ videoSaturation() }}</span>
-              </div>
-              <input 
-                type="range" 
-                min="0" 
-                max="200" 
-                step="2" 
-                [value]="videoSaturation()" 
-                (input)="videoSaturation.set($any($event.target).valueAsNumber)"
-                class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500" />
-              <div class="flex justify-between text-[9px] text-slate-500 font-mono">
-                <span>Gri/Soluk (%0)</span>
-                <span>Varsayılan (%100)</span>
-                <span>Çok Renkli (%200)</span>
-              </div>
-            </div>
-
-            <!-- 4. Renk Sıcaklığı (Temperature / Hue) -->
-            <div class="p-3.5 rounded-xl bg-dark-950/60 border border-slate-800 space-y-2">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-white">🌡️ Renk Sıcaklığı / Ton (Hue)</span>
-                <span class="font-mono text-amber-400 font-bold">{{ videoTemperature() > 0 ? '+' : '' }}{{ videoTemperature() }}°</span>
-              </div>
-              <input 
-                type="range" 
-                min="-30" 
-                max="30" 
-                step="1" 
-                [value]="videoTemperature()" 
-                (input)="videoTemperature.set($any($event.target).valueAsNumber)"
-                class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500" />
-              <div class="flex justify-between text-[9px] text-slate-500 font-mono">
-                <span>Soğuk (-30°)</span>
-                <span>Nötr (0°)</span>
-                <span>Sıcak (+30°)</span>
-              </div>
-            </div>
-
-          </div>
-
-          <!-- Modal Altı Butonlar -->
-          <div class="px-6 py-3.5 border-t border-slate-800 bg-dark-950/80 flex items-center justify-between">
-            <button 
-              type="button"
-              (click)="resetColorGrading()"
-              class="px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 border border-slate-700">
-              <span>🔄</span>
-              <span>Sıfırla</span>
-            </button>
-            <div class="flex items-center gap-2">
-              <button 
-                type="button"
-                (click)="showColorModal.set(false)"
-                class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer">
-                Kapat
-              </button>
-              <button 
-                type="button"
-                (click)="saveColorGrading()"
-                class="px-5 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-bold transition-all shadow-glow-sm cursor-pointer">
-                Kaydet
-              </button>
+            <div class="flex items-center gap-1 text-[9px]" (mousedown)="$event.stopPropagation()">
+              <button type="button" (click)="dockPanelBack(fp.id, 'topLeft')" class="px-1.5 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#333333] text-[#B8B8B8] hover:text-white cursor-pointer" title="Sol Üst panele geri yerleştir">Sol Üst</button>
+              <button type="button" (click)="dockPanelBack(fp.id, 'topRight')" class="px-1.5 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#333333] text-[#B8B8B8] hover:text-white cursor-pointer" title="Sağ Üst panele geri yerleştir">Sağ Üst</button>
+              <button type="button" (click)="dockPanelBack(fp.id, 'bottomLeft')" class="px-1.5 py-0.5 rounded-[2px] bg-[#262626] hover:bg-[#333333] text-[#B8B8B8] hover:text-white cursor-pointer" title="Sol Alt panele geri yerleştir">Sol Alt</button>
             </div>
           </div>
-
+          <!-- Panel İçeriği -->
+          <div class="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#1D1D1D]">
+            <ng-container [ngTemplateOutlet]="getPanelTemplate(fp.id)"></ng-container>
+          </div>
+          <!-- Sağ Alt Boyutlandırma Tutamacı -->
+          <div
+            (mousedown)="startFloatingPanelResize($event, fp.id)"
+            class="absolute right-0 bottom-0 w-3 h-3 cursor-nwse-resize z-30 border-r-2 border-b-2 border-[#4A88E5]/70">
+          </div>
         </div>
-      </div>
+      </ng-container>
 
       <!-- KURGU SENARYOSU, EDİT-SENARYO UYUM KONTROLÜ & REVİZYON MODALI -->
       <div
@@ -5166,6 +5257,9 @@ export interface ContextMenuState {
           </div>
         </div>
       </div>
+
+      <!-- Global Ayarlar Modalı (Üst NLE Barından Açılır) -->
+      <app-settings-modal></app-settings-modal>
     </main>
   `,
   styles: [`
@@ -5438,7 +5532,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   private renderService = inject(RenderService);
   private assetService = inject(AssetService);
   private youtubeService = inject(YoutubePackageService);
-  private signalr = inject(SignalrService);
+  readonly signalr = inject(SignalrService);
   private diagnostics = inject(DiagnosticsService);
   readonly studio = inject(StudioEngineService);
   readonly studioEngine = this.studio;
@@ -5467,6 +5561,13 @@ export class EditorComponent implements OnInit, OnDestroy {
   @ViewChild('timelineScrollContainer') timelineScrollContainerRef?: ElementRef<HTMLDivElement>;
   @ViewChild('leftTrackHeadersBody') leftTrackHeadersBodyRef?: ElementRef<HTMLDivElement>;
   @ViewChild('assetFileInput') assetFileInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('panelMediaTpl') panelMediaTpl?: TemplateRef<any>;
+  @ViewChild('panelSfxTpl') panelSfxTpl?: TemplateRef<any>;
+  @ViewChild('panelAiTpl') panelAiTpl?: TemplateRef<any>;
+  @ViewChild('panelTranscriptTpl') panelTranscriptTpl?: TemplateRef<any>;
+  @ViewChild('panelLayersTpl') panelLayersTpl?: TemplateRef<any>;
+  @ViewChild('panelInspectorTpl') panelInspectorTpl?: TemplateRef<any>;
+  @ViewChild('panelColorTpl') panelColorTpl?: TemplateRef<any>;
   readonly hasTransitionSnapshot = signal<boolean>(false);
 
   readonly assets = signal<ProjectAssetDto[]>([]);
@@ -5819,10 +5920,58 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   // Video Renk Ayarları (Color Grading)
   readonly showColorModal = signal<boolean>(false);
+  readonly colorBypassPreview = signal<boolean>(false);
   readonly videoBrightness = signal<number>(100);
   readonly videoContrast = signal<number>(100);
   readonly videoSaturation = signal<number>(100);
   readonly videoTemperature = signal<number>(0);
+
+  // FilmCraft / Premiere Pro 5-Zone Movable Dock & Floating Panel Durumu
+  readonly activePanel = signal<'topLeft' | 'monitor' | 'topRight' | 'bottomLeft' | 'timeline'>('timeline');
+  readonly activeWorkspace = signal<'edit' | 'captions' | 'color' | 'audio'>('edit');
+  readonly activeTopMenu = signal<'file' | 'edit' | 'view' | 'ai' | null>(null);
+  readonly showCutsMenu = signal<boolean>(false);
+  readonly showVerticalGuide916 = signal<boolean>(false);
+  readonly leftPanelWidth = signal<number>(276);
+  readonly rightPanelWidth = signal<number>(276);
+  readonly bottomLeftWidth = signal<number>(276);
+  readonly topAreaPercent = signal<number>(52);
+  readonly mediaSubTab = signal<'assets' | 'stickers' | 'stock'>('assets');
+  readonly leftPanelCollapsed = signal<boolean>(false);
+  readonly rightPanelCollapsed = signal<boolean>(false);
+  readonly bottomLeftCollapsed = signal<boolean>(false);
+  readonly dockZones = signal<Record<'topLeft' | 'topRight' | 'bottomLeft', ('inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx')[]>>({
+    topLeft: ['inspector', 'ai', 'transcript'],
+    topRight: ['color', 'layers'],
+    bottomLeft: ['media', 'sfx'],
+  });
+  readonly zoneActivePanel = signal<Record<'topLeft' | 'topRight' | 'bottomLeft', 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'>>({
+    topLeft: 'inspector',
+    topRight: 'color',
+    bottomLeft: 'media',
+  });
+  readonly floatingPanels = signal<{ id: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'; x: number; y: number; width: number; height: number; zIndex: number }[]>([]);
+  readonly draggingPanelId = signal<'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx' | null>(null);
+  readonly dragOverZone = signal<'topLeft' | 'topRight' | 'bottomLeft' | null>(null);
+  readonly panelMeta: Record<'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx', { label: string; icon: any }> = {
+    inspector: { label: 'Özellikler', icon: 'sliders' },
+    ai: { label: 'AI Yönetmen', icon: 'sparkles' },
+    transcript: { label: 'Transkript', icon: 'file-text' },
+    color: { label: 'Lumetri Renk', icon: 'palette' },
+    layers: { label: 'Katmanlar', icon: 'layers' },
+    media: { label: 'Medya', icon: 'folder' },
+    sfx: { label: 'SFX & Ses', icon: 'volume' },
+  };
+  private floatingZCounter = 45;
+  readonly inspectorSaveState = signal<'idle' | 'saving' | 'saved'>('idle');
+  private inspectorAutoSaveTimer: any = null;
+  private inspectorSavedResetTimer: any = null;
+  private activeResizeMoveHandler: ((e: MouseEvent) => void) | null = null;
+  private activeResizeUpHandler: (() => void) | null = null;
+  private activeFloatMoveHandler: ((e: MouseEvent) => void) | null = null;
+  private activeFloatUpHandler: (() => void) | null = null;
+  private playerStageNode: HTMLDivElement | null = null;
+
   readonly isColorGraded = computed<boolean>(() => {
     return this.videoBrightness() !== 100 || 
            this.videoContrast() !== 100 || 
@@ -5830,6 +5979,9 @@ export class EditorComponent implements OnInit, OnDestroy {
            this.videoTemperature() !== 0;
   });
   readonly videoFilterStyle = computed<string>(() => {
+    if (this.colorBypassPreview()) {
+      return 'none';
+    }
     const b = this.videoBrightness() / 100;
     const c = this.videoContrast() / 100;
     const s = this.videoSaturation() / 100;
@@ -5943,16 +6095,16 @@ export class EditorComponent implements OnInit, OnDestroy {
     sfx: number;
     overlays: Record<number, number>;
   } {
-    const fallback = { subtitle: 40, v1: 60, bgm: 48, sfx: 40, overlays: {} as Record<number, number> };
+    const fallback = { subtitle: 26, v1: 72, bgm: 34, sfx: 36, overlays: {} as Record<number, number> };
     try {
-      const raw = localStorage.getItem('otoedit_track_heights_v1');
+      const raw = localStorage.getItem('otoedit_track_heights_v3');
       if (!raw) return fallback;
       const p = JSON.parse(raw);
       return {
-        subtitle: Math.max(28, Math.min(200, Number(p.subtitle) || 40)),
-        v1: Math.max(40, Math.min(360, Number(p.v1) || 60)),
-        bgm: Math.max(32, Math.min(200, Number(p.bgm) || 48)),
-        sfx: Math.max(32, Math.min(200, Number(p.sfx) || 40)),
+        subtitle: Math.max(22, Math.min(200, Number(p.subtitle) || 26)),
+        v1: Math.max(40, Math.min(360, Number(p.v1) || 72)),
+        bgm: Math.max(26, Math.min(200, Number(p.bgm) || 34)),
+        sfx: Math.max(28, Math.min(200, Number(p.sfx) || 36)),
         overlays: p.overlays && typeof p.overlays === 'object' ? p.overlays : {}
       };
     } catch {
@@ -5962,13 +6114,13 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   private saveTrackHeights(): void {
     try {
-      localStorage.setItem('otoedit_track_heights_v1', JSON.stringify(this.trackHeights()));
+      localStorage.setItem('otoedit_track_heights_v3', JSON.stringify(this.trackHeights()));
     } catch {}
   }
 
   getOverlayTrackHeight(trackNum: number): number {
     const val = Number(this.trackHeights().overlays[trackNum]);
-    return val >= 28 && val <= 240 ? val : 40;
+    return val >= 24 && val <= 240 ? val : 30;
   }
 
   readonly activeTimelineDuration = computed(() =>
@@ -6037,12 +6189,25 @@ export class EditorComponent implements OnInit, OnDestroy {
   });
   readonly editingSubtitleId = signal<string | null>(null);
 
-  // --- KOPYALA / YAPIŞTIR (CLIPBOARD) & TOAST BİLDİRİM STATE ---
-  clipboardItem: {
-    kind: 'overlay' | 'sfx' | 'subtitle' | 'clip';
+  // --- KOPYALA / YAPIŞTIR (CLIPBOARD), GEÇMİŞ & TOAST BİLDİRİM STATE ---
+  readonly clipboardSignal = signal<{
+    kind: 'overlay' | 'sfx' | 'subtitle' | 'clip' | 'multi';
     data: any;
+    items?: { kind: 'overlay' | 'sfx' | 'subtitle' | 'clip'; data: any; offsetSeq: number }[];
     label?: string;
-  } | null = null;
+  } | null>(null);
+  get clipboardItem() {
+    return this.clipboardSignal();
+  }
+  set clipboardItem(val: {
+    kind: 'overlay' | 'sfx' | 'subtitle' | 'clip' | 'multi';
+    data: any;
+    items?: { kind: 'overlay' | 'sfx' | 'subtitle' | 'clip'; data: any; offsetSeq: number }[];
+    label?: string;
+  } | null) {
+    this.clipboardSignal.set(val);
+  }
+  readonly historyPendingCount = signal<number>(0);
   readonly editorToast = signal<{ message: string; icon?: string } | null>(null);
   private toastTimeout: any = null;
 
@@ -7393,6 +7558,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   selectSubtitle(seg: any, index?: number, event?: MouseEvent): void {
+    this.focusDockPanel('inspector');
     const segs = this.activeEdl()?.transcript?.segments || [];
     let idx = index;
     if (idx === undefined || idx < 0) {
@@ -8150,15 +8316,20 @@ export class EditorComponent implements OnInit, OnDestroy {
       brightness: this.videoBrightness(),
       contrast: this.videoContrast(),
       saturation: this.videoSaturation(),
-      temperature: this.videoTemperature()
+      temperature: this.videoTemperature(),
+      scale: 'percent',
     };
-    this.edlService.patchEdl(this.projectId, {
+    const patch: EdlPatchDto = {
       settings: {
         colorGrading: cg
       }
-    }).subscribe({
+    };
+    this.applyOptimisticPatch(patch);
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
       next: () => {
+        this.colorBypassPreview.set(false);
         this.showColorModal.set(false);
+        this.showEditorToast('Renk ayarları kaydedildi ✓', '🎨');
       },
       error: (err) => {
         console.error('Renk ayarları kaydedilemedi:', err);
@@ -8214,6 +8385,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   private sub = new Subscription();
 
   ngOnInit(): void {
+    this.loadNleLayoutPrefs();
     this.projectId = this.route.snapshot.paramMap.get('id') || '';
     if (this.projectId) {
       this.loadProject();
@@ -8230,6 +8402,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.playerResizeObserver?.disconnect();
     this.playerResizeObserver = null;
+    this.playerStageNode = null;
     if (this.modalPreviewTimer) {
       clearInterval(this.modalPreviewTimer);
       this.modalPreviewTimer = null;
@@ -8243,6 +8416,46 @@ export class EditorComponent implements OnInit, OnDestroy {
     if (this.playbackRafTimer) {
       clearInterval(this.playbackRafTimer);
       this.playbackRafTimer = null;
+    }
+    if (this.toastTimeout) {
+      clearTimeout(this.toastTimeout);
+      this.toastTimeout = null;
+    }
+    if (this.sfxSearchDebounce) {
+      clearTimeout(this.sfxSearchDebounce);
+      this.sfxSearchDebounce = null;
+    }
+    if (this.stickerSearchDebounce) {
+      clearTimeout(this.stickerSearchDebounce);
+      this.stickerSearchDebounce = null;
+    }
+    if (this.stockSearchDebounce) {
+      clearTimeout(this.stockSearchDebounce);
+      this.stockSearchDebounce = null;
+    }
+    if (this.inspectorAutoSaveTimer) {
+      clearTimeout(this.inspectorAutoSaveTimer);
+      this.inspectorAutoSaveTimer = null;
+    }
+    if (this.inspectorSavedResetTimer) {
+      clearTimeout(this.inspectorSavedResetTimer);
+      this.inspectorSavedResetTimer = null;
+    }
+    if (this.activeResizeMoveHandler) {
+      window.removeEventListener('mousemove', this.activeResizeMoveHandler);
+      this.activeResizeMoveHandler = null;
+    }
+    if (this.activeResizeUpHandler) {
+      window.removeEventListener('mouseup', this.activeResizeUpHandler);
+      this.activeResizeUpHandler = null;
+    }
+    if (this.activeFloatMoveHandler) {
+      window.removeEventListener('mousemove', this.activeFloatMoveHandler);
+      this.activeFloatMoveHandler = null;
+    }
+    if (this.activeFloatUpHandler) {
+      window.removeEventListener('mouseup', this.activeFloatUpHandler);
+      this.activeFloatUpHandler = null;
     }
     if (this.projectId) {
       this.signalr.leaveProjectGroup(this.projectId);
@@ -8295,7 +8508,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   }
 
-  private applyLoadedEdlResponse(res: EdlDto): void {
+  private applyLoadedEdlResponse(res: EdlDto, fromHistory = false): void {
     if (!res?.edl) return;
     this.splitMarkers.set([]);
     this.activeOrderedClipIdx = -1;
@@ -8325,7 +8538,8 @@ export class EditorComponent implements OnInit, OnDestroy {
       }
       const { overlays, changed } = this.autoAssignOverlayTracks(res.edl.overlays);
       res.edl.overlays = overlays;
-      if (changed || durationFixed) {
+      // Geçmiş geri yüklemesinde (Undo/Redo) otomatik patchEdl gönderme — Redo (system_undo) yığınını siler!
+      if (!fromHistory && (changed || durationFixed)) {
         this.edlService.patchEdl(this.projectId, {
           overlays: overlays.map(o => ({ id: o.id, trackId: o.trackId, duration: o.duration, action: 'update' } as any))
         }).subscribe({
@@ -8361,6 +8575,9 @@ export class EditorComponent implements OnInit, OnDestroy {
     }
     if (res.edl.settings?.backgroundMusic) {
       this.initBgmFromSettings(res.edl.settings.backgroundMusic);
+    } else if (fromHistory) {
+      this.bgmUrl.set('');
+      this.bgmTitle.set('');
     }
     if (res.edl.settings?.sfxMasterVolume !== undefined && res.edl.settings?.sfxMasterVolume !== null) {
       this.sfxMasterVolume.set(Math.max(0, Math.min(2.0, Number(res.edl.settings.sfxMasterVolume))));
@@ -8374,9 +8591,23 @@ export class EditorComponent implements OnInit, OnDestroy {
       if (cg.contrast !== undefined) this.videoContrast.set(cg.contrast);
       if (cg.saturation !== undefined) this.videoSaturation.set(cg.saturation);
       if (cg.temperature !== undefined) this.videoTemperature.set(cg.temperature);
+    } else if (fromHistory) {
+      this.videoBrightness.set(100);
+      this.videoContrast.set(100);
+      this.videoSaturation.set(100);
+      this.videoTemperature.set(0);
     }
     if (res.edl.duration && res.edl.duration > 5) {
       this.totalDuration.set(res.edl.duration);
+    }
+
+    // Seçili overlay / SFX / altyazı / klip ID'lerini güncellenmiş EDL ile uzlaştır (bayat ID bırakma)
+    const validOverlayIds = new Set((res.edl.overlays || []).map(o => o.id));
+    if (this.selectedOverlayIds().length > 0) {
+      const nextOvIds = this.selectedOverlayIds().filter(id => validOverlayIds.has(id));
+      if (nextOvIds.length !== this.selectedOverlayIds().length) {
+        this.selectedOverlayIds.set(nextOvIds);
+      }
     }
     const selId = this.selectedOverlayId();
     if (selId) {
@@ -8387,7 +8618,58 @@ export class EditorComponent implements OnInit, OnDestroy {
           ...ov,
           seqTimestamp: this.getOverlaySeqStart(ov)
         };
+      } else {
+        this.selectedOverlayId.set(null);
       }
+    }
+
+    const validSfxIds = new Set((res.edl.sfxClips || []).map(s => s.id));
+    if (this.selectedSfxIds().length > 0) {
+      const nextSfxIds = this.selectedSfxIds().filter(id => validSfxIds.has(id));
+      if (nextSfxIds.length !== this.selectedSfxIds().length) {
+        this.selectedSfxIds.set(nextSfxIds);
+      }
+    }
+    const selSfxId = this.selectedSfxId();
+    if (selSfxId) {
+      const sfx = res.edl.sfxClips?.find(s => s.id === selSfxId);
+      if (sfx) {
+        const rawStart = Number(sfx.start) || 0;
+        const dur = Math.max(0.15, Number(sfx.duration) || 0.5);
+        let seqStart = rawStart;
+        if (this.isAnyRippleActive()) {
+          const range = this.getVisibleRangeFromRawRange(rawStart, dur);
+          seqStart = range.visible ? range.seqStart : this.getVisTimeFromRawTime(rawStart);
+        } else if (typeof sfx.seqStart === 'number') {
+          seqStart = sfx.seqStart;
+        }
+        this.sfxInspectorData = {
+          id: sfx.id,
+          name: sfx.name || sfx.title || 'SFX',
+          presetId: sfx.presetId || sfx.synthPreset || 'pop-bubble',
+          volumePercent: Math.round((sfx.volume ?? 0.85) * 100),
+          start: parseFloat(rawStart.toFixed(2)),
+          seqStart: parseFloat(seqStart.toFixed(2)),
+          duration: parseFloat((sfx.duration || 1.0).toFixed(2))
+        };
+      } else {
+        this.selectedSfxId.set(null);
+      }
+    }
+
+    const validSubIds = new Set((segs || []).map((s: any) => this.getSubtitleId(s)));
+    if (this.selectedSubtitleIds().length > 0) {
+      const nextSubIds = this.selectedSubtitleIds().filter(id => validSubIds.has(id));
+      if (nextSubIds.length !== this.selectedSubtitleIds().length) {
+        this.selectedSubtitleIds.set(nextSubIds);
+      }
+    }
+    const selSubId = this.selectedSubtitleId();
+    if (selSubId && !validSubIds.has(selSubId)) {
+      this.selectedSubtitleId.set(null);
+    }
+    if (fromHistory) {
+      this.selectedClipIds.set([]);
     }
     // EDL içerisinden gelen gerçek peaks varsa; mevcut dizi ile birebir aynıysa referansı koru ki tüm dalga formları boşuna yeniden çizilmesin
     const incomingPeaks = res.edl.audioPeaks;
@@ -8564,13 +8846,445 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   toggleFullscreen(): void {
-    const video = this.videoRef?.nativeElement;
-    if (!video) return;
+    const target = this.playerStageNode || this.videoRef?.nativeElement;
+    if (!target) return;
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      document.exitFullscreen().catch(e => console.warn(e));
     } else {
-      video.requestFullscreen().catch(e => console.warn(e));
+      target.requestFullscreen().catch(e => console.warn(e));
     }
+  }
+
+  stepFrames(deltaFrames: number): void {
+    const video = this.videoRef?.nativeElement;
+    if (video && !video.paused) {
+      video.pause();
+      this.isPlaying.set(false);
+    }
+    const deltaSec = deltaFrames / 30;
+    if (this.hasExternalV1Clips() || this.hasReorderedClips()) {
+      const targetSeq = Math.max(0, Math.min(this.activeTimelineDuration(), this.getPlayheadSeqTime() + deltaSec));
+      this.seekToSequenceTime(targetSeq);
+      return;
+    }
+    this.skipSeconds(deltaSec);
+  }
+
+  seekToBoundary(edge: 'start' | 'end'): void {
+    this.recentlyPlayedTransitionSfxUntilMs.clear();
+    if (this.isHoldingTransition) {
+      this.cancelTransitionHold();
+    }
+    const video = this.videoRef?.nativeElement;
+    if (video && !video.paused) {
+      video.pause();
+      this.isPlaying.set(false);
+    }
+    if (this.hasExternalV1Clips() || this.hasReorderedClips()) {
+      this.seekToSequenceTime(edge === 'start' ? 0 : Math.max(0, this.activeTimelineDuration() - 0.05));
+      return;
+    }
+    if (this.isAnyRippleActive()) {
+      const targetVis = edge === 'start' ? 0 : Math.max(0, this.visibleDuration() - 0.05);
+      const rawT = this.getRawTimeFromVisTime(targetVis, edge === 'start');
+      if (video) video.currentTime = rawT;
+      this.currentTime.set(rawT);
+    } else {
+      const rawT = edge === 'start' ? 0 : Math.max(0, this.totalDuration() - 0.05);
+      if (video) video.currentTime = rawT;
+      this.currentTime.set(rawT);
+    }
+  }
+
+  onMonitorScrubInput(targetTime: number): void {
+    const t = Math.max(0, Number(targetTime) || 0);
+    if (this.hasExternalV1Clips() || this.hasReorderedClips()) {
+      this.seekToSequenceTime(t);
+      return;
+    }
+    const v = this.videoRef?.nativeElement;
+    if (this.isAnyRippleActive()) {
+      const rawT = this.getRawTimeFromVisTime(t, true);
+      if (v) v.currentTime = rawT;
+      this.currentTime.set(rawT);
+    } else {
+      if (v) v.currentTime = t;
+      this.currentTime.set(t);
+    }
+  }
+
+  toggleTopMenu(menu: 'file' | 'edit' | 'view' | 'ai'): void {
+    this.showCutsMenu.set(false);
+    this.activeTopMenu.set(this.activeTopMenu() === menu ? null : menu);
+  }
+
+  applyWorkspacePreset(preset: 'edit' | 'captions' | 'color' | 'audio'): void {
+    this.activeWorkspace.set(preset);
+    if (preset === 'edit') {
+      this.leftPanelCollapsed.set(false);
+      this.rightPanelCollapsed.set(false);
+      this.bottomLeftCollapsed.set(false);
+      this.focusDockPanel('inspector');
+      this.focusDockPanel('color');
+      this.focusDockPanel('media');
+    } else if (preset === 'captions') {
+      this.leftPanelCollapsed.set(false);
+      this.rightPanelCollapsed.set(false);
+      this.bottomLeftCollapsed.set(false);
+      this.showSubtitles.set(true);
+      this.focusDockPanel('transcript');
+    } else if (preset === 'color') {
+      this.rightPanelCollapsed.set(false);
+      this.focusDockPanel('color');
+    } else if (preset === 'audio') {
+      this.bottomLeftCollapsed.set(false);
+      this.rightPanelCollapsed.set(false);
+      this.focusDockPanel('sfx');
+    }
+    this.saveNleLayoutPrefs();
+  }
+
+  getPanelTemplate(panelId: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'): TemplateRef<any> | null {
+    switch (panelId) {
+      case 'media': return this.panelMediaTpl || null;
+      case 'sfx': return this.panelSfxTpl || null;
+      case 'ai': return this.panelAiTpl || null;
+      case 'transcript': return this.panelTranscriptTpl || null;
+      case 'layers': return this.panelLayersTpl || null;
+      case 'inspector': return this.panelInspectorTpl || null;
+      case 'color': return this.panelColorTpl || null;
+    }
+  }
+
+  selectZoneTab(zone: 'topLeft' | 'topRight' | 'bottomLeft', panelId: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'): void {
+    this.activePanel.set(zone);
+    this.zoneActivePanel.update(prev => ({ ...prev, [zone]: panelId }));
+    if (panelId === 'media' || panelId === 'sfx' || panelId === 'transcript') {
+      this.activeTab.set(panelId);
+    } else if (panelId === 'ai') {
+      this.activeTab.set('chat');
+    } else if (panelId === 'layers') {
+      this.activeTab.set('overlays');
+    }
+    this.saveNleLayoutPrefs();
+  }
+
+  focusDockPanel(panelId: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'): void {
+    const zones = this.dockZones();
+    (['topLeft', 'topRight', 'bottomLeft'] as const).forEach(z => {
+      if (zones[z].includes(panelId)) {
+        if (z === 'topLeft') this.leftPanelCollapsed.set(false);
+        if (z === 'topRight') this.rightPanelCollapsed.set(false);
+        if (z === 'bottomLeft') this.bottomLeftCollapsed.set(false);
+        this.selectZoneTab(z, panelId);
+      }
+    });
+    const fp = this.floatingPanels().find(f => f.id === panelId);
+    if (fp) {
+      this.bringFloatingPanelToFront(panelId);
+    }
+  }
+
+  onPanelTabDragStart(event: DragEvent, panelId: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'): void {
+    this.draggingPanelId.set(panelId);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', panelId);
+    }
+  }
+
+  onPanelTabDragEnd(): void {
+    this.draggingPanelId.set(null);
+    this.dragOverZone.set(null);
+  }
+
+  onDockZoneDragOver(event: DragEvent, zone: 'topLeft' | 'topRight' | 'bottomLeft'): void {
+    if (!this.draggingPanelId()) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+    if (this.dragOverZone() !== zone) {
+      this.dragOverZone.set(zone);
+    }
+  }
+
+  onDockZoneDragLeave(zone: 'topLeft' | 'topRight' | 'bottomLeft'): void {
+    if (this.dragOverZone() === zone) {
+      this.dragOverZone.set(null);
+    }
+  }
+
+  onDockZoneDrop(event: DragEvent, targetZone: 'topLeft' | 'topRight' | 'bottomLeft', beforePanelId?: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const pid = (this.draggingPanelId() || event.dataTransfer?.getData('text/plain')) as any;
+    this.draggingPanelId.set(null);
+    this.dragOverZone.set(null);
+    if (!pid || !this.panelMeta[pid as keyof typeof this.panelMeta]) return;
+
+    this.floatingPanels.update(list => list.filter(f => f.id !== pid));
+    const current = this.dockZones();
+    const nextZones: Record<'topLeft' | 'topRight' | 'bottomLeft', any[]> = {
+      topLeft: current.topLeft.filter(x => x !== pid),
+      topRight: current.topRight.filter(x => x !== pid),
+      bottomLeft: current.bottomLeft.filter(x => x !== pid),
+    };
+    if (beforePanelId && nextZones[targetZone].includes(beforePanelId)) {
+      const idx = nextZones[targetZone].indexOf(beforePanelId);
+      nextZones[targetZone].splice(idx, 0, pid);
+    } else {
+      nextZones[targetZone].push(pid);
+    }
+    this.dockZones.set(nextZones);
+
+    const nextActive = { ...this.zoneActivePanel() };
+    (['topLeft', 'topRight', 'bottomLeft'] as const).forEach(z => {
+      if (!nextZones[z].includes(nextActive[z]) && nextZones[z].length > 0) {
+        nextActive[z] = nextZones[z][0];
+      }
+    });
+    nextActive[targetZone] = pid;
+    this.zoneActivePanel.set(nextActive);
+
+    if (targetZone === 'topLeft') this.leftPanelCollapsed.set(false);
+    if (targetZone === 'topRight') this.rightPanelCollapsed.set(false);
+    if (targetZone === 'bottomLeft') this.bottomLeftCollapsed.set(false);
+    this.activePanel.set(targetZone);
+    this.saveNleLayoutPrefs();
+  }
+
+  floatPanel(panelId: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx'): void {
+    if (this.floatingPanels().some(f => f.id === panelId)) {
+      this.bringFloatingPanelToFront(panelId);
+      return;
+    }
+    const zones = this.dockZones();
+    const nextZones = {
+      topLeft: zones.topLeft.filter(x => x !== panelId),
+      topRight: zones.topRight.filter(x => x !== panelId),
+      bottomLeft: zones.bottomLeft.filter(x => x !== panelId),
+    };
+    this.dockZones.set(nextZones);
+    const nextActive = { ...this.zoneActivePanel() };
+    (['topLeft', 'topRight', 'bottomLeft'] as const).forEach(z => {
+      if (!nextZones[z].includes(nextActive[z]) && nextZones[z].length > 0) {
+        nextActive[z] = nextZones[z][0];
+      }
+    });
+    this.zoneActivePanel.set(nextActive);
+
+    const offset = this.floatingPanels().length * 24;
+    this.floatingZCounter += 1;
+    this.floatingPanels.update(list => [
+      ...list,
+      {
+        id: panelId,
+        x: Math.max(40, Math.round(window.innerWidth * 0.34) + offset),
+        y: Math.max(44, 68 + offset),
+        width: 340,
+        height: 480,
+        zIndex: this.floatingZCounter,
+      },
+    ]);
+    this.saveNleLayoutPrefs();
+  }
+
+  dockPanelBack(panelId: 'inspector' | 'ai' | 'transcript' | 'color' | 'layers' | 'media' | 'sfx', targetZone: 'topLeft' | 'topRight' | 'bottomLeft' = 'topRight'): void {
+    this.floatingPanels.update(list => list.filter(f => f.id !== panelId));
+    const zones = this.dockZones();
+    const nextZones = {
+      topLeft: zones.topLeft.filter(x => x !== panelId),
+      topRight: zones.topRight.filter(x => x !== panelId),
+      bottomLeft: zones.bottomLeft.filter(x => x !== panelId),
+    };
+    nextZones[targetZone].push(panelId);
+    this.dockZones.set(nextZones);
+    this.selectZoneTab(targetZone, panelId);
+    if (targetZone === 'topLeft') this.leftPanelCollapsed.set(false);
+    if (targetZone === 'topRight') this.rightPanelCollapsed.set(false);
+    if (targetZone === 'bottomLeft') this.bottomLeftCollapsed.set(false);
+    this.saveNleLayoutPrefs();
+  }
+
+  bringFloatingPanelToFront(panelId: string): void {
+    this.floatingZCounter += 1;
+    const topZ = this.floatingZCounter;
+    this.floatingPanels.update(list => list.map(f => f.id === panelId ? { ...f, zIndex: topZ } : f));
+  }
+
+  startFloatingPanelDrag(event: MouseEvent, panelId: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.bringFloatingPanelToFront(panelId);
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const target = this.floatingPanels().find(f => f.id === panelId);
+    if (!target) return;
+    const origX = target.x;
+    const origY = target.y;
+
+    const onMove = (mv: MouseEvent) => {
+      const nx = Math.max(0, Math.min(window.innerWidth - 160, origX + (mv.clientX - startX)));
+      const ny = Math.max(32, Math.min(window.innerHeight - 80, origY + (mv.clientY - startY)));
+      this.floatingPanels.update(list => list.map(f => f.id === panelId ? { ...f, x: nx, y: ny } : f));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      this.activeFloatMoveHandler = null;
+      this.activeFloatUpHandler = null;
+      this.saveNleLayoutPrefs();
+    };
+    if (this.activeFloatMoveHandler) window.removeEventListener('mousemove', this.activeFloatMoveHandler);
+    if (this.activeFloatUpHandler) window.removeEventListener('mouseup', this.activeFloatUpHandler);
+    this.activeFloatMoveHandler = onMove;
+    this.activeFloatUpHandler = onUp;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  startFloatingPanelResize(event: MouseEvent, panelId: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.bringFloatingPanelToFront(panelId);
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const target = this.floatingPanels().find(f => f.id === panelId);
+    if (!target) return;
+    const origW = target.width;
+    const origH = target.height;
+
+    const onMove = (mv: MouseEvent) => {
+      const nw = Math.max(260, Math.min(720, origW + (mv.clientX - startX)));
+      const nh = Math.max(240, Math.min(window.innerHeight - 60, origH + (mv.clientY - startY)));
+      this.floatingPanels.update(list => list.map(f => f.id === panelId ? { ...f, width: nw, height: nh } : f));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      this.activeFloatMoveHandler = null;
+      this.activeFloatUpHandler = null;
+      this.saveNleLayoutPrefs();
+    };
+    if (this.activeFloatMoveHandler) window.removeEventListener('mousemove', this.activeFloatMoveHandler);
+    if (this.activeFloatUpHandler) window.removeEventListener('mouseup', this.activeFloatUpHandler);
+    this.activeFloatMoveHandler = onMove;
+    this.activeFloatUpHandler = onUp;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  loadNleLayoutPrefs(): void {
+    try {
+      const raw = localStorage.getItem('otoedit_filmcraft_dock_v4');
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (typeof p.leftPanelWidth === 'number') this.leftPanelWidth.set(Math.max(220, Math.min(480, p.leftPanelWidth)));
+      if (typeof p.rightPanelWidth === 'number') this.rightPanelWidth.set(Math.max(240, Math.min(460, p.rightPanelWidth)));
+      if (typeof p.bottomLeftWidth === 'number') this.bottomLeftWidth.set(Math.max(200, Math.min(480, p.bottomLeftWidth)));
+      if (typeof p.topAreaPercent === 'number') this.topAreaPercent.set(Math.max(32, Math.min(72, p.topAreaPercent)));
+      if (typeof p.leftPanelCollapsed === 'boolean') this.leftPanelCollapsed.set(p.leftPanelCollapsed);
+      if (typeof p.rightPanelCollapsed === 'boolean') this.rightPanelCollapsed.set(p.rightPanelCollapsed);
+      if (typeof p.bottomLeftCollapsed === 'boolean') this.bottomLeftCollapsed.set(p.bottomLeftCollapsed);
+      if (p.dockZones && p.dockZones.topLeft && p.dockZones.topRight && p.dockZones.bottomLeft) {
+        this.dockZones.set(p.dockZones);
+      }
+      if (p.zoneActivePanel) {
+        this.zoneActivePanel.set(p.zoneActivePanel);
+      }
+      if (Array.isArray(p.floatingPanels)) {
+        this.floatingPanels.set(p.floatingPanels);
+      }
+    } catch {
+      // ignore invalid stored prefs
+    }
+  }
+
+  saveNleLayoutPrefs(): void {
+    try {
+      localStorage.setItem('otoedit_filmcraft_dock_v4', JSON.stringify({
+        leftPanelWidth: this.leftPanelWidth(),
+        rightPanelWidth: this.rightPanelWidth(),
+        bottomLeftWidth: this.bottomLeftWidth(),
+        topAreaPercent: this.topAreaPercent(),
+        leftPanelCollapsed: this.leftPanelCollapsed(),
+        rightPanelCollapsed: this.rightPanelCollapsed(),
+        bottomLeftCollapsed: this.bottomLeftCollapsed(),
+        dockZones: this.dockZones(),
+        zoneActivePanel: this.zoneActivePanel(),
+        floatingPanels: this.floatingPanels(),
+      }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  resetNleLayout(): void {
+    this.leftPanelWidth.set(276);
+    this.rightPanelWidth.set(276);
+    this.bottomLeftWidth.set(276);
+    this.topAreaPercent.set(52);
+    this.leftPanelCollapsed.set(false);
+    this.rightPanelCollapsed.set(false);
+    this.bottomLeftCollapsed.set(false);
+    this.floatingPanels.set([]);
+    this.dockZones.set({
+      topLeft: ['inspector', 'ai', 'transcript'],
+      topRight: ['color', 'layers'],
+      bottomLeft: ['media', 'sfx'],
+    });
+    this.zoneActivePanel.set({
+      topLeft: 'inspector',
+      topRight: 'color',
+      bottomLeft: 'media',
+    });
+    this.saveNleLayoutPrefs();
+    this.showEditorToast('Çalışma alanı FilmCraft varsayılanına sıfırlandı');
+  }
+
+  startLayoutResize(event: MouseEvent, axis: 'left' | 'right' | 'bottomLeft' | 'horizontal'): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startLeftW = this.leftPanelWidth();
+    const startRightW = this.rightPanelWidth();
+    const startBottomLeftW = this.bottomLeftWidth();
+    const startTopPct = this.topAreaPercent();
+    const viewH = Math.max(400, window.innerHeight - 54);
+
+    if (axis === 'left' && this.leftPanelCollapsed()) this.leftPanelCollapsed.set(false);
+    if (axis === 'right' && this.rightPanelCollapsed()) this.rightPanelCollapsed.set(false);
+    if (axis === 'bottomLeft' && this.bottomLeftCollapsed()) this.bottomLeftCollapsed.set(false);
+
+    const onMove = (mv: MouseEvent) => {
+      if (axis === 'left') {
+        this.leftPanelWidth.set(Math.round(Math.max(220, Math.min(480, startLeftW + (mv.clientX - startX)))));
+      } else if (axis === 'right') {
+        this.rightPanelWidth.set(Math.round(Math.max(240, Math.min(460, startRightW - (mv.clientX - startX)))));
+      } else if (axis === 'bottomLeft') {
+        this.bottomLeftWidth.set(Math.round(Math.max(200, Math.min(480, startBottomLeftW + (mv.clientX - startX)))));
+      } else {
+        const deltaPct = ((mv.clientY - startY) / viewH) * 100;
+        this.topAreaPercent.set(parseFloat(Math.max(32, Math.min(72, startTopPct + deltaPct)).toFixed(1)));
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      this.activeResizeMoveHandler = null;
+      this.activeResizeUpHandler = null;
+      this.saveNleLayoutPrefs();
+    };
+
+    if (this.activeResizeMoveHandler) window.removeEventListener('mousemove', this.activeResizeMoveHandler);
+    if (this.activeResizeUpHandler) window.removeEventListener('mouseup', this.activeResizeUpHandler);
+    this.activeResizeMoveHandler = onMove;
+    this.activeResizeUpHandler = onUp;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   }
 
   seekToTranscript(time: number): void {
@@ -8590,29 +9304,73 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   // --- GERİ AL & İLERİ AL (UNDO / REDO) ---
+  private flushPendingAutoSavesBeforeHistory(): void {
+    if (this.inspectorAutoSaveTimer) {
+      clearTimeout(this.inspectorAutoSaveTimer);
+      this.inspectorAutoSaveTimer = null;
+      this.saveInspector();
+    }
+    if (this.inspectorSavedResetTimer) {
+      clearTimeout(this.inspectorSavedResetTimer);
+      this.inspectorSavedResetTimer = null;
+    }
+    this.inspectorSaveState.set('idle');
+  }
+
   undo(): void {
+    if (!this.projectId) return;
+    this.flushPendingAutoSavesBeforeHistory();
+    this.historyPendingCount.update(c => c + 1);
     this.edlService.undoEdl(this.projectId).subscribe({
       next: (res) => {
+        this.historyPendingCount.update(c => Math.max(0, c - 1));
         if (res?.edl) {
-          this.applyLoadedEdlResponse(res);
+          this.applyLoadedEdlResponse(res, true);
         } else {
           this.loadEdl();
         }
+        this.showEditorToast('İşlem geri alındı (Ctrl+Z)', '↩️');
       },
-      error: (err) => console.warn('Undo:', err)
+      error: (err) => {
+        this.historyPendingCount.update(c => Math.max(0, c - 1));
+        const msg = (err?.error?.message || err?.message || '').toLowerCase();
+        if (err?.status === 400 || err?.status === 404 || msg.includes('bulunamad')) {
+          this.showEditorToast('Geri alınacak işlem kalmadı', 'ℹ️');
+        } else {
+          console.warn('Undo hatası:', err);
+          this.showEditorToast('Geri alma başarısız oldu', '⚠️');
+        }
+      }
     });
   }
 
   redo(): void {
+    if (!this.projectId) return;
+    if (this.inspectorAutoSaveTimer) {
+      clearTimeout(this.inspectorAutoSaveTimer);
+      this.inspectorAutoSaveTimer = null;
+    }
+    this.historyPendingCount.update(c => c + 1);
     this.edlService.redoEdl(this.projectId).subscribe({
       next: (res) => {
+        this.historyPendingCount.update(c => Math.max(0, c - 1));
         if (res?.edl) {
-          this.applyLoadedEdlResponse(res);
+          this.applyLoadedEdlResponse(res, true);
         } else {
           this.loadEdl();
         }
+        this.showEditorToast('İşlem ileri alındı (Ctrl+Y)', '↪️');
       },
-      error: (err) => console.warn('Redo:', err)
+      error: (err) => {
+        this.historyPendingCount.update(c => Math.max(0, c - 1));
+        const msg = (err?.error?.message || err?.message || '').toLowerCase();
+        if (err?.status === 400 || err?.status === 404 || msg.includes('bulunamad')) {
+          this.showEditorToast('İleri alınacak işlem kalmadı', 'ℹ️');
+        } else {
+          console.warn('Redo hatası:', err);
+          this.showEditorToast('İleri alma başarısız oldu', '⚠️');
+        }
+      }
     });
   }
 
@@ -8717,6 +9475,12 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.contextMenu.set(null);
     if (this.showSpeedMenu()) {
       this.showSpeedMenu.set(false);
+    }
+    if (this.activeTopMenu()) {
+      this.activeTopMenu.set(null);
+    }
+    if (this.showCutsMenu()) {
+      this.showCutsMenu.set(false);
     }
   }
 
@@ -8901,7 +9665,104 @@ export class EditorComponent implements OnInit, OnDestroy {
     });
   }
 
-  // --- KOPYALA / YAPIŞTIR (CLIPBOARD) & TOAST FONKSİYONLARI ---
+  duplicateSelectedItems(): void {
+    const ovIds = Array.from(new Set([
+      ...this.selectedOverlayIds(),
+      ...(this.selectedOverlayId() ? [this.selectedOverlayId()!] : [])
+    ]));
+    const sfxIds = Array.from(new Set([
+      ...this.selectedSfxIds(),
+      ...(this.selectedSfxId() ? [this.selectedSfxId()!] : [])
+    ]));
+
+    const addedOverlays: OverlayItem[] = [];
+    const addedSfx: EdlSfxClip[] = [];
+    const baseTs = Date.now();
+
+    if (ovIds.length > 0) {
+      const currentOverlays = this.activeEdl()?.overlays || [];
+      for (let i = 0; i < ovIds.length; i++) {
+        const ov = currentOverlays.find(o => o.id === ovIds[i]);
+        if (!ov) continue;
+        if (this.isTrackLocked(Number(ov.trackId) || 1)) {
+          this.showEditorToast(`T${ov.trackId || 1} katmanı kilitli`, '🔒');
+          continue;
+        }
+        const newId = `ov_${ov.type}_${baseTs}_${i}`;
+        const origSeqStart = this.getOverlaySeqStart(ov);
+        const seqDur = Math.max(0.2, this.getOverlaySeqDuration(ov) || ov.duration || 3.0);
+        const preferredUpperTrack = (Number(ov.trackId) || 1) + 1;
+        const targetTrack = this.findFirstAvailableTrackAtSeqRange(newId, origSeqStart, seqDur, preferredUpperTrack, addedOverlays);
+        const rawProjected = this.projectSeqRangeToRaw(origSeqStart, seqDur);
+        addedOverlays.push({
+          ...JSON.parse(JSON.stringify(ov)),
+          id: newId,
+          timestamp: rawProjected.rawStart,
+          seqTimestamp: parseFloat(origSeqStart.toFixed(2)),
+          seqDuration: parseFloat(seqDur.toFixed(2)),
+          duration: rawProjected.rawDuration,
+          trackId: targetTrack,
+          content: ov.type === 'text' ? `${ov.content || 'Metin'} (Kopya)` : ov.content,
+          action: 'add'
+        });
+      }
+    }
+
+    if (sfxIds.length > 0) {
+      const currentSfx = this.sfxClips();
+      for (let i = 0; i < sfxIds.length; i++) {
+        const sfx = currentSfx.find(s => s.id === sfxIds[i]);
+        if (!sfx) continue;
+        const dur = Math.max(0.15, Number(sfx.duration) || 0.8);
+        const rawStart = parseFloat(((Number(sfx.start) || 0) + 0.15).toFixed(2));
+        const seqStart = this.isAnyRippleActive()
+          ? this.getVisTimeFromRawTime(rawStart)
+          : parseFloat(((Number(sfx.seqStart ?? sfx.start) || 0) + 0.15).toFixed(2));
+        addedSfx.push({
+          ...JSON.parse(JSON.stringify(sfx)),
+          id: `sfx_${baseTs}_${i}`,
+          start: rawStart,
+          seqStart: parseFloat(seqStart.toFixed(2)),
+          duration: parseFloat(dur.toFixed(2)),
+          action: 'add'
+        });
+      }
+    }
+
+    if (addedOverlays.length === 0 && addedSfx.length === 0) {
+      if (this.canCopySelected()) {
+        if (this.copySelectedItem(true)) {
+          this.pasteCopiedItem();
+        }
+      } else {
+        this.showEditorToast('Çoğaltılacak bir öğe seçin', 'ℹ️');
+      }
+      return;
+    }
+
+    const patch: EdlPatchDto = {};
+    if (addedOverlays.length > 0) patch.overlays = addedOverlays;
+    if (addedSfx.length > 0) patch.sfxClips = addedSfx;
+
+    this.applyOptimisticPatch(patch);
+    if (addedOverlays.length > 0) {
+      this.selectedOverlayIds.set(addedOverlays.map(o => o.id));
+      this.selectOverlay(addedOverlays[addedOverlays.length - 1].id);
+    }
+    if (addedSfx.length > 0) {
+      this.selectedSfxIds.set(addedSfx.map(s => s.id));
+      if (addedOverlays.length === 0) {
+        this.selectSfx(addedSfx[addedSfx.length - 1], false);
+      }
+    }
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
+      error: (err) => console.error('Öğeler çoğaltılamadı:', err)
+    });
+    const total = addedOverlays.length + addedSfx.length;
+    this.showEditorToast(`${total} öğe çoğaltıldı (Ctrl+D)`, '📋');
+  }
+
+  // --- KOPYALA / KES / YAPIŞTIR (CLIPBOARD) & TOAST FONKSİYONLARI ---
   showEditorToast(message: string, icon = '💡'): void {
     if (this.toastTimeout) {
       clearTimeout(this.toastTimeout);
@@ -8915,50 +9776,106 @@ export class EditorComponent implements OnInit, OnDestroy {
   canCopySelected(): boolean {
     return !!(
       this.selectedOverlayId() ||
+      this.selectedOverlayIds().length > 0 ||
       this.selectedSfxId() ||
-      (this.selectedClipIds().length > 0) ||
-      this.selectedSubtitle()
+      this.selectedSfxIds().length > 0 ||
+      this.selectedClipIds().length > 0 ||
+      this.selectedSubtitle() ||
+      this.selectedSubtitleIds().length > 0
     );
   }
 
-  copySelectedItem(): void {
-    const ovId = this.selectedOverlayId();
-    if (ovId) {
-      const ov = this.allOverlaysSignal().find(o => o.id === ovId);
-      if (ov) {
-        this.copyOverlay(ov);
-        return;
-      }
-    }
-
-    const sfxId = this.selectedSfxId();
-    if (sfxId) {
-      const sfx = this.sfxClips().find(s => s.id === sfxId);
-      if (sfx) {
-        this.copySfx(sfx);
-        return;
-      }
-    }
-
+  copySelectedItem(silent = false): boolean {
+    const ovIds = Array.from(new Set([
+      ...this.selectedOverlayIds(),
+      ...(this.selectedOverlayId() ? [this.selectedOverlayId()!] : [])
+    ]));
+    const sfxIds = Array.from(new Set([
+      ...this.selectedSfxIds(),
+      ...(this.selectedSfxId() ? [this.selectedSfxId()!] : [])
+    ]));
     const clipIds = this.selectedClipIds();
-    if (clipIds.length > 0) {
-      const clip = this.clips().find(c => clipIds.includes(c.id));
-      if (clip) {
-        this.copyClip(clip);
-        return;
+    const subIds = Array.from(new Set([
+      ...this.selectedSubtitleIds(),
+      ...(this.selectedSubtitleId() ? [this.selectedSubtitleId()!] : [])
+    ]));
+
+    const entries: { kind: 'overlay' | 'sfx' | 'subtitle' | 'clip'; data: any; seqStart: number }[] = [];
+
+    for (const id of ovIds) {
+      const ov = this.allOverlaysSignal().find(o => o.id === id);
+      if (ov) {
+        entries.push({ kind: 'overlay', data: JSON.parse(JSON.stringify(ov)), seqStart: this.getOverlaySeqStart(ov) });
+      }
+    }
+    for (const id of sfxIds) {
+      const sfx = this.sfxClips().find(s => s.id === id);
+      if (sfx) {
+        const sSeq = typeof sfx.seqStart === 'number' ? sfx.seqStart : this.getVisTimeFromRawTime(Number(sfx.start) || 0);
+        entries.push({ kind: 'sfx', data: JSON.parse(JSON.stringify(sfx)), seqStart: sSeq });
+      }
+    }
+    for (const cid of clipIds) {
+      const clip = this.clips().find(c => c.id === cid);
+      if (clip && !clip.isCut) {
+        const cSeq = this.isAnyRippleActive() ? this.getVisTimeFromRawTime(Number(clip.start) || 0) : (Number(clip.start) || 0);
+        entries.push({ kind: 'clip', data: JSON.parse(JSON.stringify(clip)), seqStart: cSeq });
+      }
+    }
+    const segs = this.activeEdl()?.transcript?.segments || [];
+    for (const sid of subIds) {
+      const sub = segs.find((s: any) => this.getSubtitleId(s) === sid);
+      if (sub) {
+        const subSeq = this.isAnyRippleActive() ? this.getVisTimeFromRawTime(Number(sub.start) || 0) : (Number(sub.start) || 0);
+        entries.push({ kind: 'subtitle', data: JSON.parse(JSON.stringify(sub)), seqStart: subSeq });
       }
     }
 
-    const sub = this.selectedSubtitle();
-    if (sub) {
-      this.copySubtitle(sub);
-      return;
+    if (entries.length === 0) {
+      if (clipIds.length > 0) {
+        if (!silent) this.showEditorToast('Kesilmiş klip kopyalanamaz (Önce kesimi geri alın)', '⚠️');
+        return false;
+      }
+      if (!silent) this.showEditorToast('Kopyalanacak bir öğe (metin, görsel, ses efekti veya klip) seçin', 'ℹ️');
+      return false;
     }
 
-    this.showEditorToast('Kopyalanacak bir öğe (metin, görsel, ses efekti veya klip) seçin', 'ℹ️');
+    if (entries.length === 1) {
+      const only = entries[0];
+      if (only.kind === 'overlay') this.copyOverlay(only.data, silent);
+      else if (only.kind === 'sfx') this.copySfx(only.data, silent);
+      else if (only.kind === 'clip') this.copyClip(only.data, silent);
+      else if (only.kind === 'subtitle') this.copySubtitle(only.data, silent);
+      return true;
+    }
+
+    const anchorSeq = Math.min(...entries.map(e => e.seqStart));
+    const label = `${entries.length} Öğe`;
+    this.clipboardItem = {
+      kind: 'multi',
+      data: null,
+      items: entries.map(e => ({
+        kind: e.kind,
+        data: e.data,
+        offsetSeq: parseFloat(Math.max(0, e.seqStart - anchorSeq).toFixed(2))
+      })),
+      label
+    };
+    if (!silent) {
+      this.showEditorToast(`${label} kopyalandı (Ctrl+V ile yapıştırın)`, '📋');
+    }
+    return true;
   }
 
-  copyOverlay(ov: OverlayItem): void {
+  cutSelectedItem(): void {
+    const copied = this.copySelectedItem(true);
+    if (!copied) return;
+    const label = this.clipboardItem?.label || 'Seçili öğe';
+    this.deleteSelectedItems(true);
+    this.showEditorToast(`${label} kesildi (Ctrl+V ile yapıştırın)`, '✂️');
+  }
+
+  copyOverlay(ov: OverlayItem, silent = false): void {
     if (!ov) return;
     const cloned = JSON.parse(JSON.stringify(ov));
     const label = ov.type === 'text' 
@@ -8970,10 +9887,12 @@ export class EditorComponent implements OnInit, OnDestroy {
       data: cloned,
       label
     };
-    this.showEditorToast(`${label} kopyalandı`, '📋');
+    if (!silent) {
+      this.showEditorToast(`${label} kopyalandı`, '📋');
+    }
   }
 
-  copySfx(sfx: EdlSfxClip): void {
+  copySfx(sfx: EdlSfxClip, silent = false): void {
     if (!sfx) return;
     const cloned = JSON.parse(JSON.stringify(sfx));
     const label = `Ses Efekti (${sfx.name || sfx.title || 'SFX'})`;
@@ -8983,13 +9902,15 @@ export class EditorComponent implements OnInit, OnDestroy {
       data: cloned,
       label
     };
-    this.showEditorToast(`${label} kopyalandı`, '🔊');
+    if (!silent) {
+      this.showEditorToast(`${label} kopyalandı`, '🔊');
+    }
   }
 
-  copyClip(clip: any): void {
+  copyClip(clip: any, silent = false): void {
     if (!clip) return;
     if (clip.isCut) {
-      this.showEditorToast('Kesilmiş klip kopyalanamaz (Önce kesimi geri alın)', '⚠️');
+      if (!silent) this.showEditorToast('Kesilmiş klip kopyalanamaz (Önce kesimi geri alın)', '⚠️');
       return;
     }
     const cloned = JSON.parse(JSON.stringify(clip));
@@ -9001,10 +9922,12 @@ export class EditorComponent implements OnInit, OnDestroy {
       data: cloned,
       label
     };
-    this.showEditorToast(`${label} B-Roll olarak kopyalandı`, '🎬');
+    if (!silent) {
+      this.showEditorToast(`${label} B-Roll olarak kopyalandı`, '🎬');
+    }
   }
 
-  copySubtitle(sub: any): void {
+  copySubtitle(sub: any, silent = false): void {
     if (!sub) return;
     const cloned = JSON.parse(JSON.stringify(sub));
     const label = `Altyazı ("${(sub.text || '').slice(0, 18)}...")`;
@@ -9013,175 +9936,181 @@ export class EditorComponent implements OnInit, OnDestroy {
       data: cloned,
       label
     };
-    this.showEditorToast(`${label} kopyalandı`, '💬');
+    if (!silent) {
+      this.showEditorToast(`${label} kopyalandı`, '💬');
+    }
   }
 
   pasteCopiedItem(targetTime?: number, isRawTime = false): void {
-    if (!this.clipboardItem) {
+    const clipState = this.clipboardSignal();
+    if (!clipState) {
       this.showEditorToast('Panoda kopyalanmış bir öğe bulunmuyor (Önce Ctrl+C yapın)', '⚠️');
       return;
     }
 
     const rippleActive = this.isAnyRippleActive();
     let rawFromTarget: number | null = null;
-    let playheadSeq = this.getPlayheadSeqTime();
+    let baseSeq = this.getPlayheadSeqTime();
     if (typeof targetTime === 'number' && !isNaN(targetTime)) {
       if (isRawTime) {
         rawFromTarget = targetTime;
-        playheadSeq = rippleActive ? this.getVisTimeFromRawTime(targetTime) : targetTime;
+        baseSeq = rippleActive ? this.getVisTimeFromRawTime(targetTime) : targetTime;
       } else {
-        playheadSeq = targetTime;
+        baseSeq = targetTime;
       }
     }
 
-    if (this.clipboardItem.kind === 'overlay') {
-      const data = this.clipboardItem.data;
-      const newOvId = `ov_${data.type || 'text'}_${Date.now()}`;
-      const seqDur = Math.max(0.2, Number(data.seqDuration) || this.getOverlaySeqDuration(data) || Number(data.duration) || 3.0);
-      const sourceTrack = Number(data.trackId) || 1;
-      const preferredUpperTrack = sourceTrack + 1;
-      const targetTrack = this.findFirstAvailableTrackAtSeqRange(newOvId, playheadSeq, seqDur, preferredUpperTrack);
-      const rawProjected = this.projectSeqRangeToRaw(playheadSeq, seqDur);
+    const entries = clipState.kind === 'multi' && Array.isArray(clipState.items)
+      ? clipState.items
+      : [{ kind: clipState.kind as 'overlay' | 'sfx' | 'subtitle' | 'clip', data: clipState.data, offsetSeq: 0 }];
 
-      const pastedOverlay: OverlayItem = {
-        ...data,
-        id: newOvId,
-        timestamp: rawProjected.rawStart,
-        seqTimestamp: parseFloat(playheadSeq.toFixed(2)),
-        seqDuration: parseFloat(seqDur.toFixed(2)),
-        duration: rawProjected.rawDuration,
-        trackId: targetTrack,
-        action: 'add'
-      };
+    const pastedOverlays: OverlayItem[] = [];
+    const pastedSfx: EdlSfxClip[] = [];
+    const stamp = Date.now();
 
-      this.applyOptimisticPatch({ overlays: [pastedOverlay] });
-      this.selectOverlay(newOvId);
-      this.edlService.patchEdl(this.projectId, {
-        overlays: [pastedOverlay]
-      }).subscribe({
-        error: (err) => console.error('Katman yapıştırılamadı:', err)
-      });
+    for (let idx = 0; idx < entries.length; idx++) {
+      const entry = entries[idx];
+      const itemSeq = parseFloat((baseSeq + (Number(entry.offsetSeq) || 0)).toFixed(2));
+      const uidSuffix = `${stamp}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
 
-      this.showEditorToast(`Katman ${playheadSeq.toFixed(1)}. sn'de T${targetTrack} katmanına yapıştırıldı`, '📋');
-      return;
-    }
+      if (entry.kind === 'overlay') {
+        const data = entry.data;
+        const newOvId = `ov_${data.type || 'text'}_${uidSuffix}`;
+        const seqDur = Math.max(0.2, Number(data.seqDuration) || this.getOverlaySeqDuration(data) || Number(data.duration) || 3.0);
+        const preferredTrack = Number(data.trackId) || 1;
+        const targetTrack = this.findFirstAvailableTrackAtSeqRange(newOvId, itemSeq, seqDur, preferredTrack, pastedOverlays);
+        const rawProjected = this.projectSeqRangeToRaw(itemSeq, seqDur);
 
-    if (this.clipboardItem.kind === 'sfx') {
-      const data = this.clipboardItem.data;
-      const newSfxId = `sfx_${Date.now()}`;
-      const duration = parseFloat((Number(data.duration) || 0.8).toFixed(2));
-      
-      let rawStart = rawFromTarget !== null
-        ? rawFromTarget
-        : (rippleActive
-          ? this.getRawTimeFromVisTime(playheadSeq, true)
-          : parseFloat(this.currentTime().toFixed(2)));
+        pastedOverlays.push({
+          ...JSON.parse(JSON.stringify(data)),
+          id: newOvId,
+          timestamp: rawProjected.rawStart,
+          seqTimestamp: itemSeq,
+          seqDuration: parseFloat(seqDur.toFixed(2)),
+          duration: rawProjected.rawDuration,
+          trackId: targetTrack,
+          action: 'add'
+        });
+      } else if (entry.kind === 'sfx') {
+        const data = entry.data;
+        const newSfxId = `sfx_${uidSuffix}`;
+        const duration = parseFloat((Number(data.duration) || 0.8).toFixed(2));
+        let rawStart = idx === 0 && rawFromTarget !== null
+          ? rawFromTarget
+          : (rippleActive
+            ? this.getRawTimeFromVisTime(itemSeq, true)
+            : itemSeq);
 
-      if (rippleActive) {
-        const cuts = this.activeCuts();
-        const activeCut = cuts.find(c => rawStart >= c.start - 0.05 && rawStart < c.end);
-        if (activeCut) {
-          rawStart = activeCut.end;
-        } else {
-          const upcomingCut = cuts.find(c => c.start > rawStart && (c.start - rawStart) < Math.min(0.25, duration * 0.5));
-          if (upcomingCut) {
-            rawStart = upcomingCut.end;
+        if (rippleActive) {
+          const cuts = this.activeCuts();
+          const activeCut = cuts.find(c => rawStart >= c.start - 0.05 && rawStart < c.end);
+          if (activeCut) {
+            rawStart = activeCut.end;
+          } else {
+            const upcomingCut = cuts.find(c => c.start > rawStart && (c.start - rawStart) < Math.min(0.25, duration * 0.5));
+            if (upcomingCut) {
+              rawStart = upcomingCut.end;
+            }
           }
         }
+
+        pastedSfx.push({
+          ...JSON.parse(JSON.stringify(data)),
+          id: newSfxId,
+          start: parseFloat(rawStart.toFixed(2)),
+          seqStart: itemSeq,
+          duration,
+          action: 'add'
+        });
+      } else if (entry.kind === 'subtitle') {
+        const sub = entry.data;
+        const text = sub.text || '';
+        const dur = Math.max(1.5, parseFloat((Number(sub.end || 0) - Number(sub.start || 0)).toFixed(2)) || 2.5);
+        const newOvId = `ov_text_${uidSuffix}`;
+        const targetTrack = this.findFirstAvailableTrackAtSeqRange(newOvId, itemSeq, dur, 1, pastedOverlays);
+        const rawProjected = this.projectSeqRangeToRaw(itemSeq, dur);
+
+        pastedOverlays.push({
+          id: newOvId,
+          type: 'text',
+          content: text,
+          timestamp: rawProjected.rawStart,
+          seqTimestamp: itemSeq,
+          seqDuration: parseFloat(dur.toFixed(2)),
+          duration: rawProjected.rawDuration,
+          trackId: targetTrack,
+          positionX: 50,
+          positionY: 82,
+          scale: 1,
+          fontSize: 34,
+          font: 'Inter, sans-serif',
+          fontWeight: 'bold',
+          color: '#FFFFFF',
+          strokeColor: '#000000',
+          strokeWidth: 3,
+          textAlign: 'center',
+          action: 'add'
+        } as any);
+      } else if (entry.kind === 'clip') {
+        const clip = entry.data;
+        const dur = Math.max(1.0, parseFloat((Number(clip.end || 0) - Number(clip.start || 0)).toFixed(2)) || 3.0);
+        const newOvId = `ov_video_${uidSuffix}`;
+        const targetTrack = this.findFirstAvailableTrackAtSeqRange(newOvId, itemSeq, dur, 1, pastedOverlays);
+        const rawProjected = this.projectSeqRangeToRaw(itemSeq, dur);
+
+        pastedOverlays.push({
+          id: newOvId,
+          type: 'video',
+          content: `B-Roll Kopya (${dur.toFixed(1)}s)`,
+          source: clip.sourceUrl || this.videoUrl() || '',
+          trimStart: parseFloat((clip.start || 0).toFixed(2)),
+          timestamp: rawProjected.rawStart,
+          seqTimestamp: itemSeq,
+          seqDuration: parseFloat(dur.toFixed(2)),
+          duration: rawProjected.rawDuration,
+          trackId: targetTrack,
+          positionX: 50,
+          positionY: 50,
+          scale: 1,
+          volume: 100,
+          action: 'add'
+        } as any);
       }
-
-      const newClip: EdlSfxClip = {
-        ...data,
-        id: newSfxId,
-        start: parseFloat(rawStart.toFixed(2)),
-        seqStart: parseFloat(playheadSeq.toFixed(2)),
-        duration,
-        action: 'add'
-      };
-
-      const patch: EdlPatchDto = { sfxClips: [newClip] };
-      this.applyOptimisticPatch(patch);
-      this.edlService.patchEdl(this.projectId, patch).subscribe({
-        error: (err) => console.error('SFX yapıştırılamadı:', err)
-      });
-
-      this.selectSfx(newClip, false);
-      if (newClip.presetId || newClip.sourceUrl) {
-        this.studioEngine.playSynthesizedSfx(newClip.presetId || 'pop-bubble', newClip.volume || 0.85, newClip.sourceUrl, duration);
-      }
-      this.showEditorToast(`Ses efekti yapıştırıldı: ${this.clipboardItem.label || 'SFX'}`, '🔊');
-      return;
     }
 
-    if (this.clipboardItem.kind === 'subtitle') {
-      const sub = this.clipboardItem.data;
-      const text = sub.text || '';
-      const dur = Math.max(1.5, parseFloat((Number(sub.end || 0) - Number(sub.start || 0)).toFixed(2)) || 2.5);
-      const newOvId = `ov_text_${Date.now()}`;
-      const desiredRawStart = rippleActive ? this.getRawTimeFromVisTime(playheadSeq, true) : playheadSeq;
-      const resolved = this.resolveOverlayPlacement(newOvId, desiredRawStart, dur, 1, playheadSeq);
+    if (pastedOverlays.length === 0 && pastedSfx.length === 0) return;
 
-      const newOverlay: any = {
-        id: newOvId,
-        type: 'text',
-        content: text,
-        timestamp: parseFloat(resolved.start.toFixed(2)),
-        seqTimestamp: parseFloat(resolved.seqStart.toFixed(2)),
-        duration: dur,
-        trackId: resolved.trackId,
-        positionX: 50,
-        positionY: 82,
-        scale: 1,
-        fontSize: 34,
-        font: 'Inter, sans-serif',
-        fontWeight: 'bold',
-        color: '#FFFFFF',
-        strokeColor: '#000000',
-        strokeWidth: 3,
-        textAlign: 'center',
-        action: 'add'
-      };
+    const patch: EdlPatchDto = {};
+    if (pastedOverlays.length > 0) patch.overlays = pastedOverlays;
+    if (pastedSfx.length > 0) patch.sfxClips = pastedSfx;
 
-      this.applyOptimisticPatch({ overlays: [newOverlay] });
-      this.selectOverlay(newOvId);
-      this.edlService.patchEdl(this.projectId, { overlays: [newOverlay] }).subscribe({
-        error: (err) => console.error('Altyazı katmanı yapıştırılamadı:', err)
-      });
-      this.showEditorToast(`Altyazı metin katmanı olarak yapıştırıldı`, '💬');
-      return;
+    this.applyOptimisticPatch(patch);
+    this.edlService.patchEdl(this.projectId, patch).subscribe({
+      error: (err) => console.error('Pano öğeleri yapıştırılamadı:', err)
+    });
+
+    if (pastedOverlays.length > 0) {
+      this.selectedOverlayIds.set(pastedOverlays.map(o => o.id));
+      this.selectOverlay(pastedOverlays[pastedOverlays.length - 1].id);
+    }
+    if (pastedSfx.length > 0) {
+      this.selectedSfxIds.set(pastedSfx.map(s => s.id));
+      if (pastedOverlays.length === 0) {
+        const lastSfx = pastedSfx[pastedSfx.length - 1];
+        this.selectSfx(lastSfx, false);
+        if (lastSfx.presetId || lastSfx.sourceUrl) {
+          this.studioEngine.playSynthesizedSfx(lastSfx.presetId || 'pop-bubble', lastSfx.volume || 0.85, lastSfx.sourceUrl, lastSfx.duration);
+        }
+      }
     }
 
-    if (this.clipboardItem.kind === 'clip') {
-      const clip = this.clipboardItem.data;
-      const dur = Math.max(1.0, parseFloat((Number(clip.end || 0) - Number(clip.start || 0)).toFixed(2)) || 3.0);
-      const newOvId = `ov_video_${Date.now()}`;
-      const desiredRawStart = rippleActive ? this.getRawTimeFromVisTime(playheadSeq, true) : playheadSeq;
-      const resolved = this.resolveOverlayPlacement(newOvId, desiredRawStart, dur, 1, playheadSeq);
-
-      const newOverlay: any = {
-        id: newOvId,
-        type: 'video',
-        content: `B-Roll Kopya (${dur.toFixed(1)}s)`,
-        source: this.videoUrl() || '',
-        trimStart: parseFloat((clip.start || 0).toFixed(2)),
-        timestamp: parseFloat(resolved.start.toFixed(2)),
-        seqTimestamp: parseFloat(resolved.seqStart.toFixed(2)),
-        duration: dur,
-        trackId: resolved.trackId,
-        positionX: 50,
-        positionY: 50,
-        scale: 1,
-        volume: 100,
-        action: 'add'
-      };
-
-      this.applyOptimisticPatch({ overlays: [newOverlay] });
-      this.selectOverlay(newOvId);
-      this.edlService.patchEdl(this.projectId, { overlays: [newOverlay] }).subscribe({
-        error: (err) => console.error('Klip katmanı yapıştırılamadı:', err)
-      });
-      this.showEditorToast(`Klip B-Roll olarak yapıştırıldı`, '🎬');
-      return;
+    const totalPasted = pastedOverlays.length + pastedSfx.length;
+    if (totalPasted > 1) {
+      this.showEditorToast(`${totalPasted} öğe ${baseSeq.toFixed(1)}. sn'ye yapıştırıldı`, '📋');
+    } else if (pastedOverlays.length === 1) {
+      this.showEditorToast(`Katman ${baseSeq.toFixed(1)}. sn'de T${pastedOverlays[0].trackId} katmanına yapıştırıldı`, '📋');
+    } else {
+      this.showEditorToast(`Ses efekti yapıştırıldı: ${clipState.label || 'SFX'}`, '🔊');
     }
   }
 
@@ -9278,7 +10207,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.showEditorToast('Altyazı bölündü', '✂️');
   }
 
-  deleteSelectedItems(): void {
+  deleteSelectedItems(silent = false): void {
     const sfxToDelete = Array.from(new Set([
       ...this.selectedSfxIds(),
       ...(this.selectedSfxId() ? [this.selectedSfxId()!] : [])
@@ -9294,27 +10223,23 @@ export class EditorComponent implements OnInit, OnDestroy {
       ...this.selectedSubtitleIds(),
       ...(this.selectedSubtitleId() ? [this.selectedSubtitleId()!] : [])
     ]));
-    const clipsToDelete = this.selectedClipIds();
+    const clipsToDeleteIds = this.selectedClipIds();
+    const keepClipsToCut = clipsToDeleteIds.length > 0
+      ? this.clips().filter(c => clipsToDeleteIds.includes(c.id) && !c.isCut)
+      : [];
 
+    const combinedPatch: EdlPatchDto = {};
     let deletedAny = false;
 
     if (sfxToDelete.length > 0) {
-      const sfxPatch: EdlPatchDto = {
-        sfxClips: sfxToDelete.map(id => ({ id, name: '', start: 0, duration: 0, action: 'remove' }))
-      };
-      this.applyOptimisticPatch(sfxPatch);
-      this.edlService.patchEdl(this.projectId, sfxPatch).subscribe();
+      combinedPatch.sfxClips = sfxToDelete.map(id => ({ id, name: '', start: 0, duration: 0, action: 'remove' }));
       this.selectedSfxId.set(null);
       this.selectedSfxIds.set([]);
       deletedAny = true;
     }
 
     if (ovToDelete.length > 0) {
-      const ovPatch: EdlPatchDto = {
-        overlays: ovToDelete.map(id => ({ id, timestamp: 0, duration: 0, type: 'text', action: 'remove' }))
-      };
-      this.applyOptimisticPatch(ovPatch);
-      this.edlService.patchEdl(this.projectId, ovPatch).subscribe();
+      combinedPatch.overlays = ovToDelete.map(id => ({ id, timestamp: 0, duration: 0, type: 'text', action: 'remove' }));
       this.selectedOverlayId.set(null);
       this.selectedOverlayIds.set([]);
       deletedAny = true;
@@ -9326,21 +10251,40 @@ export class EditorComponent implements OnInit, OnDestroy {
         const nextSegs = edl.transcript.segments.filter((s: any) => !subToDelete.includes(this.getSubtitleId(s)));
         if (nextSegs.length !== edl.transcript.segments.length) {
           const nextTranscript = { ...edl.transcript, segments: nextSegs };
+          (combinedPatch as any).transcript = nextTranscript;
           this.edl.update(e => e ? { ...e, transcript: nextTranscript } : null);
-          this.edlService.patchEdl(this.projectId, { transcript: nextTranscript } as any).subscribe();
           this.clearSubtitleSelection();
           deletedAny = true;
         }
       }
     }
 
-    if (clipsToDelete.length > 0) {
-      this.deleteSelectedClips();
+    if (keepClipsToCut.length > 0) {
+      const newCuts = keepClipsToCut.map((clip, idx) => ({
+        id: `manual_cut_${Date.now()}_${idx}`,
+        start: clip.start,
+        end: clip.end,
+        reason: 'Manuel kesim',
+        action: 'add'
+      }));
+      combinedPatch.cuts = newCuts as any;
+      this.selectedClipIds.set([]);
+      const cur = this.currentTime();
+      const hitCut = newCuts.find(nc => cur >= nc.start && cur < nc.end);
+      if (hitCut) {
+        this.advancePlayheadPastCut(hitCut.start, hitCut.end);
+      }
       deletedAny = true;
     }
 
     if (deletedAny) {
-      this.showEditorToast('Seçili öğeler silindi', '🗑️');
+      this.applyOptimisticPatch(combinedPatch);
+      this.edlService.patchEdl(this.projectId, combinedPatch).subscribe({
+        error: () => this.loadEdl()
+      });
+      if (!silent) {
+        this.showEditorToast('Seçili öğeler silindi', '🗑️');
+      }
     }
   }
 
@@ -9420,15 +10364,45 @@ export class EditorComponent implements OnInit, OnDestroy {
   // --- KLAVYE KISAYOLLARI (HOSTLISTENER) ---
   @HostListener('window:keydown', ['$event'])
   onGlobalKeyDown(event: KeyboardEvent): void {
-    const target = event.target as HTMLElement;
-    if (target) {
-      const tag = target.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable) {
-        return;
-      }
+    // Açık bir tam ekran modal (Kapak/Foto Stüdyo, Ayarlar, Geçiş vb.) varken editör kısayollarını tetikleme
+    if (
+      this.showYoutubePackageModal() ||
+      this.showPhotoStudioModal() ||
+      this.showPreRenderModal() ||
+      this.showRenderHistoryModal() ||
+      this.isBgmSelectorOpen() ||
+      this.showTransitionModal() ||
+      this.showColorModal() ||
+      this.showCutAdjustModal() ||
+      this.isSettingsModalOpen() ||
+      this.showScenarioModal()
+    ) {
+      return;
     }
 
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase() || '';
+    const inputType = tag === 'input' ? ((target as HTMLInputElement).type || 'text').toLowerCase() : '';
+    // Range slider, checkbox, radio veya color picker odağı kısayolları (Ctrl+Z / Space vb.) engellemesin!
+    const isNonTextInput = tag === 'input' && ['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes(inputType);
+    const isTypingTarget = !isNonTextInput && (tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable);
+    if (isTypingTarget) {
+      return;
+    }
+
+    const key = (event.key || '').toLowerCase();
+    // Windows Türkçe klavyede AltGr (ctrlKey + altKey birlikte gelir) kısayol sanılmasın
+    const isCtrlOrMeta = (event.ctrlKey || event.metaKey) && !event.altKey;
+
     if (event.code === 'Escape') {
+      if (this.activeTopMenu()) {
+        this.activeTopMenu.set(null);
+        return;
+      }
+      if (this.showCutsMenu()) {
+        this.showCutsMenu.set(false);
+        return;
+      }
       if (this.isPendingMarquee || this.isMarqueeDragging) {
         this.isPendingMarquee = false;
         this.isMarqueeDragging = false;
@@ -9457,6 +10431,52 @@ export class EditorComponent implements OnInit, OnDestroy {
         this.clearAllSelections();
         return;
       }
+    }
+
+    // Geri Al: Ctrl+Z / Cmd+Z
+    if (isCtrlOrMeta && !event.shiftKey && (key === 'z' || event.code === 'KeyZ')) {
+      event.preventDefault();
+      this.undo();
+      return;
+    }
+
+    // İleri Al: Ctrl+Y / Cmd+Y / Ctrl+Shift+Z / Cmd+Shift+Z
+    if (isCtrlOrMeta && ((key === 'y' || event.code === 'KeyY') || (event.shiftKey && (key === 'z' || event.code === 'KeyZ')))) {
+      event.preventDefault();
+      this.redo();
+      return;
+    }
+
+    // Kes: Ctrl+X / Cmd+X
+    if (isCtrlOrMeta && !event.shiftKey && (key === 'x' || event.code === 'KeyX')) {
+      event.preventDefault();
+      this.cutSelectedItem();
+      return;
+    }
+
+    // Kopyala: Ctrl+C / Cmd+C (Eğer kullanıcı sohbet/transkriptten metin seçtiyse ve aktif NLE seçimi yoksa tarayıcı kopyalamasına izin ver)
+    if (isCtrlOrMeta && !event.shiftKey && (key === 'c' || event.code === 'KeyC')) {
+      const selectedText = window.getSelection()?.toString()?.trim();
+      if (selectedText && !this.canCopySelected()) {
+        return;
+      }
+      event.preventDefault();
+      this.copySelectedItem();
+      return;
+    }
+
+    // Yapıştır: Ctrl+V / Cmd+V
+    if (isCtrlOrMeta && !event.shiftKey && (key === 'v' || event.code === 'KeyV')) {
+      event.preventDefault();
+      this.pasteCopiedItem();
+      return;
+    }
+
+    // Çoğalt: Ctrl+D / Cmd+D
+    if (isCtrlOrMeta && !event.shiftKey && (key === 'd' || event.code === 'KeyD')) {
+      event.preventDefault();
+      this.duplicateSelectedItems();
+      return;
     }
 
     // Profesyonel NLE Önizleme Hızı Kısayolları (J / K / L ve [ / ] — Sadece Önizleme, Render'a Yansımaz)
@@ -9490,23 +10510,14 @@ export class EditorComponent implements OnInit, OnDestroy {
 
     if (event.code === 'Space') {
       event.preventDefault();
+      if (tag === 'button' && target) {
+        target.blur();
+      }
       this.togglePlayPause();
       return;
     }
 
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyZ') {
-      event.preventDefault();
-      this.undo();
-      return;
-    }
-
-    if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyY' || (event.shiftKey && event.code === 'KeyZ'))) {
-      event.preventDefault();
-      this.redo();
-      return;
-    }
-
-    if (event.code === 'KeyB') {
+    if (event.code === 'KeyB' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       if (event.shiftKey && this.selectedOverlay()) {
         this.splitOverlayAtPlayhead(this.selectedOverlay()!);
@@ -9516,49 +10527,73 @@ export class EditorComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Soldakini Kırp & Birleştir: X Tuşu (Ctrl/Meta basılı değilken)
-    if ((event.code === 'KeyX' || event.key.toLowerCase() === 'x') && !event.ctrlKey && !event.metaKey) {
+    // Pro NLE Kare Adımı, Baş/Son, Mıknatıs ve Zoom Kısayolları
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.code === 'ArrowLeft') {
+        event.preventDefault();
+        this.stepFrames(event.shiftKey ? -5 : -1);
+        return;
+      }
+      if (event.code === 'ArrowRight') {
+        event.preventDefault();
+        this.stepFrames(event.shiftKey ? 5 : 1);
+        return;
+      }
+      if (event.code === 'Home') {
+        event.preventDefault();
+        this.seekToBoundary('start');
+        return;
+      }
+      if (event.code === 'End') {
+        event.preventDefault();
+        this.seekToBoundary('end');
+        return;
+      }
+      if (event.code === 'KeyS') {
+        event.preventDefault();
+        this.timelineSnapEnabled.set(!this.timelineSnapEnabled());
+        this.showEditorToast(this.timelineSnapEnabled() ? 'Mıknatıs açıldı (S)' : 'Mıknatıs kapatıldı (S)');
+        return;
+      }
+      if (event.code === 'KeyF') {
+        event.preventDefault();
+        this.setTimelineZoomAnchored(1);
+        this.showEditorToast('Zaman çizelgesi ekrana sığdırıldı (F)');
+        return;
+      }
+      if (event.code === 'Equal' || event.code === 'NumpadAdd') {
+        event.preventDefault();
+        this.zoomIn();
+        return;
+      }
+      if (event.code === 'Minus' || event.code === 'NumpadSubtract') {
+        event.preventDefault();
+        this.zoomOut();
+        return;
+      }
+    }
+
+    // Soldakini Kırp & Birleştir: X Tuşu (Ctrl/Meta/Alt basılı değilken)
+    if ((event.code === 'KeyX' || key === 'x') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.rippleDeleteLeft();
       return;
     }
 
     // Sağdakini Kırp & Birleştir: N Tuşu (Ctrl/Meta/Alt basılı değilken)
-    if ((event.code === 'KeyN' || event.key.toLowerCase() === 'n') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if ((event.code === 'KeyN' || key === 'n') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.rippleDeleteRight();
       return;
     }
 
-    // Seçili Öğeyi Kopyala: Ctrl+C / Cmd+C
-    if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyC' || event.key.toLowerCase() === 'c')) {
-      event.preventDefault();
-      this.copySelectedItem();
-      return;
-    }
-
-    // Panodaki Öğeyi İmlece Yapıştır: Ctrl+V / Cmd+V
-    if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyV' || event.key.toLowerCase() === 'v')) {
-      event.preventDefault();
-      this.pasteCopiedItem();
-      return;
-    }
-
-    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyD') {
-      event.preventDefault();
-      const ovId = this.selectedOverlayId();
-      if (ovId) {
-        this.duplicateOverlay(ovId);
-      }
-      return;
-    }
-
     if (event.code === 'Delete' || event.code === 'Backspace') {
+      event.preventDefault();
       this.deleteSelectedItems();
       return;
     }
 
-    if (event.code === 'KeyM') {
+    if (event.code === 'KeyM' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (this.selectedClipIds().length > 1) {
         event.preventDefault();
         this.mergeSelectedClips();
@@ -9566,14 +10601,14 @@ export class EditorComponent implements OnInit, OnDestroy {
       }
     }
 
-    // Altyazı Aç/Kapat: C Tuşu (Ctrl/Meta basılı DEĞİLKEN)
-    if ((event.code === 'KeyC' || event.key.toLowerCase() === 'c') && !event.ctrlKey && !event.metaKey) {
+    // Altyazı Aç/Kapat: C Tuşu (Ctrl/Meta/Alt basılı DEĞİLKEN)
+    if ((event.code === 'KeyC' || key === 'c') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.toggleSubtitles();
       return;
     }
 
-    if (event.code === 'KeyT' && !event.ctrlKey && !event.metaKey) {
+    if (event.code === 'KeyT' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.addTextOverlay();
       return;
@@ -9731,7 +10766,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     const handleUploadedAsset = (newAsset: ProjectAssetDto) => {
       this.assetDurationMap.set(newAsset.id, probedDuration);
       this.assets.update(list => [newAsset, ...list]);
-      this.activeTab.set('media');
+      this.focusDockPanel('media');
 
       if (this.isVideoAsset(newAsset)) {
         if (mode === 'v1') {
@@ -10696,6 +11731,7 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   selectClip(clipId: string, event: MouseEvent): void {
     event.stopPropagation();
+    this.focusDockPanel('inspector');
     this.clearSubtitleSelection();
     this.selectedOverlayId.set(null);
     this.selectedOverlayIds.set([]);
@@ -11384,7 +12420,7 @@ export class EditorComponent implements OnInit, OnDestroy {
       this.addAssetOverlay(latestAsset, undefined, 'broll', targetRawTime);
       return;
     }
-    this.activeTab.set('media');
+    this.focusDockPanel('media');
     this.showEditorToast('Lütfen önce Medya sekmesinden bir görsel yükleyin', '🖼️');
   }
 
@@ -11457,6 +12493,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   selectOverlay(id: string, event?: MouseEvent): void {
+     this.focusDockPanel('inspector');
      const isMultiToggle = !!(event && (event.ctrlKey || event.metaKey || event.shiftKey));
      if (isMultiToggle) {
        const cur = this.selectedOverlayIds();
@@ -11705,6 +12742,22 @@ export class EditorComponent implements OnInit, OnDestroy {
         posX: ov.positionX,
         posY: ov.positionY
       });
+
+      this.inspectorSaveState.set('saving');
+      if (this.inspectorAutoSaveTimer) {
+        clearTimeout(this.inspectorAutoSaveTimer);
+      }
+      this.inspectorAutoSaveTimer = setTimeout(() => {
+        this.inspectorAutoSaveTimer = null;
+        this.saveInspector();
+        this.inspectorSaveState.set('saved');
+        if (this.inspectorSavedResetTimer) {
+          clearTimeout(this.inspectorSavedResetTimer);
+        }
+        this.inspectorSavedResetTimer = setTimeout(() => {
+          this.inspectorSaveState.set('idle');
+        }, 2000);
+      }, 650);
     }
   }
 
@@ -11867,6 +12920,7 @@ export class EditorComponent implements OnInit, OnDestroy {
     this.playerResizeObserver?.disconnect();
     this.playerResizeObserver = null;
     const node = el?.nativeElement;
+    this.playerStageNode = node || null;
     if (!node || typeof ResizeObserver === 'undefined') return;
     const rect0 = node.getBoundingClientRect();
     if (rect0.width > 50) this.playerWidthPx.set(rect0.width);
@@ -12357,6 +13411,7 @@ export class EditorComponent implements OnInit, OnDestroy {
   }
 
   selectSfx(sfx: EdlSfxClip, playPreview = true, event?: MouseEvent): void {
+    this.focusDockPanel('inspector');
     const isMultiToggle = !!(event && (event.ctrlKey || event.metaKey || event.shiftKey));
     if (isMultiToggle) {
       const cur = this.selectedSfxIds();
@@ -12811,7 +13866,10 @@ export class EditorComponent implements OnInit, OnDestroy {
 
   addKeyFrameToSelectedOverlay(): void {
     if (!this.inspectorData) return;
-    const relTime = Math.max(0, parseFloat((this.currentTime() - (this.inspectorData.timestamp || 0)).toFixed(2)));
+    const ov = this.activeEdl()?.overlays?.find(o => o.id === this.selectedOverlayId());
+    const relTime = ov
+      ? Math.max(0, parseFloat((this.getPlayheadSeqTime() - this.getOverlaySeqStart(ov)).toFixed(2)))
+      : Math.max(0, parseFloat((this.currentTime() - (this.inspectorData.timestamp || 0)).toFixed(2)));
     const kfList: OverlayKeyframe[] = [...(this.inspectorData.keyframes || [])];
     kfList.push({
       id: `kf_${Date.now()}`,
@@ -13396,10 +14454,11 @@ export class EditorComponent implements OnInit, OnDestroy {
     movingId: string,
     seqStart: number,
     seqDur: number,
-    preferredTrack: number
+    preferredTrack: number,
+    extraPendingOverlays: OverlayItem[] = []
   ): number {
     const startTrack = Math.max(1, Math.round(preferredTrack || 1));
-    const allOverlays = this.allOverlaysSignal().filter(o => o.id !== movingId);
+    const allOverlays = [...this.allOverlaysSignal(), ...extraPendingOverlays].filter(o => o.id !== movingId);
     const candidateEnd = seqStart + Math.max(0.15, seqDur);
 
     for (let t = startTrack; t <= startTrack + 25; t++) {

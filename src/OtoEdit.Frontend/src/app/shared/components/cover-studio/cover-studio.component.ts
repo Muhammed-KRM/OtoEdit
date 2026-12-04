@@ -1267,8 +1267,11 @@ export class CoverStudioComponent implements AfterViewInit, OnChanges, OnDestroy
 
   @HostListener('window:keydown', ['$event'])
   onWindowKeyDown(e: KeyboardEvent): void {
-    const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-    const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase() || '';
+    const inputType = tag === 'input' ? ((target as HTMLInputElement).type || 'text').toLowerCase() : '';
+    const isNonTextInput = tag === 'input' && ['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes(inputType);
+    const isInput = !isNonTextInput && (tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable);
     if (isInput) return;
 
     if (e.code === 'Space') {
@@ -1276,18 +1279,20 @@ export class CoverStudioComponent implements AfterViewInit, OnChanges, OnDestroy
       return;
     }
 
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    const key = (e.key || '').toLowerCase();
+    const isCtrlOrMeta = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (isCtrlOrMeta && (key === 'z' || e.code === 'KeyZ')) {
       e.preventDefault();
       if (e.shiftKey) this.redo();
       else this.undo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    if (isCtrlOrMeta && (key === 'y' || e.code === 'KeyY')) {
       e.preventDefault();
       this.redo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+    if (isCtrlOrMeta && (key === 'd' || e.code === 'KeyD')) {
       e.preventDefault();
       this.duplicateSelectedLayer();
       return;

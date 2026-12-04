@@ -1,72 +1,75 @@
 import { Component, Input, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SignalrService } from '../../../core/services/signalr.service';
 import { SettingsService } from '../../../core/services/settings.service';
 import { SettingsModalComponent } from '../settings-modal/settings-modal.component';
+import { NleIconComponent } from '../../../features/editor/components/nle-icon.component';
 
 @Component({
   selector: 'app-navbar',
   standalone: true,
-  imports: [CommonModule, RouterLink, SettingsModalComponent],
+  imports: [CommonModule, RouterLink, RouterLinkActive, SettingsModalComponent, NleIconComponent],
   template: `
-    <header class="sticky top-0 z-50 glass-panel border-b border-slate-800/80 px-6 py-3.5">
-      <div class="max-w-7xl mx-auto flex items-center justify-between">
-        <!-- Logo & Brand -->
-        <a routerLink="/" class="flex items-center gap-3 group">
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-blue to-brand-purple flex items-center justify-center shadow-glow-sm group-hover:scale-105 transition-transform">
-            <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-            </svg>
-          </div>
-          <div>
-            <span class="text-lg font-display font-extrabold tracking-tight text-white group-hover:text-brand-cyan transition-colors">OtoEdit</span>
-            <span class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-md bg-brand-indigo/20 text-brand-cyan border border-brand-cyan/30">AI MVP</span>
-          </div>
-        </a>
+    <header class="sticky top-0 z-50 h-10 bg-[#171717] border-b border-[#2B2B2B] px-4 select-none">
+      <div class="max-w-7xl mx-auto h-full flex items-center justify-between gap-4">
+        <!-- Sol: Marka, Breadcrumb & Sekme Navigasyonu -->
+        <div class="flex items-center gap-4 min-w-0 h-full">
+          <a routerLink="/" class="flex items-center gap-2 group shrink-0">
+            <div class="w-[22px] h-[22px] rounded-[2px] bg-[#2F6BDF] group-hover:bg-[#4A88E5] flex items-center justify-center transition-colors">
+              <app-nle-icon name="film" [size]="12" class="text-white" />
+            </div>
+            <span class="text-[13px] font-semibold tracking-tight text-white">OtoEdit</span>
+            <span class="text-[9px] nle-timecode text-[#7A7A7A] border border-[#2C2C2C] bg-[#141414] px-1 py-0.2 rounded-[2px]">STUDIO</span>
+          </a>
 
-        <!-- Project Title (varsa) -->
-        <div *ngIf="projectTitle" class="hidden md:flex items-center gap-2 text-sm text-slate-300">
-          <span class="text-slate-500">/</span>
-          <span class="font-medium text-white max-w-xs truncate">{{ projectTitle }}</span>
+          <div class="h-4 w-px bg-[#2C2C2C] hidden sm:block"></div>
+
+          <!-- Navigasyon Sekmeleri -->
+          <nav class="flex items-stretch h-full text-[11px] gap-1">
+            <a
+              routerLink="/"
+              routerLinkActive="text-white border-b-[#4A88E5] font-medium"
+              [routerLinkActiveOptions]="{ exact: true }"
+              class="px-2.5 flex items-center gap-1.5 text-[#8E8E8E] hover:text-white border-b-2 border-transparent transition-colors">
+              <app-nle-icon name="folder" [size]="12" />
+              <span>Projeler</span>
+            </a>
+            <a
+              routerLink="/photo-studio"
+              routerLinkActive="text-white border-b-[#4A88E5] font-medium"
+              class="px-2.5 flex items-center gap-1.5 text-[#8E8E8E] hover:text-white border-b-2 border-transparent transition-colors">
+              <app-nle-icon name="wand" [size]="12" />
+              <span>Foto Stüdyo</span>
+            </a>
+          </nav>
+
+          <!-- Aktif Proje Başlığı (varsa) -->
+          <div *ngIf="projectTitle" class="hidden md:flex items-center gap-2 text-[11px] text-[#8E8E8E] min-w-0">
+            <span class="text-[#3C3C3C]">/</span>
+            <span class="font-medium text-[#DCDCDC] max-w-[240px] truncate">{{ projectTitle }}</span>
+          </div>
         </div>
 
-        <!-- Connection Status & Actions -->
-        <div class="flex items-center gap-3">
-          <!-- AYARLAR & API MENÜSÜ BUTONU (GLOBAL ANA MENÜ & HER YERDE) -->
-          <button 
-            type="button" 
-            (click)="settingsService.openModal()" 
-            class="px-2.5 py-1.5 rounded-lg bg-dark-800 hover:bg-slate-700 border text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm group"
-            [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'border-brand-cyan/50 text-brand-cyan bg-brand-cyan/10 hover:border-brand-cyan' : 'border-purple-500/40 text-purple-300 bg-purple-500/10 hover:border-purple-400'"
+        <!-- Sağ: AI Motoru / Ayarlar & Canlı Durum -->
+        <div class="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            (click)="settingsService.openModal()"
+            class="h-7 px-2 rounded-[2px] bg-[#242424] hover:bg-[#2E2E2E] border border-[#333333] text-[11px] text-[#CCCCCC] hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Yapay Zeka API Ayarları (Antigravity / OpenRouter)">
-            <span class="text-xs">⚙️</span>
-            <span class="text-xs font-semibold">Ayarlar</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider flex items-center gap-1"
-              [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'bg-brand-cyan/20 text-brand-cyan border border-brand-cyan/30' : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'">
-              <span class="w-1.5 h-1.5 rounded-full" [ngClass]="settingsService.activeProvider() === 'openrouter' ? 'bg-brand-cyan animate-pulse' : 'bg-purple-400'"></span>
-              API: {{ settingsService.activeProvider() === 'openrouter' ? 'OpenRouter' : 'Antigravity' }}
-            </span>
-            <span class="text-[9px] px-1.5 py-0.5 rounded bg-dark-900/80 border border-slate-700/60 text-slate-300 font-mono hidden sm:inline-block truncate max-w-[150px]" [title]="settingsService.activeModel()">
+            <app-nle-icon name="settings" [size]="11" class="text-[#8E8E8E]" />
+            <span class="font-medium">{{ settingsService.activeProvider() === 'openrouter' ? 'OpenRouter' : 'Antigravity' }}</span>
+            <span class="text-[#3C3C3C] hidden sm:inline">|</span>
+            <span class="text-[10px] text-[#4A88E5] nle-timecode hidden sm:inline-block truncate max-w-[140px]" [title]="settingsService.activeModel()">
               {{ settingsService.activeModelShortName() }}
             </span>
           </button>
 
-          <!-- SignalR Status Indicator -->
-          <div class="flex items-center gap-2 text-xs" [title]="signalr.isConnected() ? 'SignalR Bağlı' : 'Bağlantı Kuruluyor...'">
-            <span class="w-2 h-2 rounded-full" [ngClass]="signalr.isConnected() ? 'bg-emerald-400 shadow-glow-sm' : 'bg-amber-400 animate-ping'"></span>
-            <span class="text-slate-400 hidden sm:inline">{{ signalr.isConnected() ? 'Canlı Senkron' : 'Bağlanıyor...' }}</span>
+          <div class="flex items-center gap-1.5 text-[10px] text-[#7A7A7A]" [title]="signalr.isConnected() ? 'SignalR Canlı Bağlantı Aktif' : 'Bağlantı Kuruluyor...'">
+            <span class="w-1.5 h-1.5 rounded-full" [ngClass]="signalr.isConnected() ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'"></span>
+            <span class="hidden sm:inline">{{ signalr.isConnected() ? 'Canlı Senkron' : 'Bağlanıyor...' }}</span>
           </div>
-
-          <a
-            routerLink="/photo-studio"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-amber-500/15 to-purple-500/15 hover:from-amber-500/25 hover:to-purple-500/25 text-amber-300 border border-amber-500/30 transition-all">
-            🎨 Foto Stüdyo
-          </a>
-
-          <a routerLink="/" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors">
-            Projelerim
-          </a>
         </div>
       </div>
     </header>

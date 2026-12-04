@@ -275,6 +275,7 @@ public class EdlManager : IEdlService
         var lastSystemSnapshot = await _context.EdlSnapshots
             .Where(s => s.ProjectId == projectId && s.Kaynak == "system")
             .OrderByDescending(s => s.OlusturmaTarihi)
+            .ThenByDescending(s => s.Versiyon)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (lastSystemSnapshot == null)
@@ -327,6 +328,7 @@ public class EdlManager : IEdlService
         var redoSnapshot = await _context.EdlSnapshots
             .Where(s => s.ProjectId == projectId && s.Kaynak == "system_undo")
             .OrderByDescending(s => s.OlusturmaTarihi)
+            .ThenByDescending(s => s.Versiyon)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (redoSnapshot == null)

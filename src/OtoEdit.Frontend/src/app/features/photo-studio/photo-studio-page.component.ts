@@ -8,8 +8,8 @@ import { CoverStudioComponent } from '../../shared/components/cover-studio/cover
   standalone: true,
   imports: [CommonModule, NavbarComponent, CoverStudioComponent],
   template: `
-    <app-navbar projectTitle="🎨 AI Fotoğraf & Tasarım Stüdyosu"></app-navbar>
-    <main class="h-[calc(100vh-65px)] w-full overflow-hidden bg-[#0b0e14]">
+    <app-navbar projectTitle="Fotoğraf & Tasarım Stüdyosu"></app-navbar>
+    <main class="h-[calc(100vh-40px)] w-full overflow-hidden bg-[#0E0E0E]">
       <app-cover-studio
         mode="standalone"
         projectId="photo-studio"

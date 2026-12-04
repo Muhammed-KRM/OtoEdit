@@ -8,8 +8,8 @@ import { RenderDurumu } from '../../../core/models/render.model';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <span [ngClass]="badgeClass" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium transition-all">
-      <span [ngClass]="dotClass" class="w-1.5 h-1.5 rounded-full animate-pulse"></span>
+    <span [ngClass]="badgeClass" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] text-[10px] font-medium transition-colors">
+      <span [ngClass]="[dotClass, isActiveProcessing ? 'animate-pulse' : '']" class="w-1.5 h-1.5 rounded-full"></span>
       {{ label }}
     </span>
   `
@@ -17,6 +17,15 @@ import { RenderDurumu } from '../../../core/models/render.model';
 export class StatusBadgeComponent {
   @Input() status: ProjectDurumu | RenderDurumu | string = '';
   @Input() isRender = false;
+
+  get isActiveProcessing(): boolean {
+    return (
+      this.status === ProjectDurumu.AnalizEdiliyor ||
+      this.status === ProjectDurumu.RenderEdiliyor ||
+      this.status === ProjectDurumu.VideolarBirlestiriliyor ||
+      (this.isRender && (this.status === RenderDurumu.Kuyrukta || this.status === RenderDurumu.RenderEdiliyor))
+    );
+  }
 
   get label(): string {
     if (this.isRender) {
@@ -45,36 +54,39 @@ export class StatusBadgeComponent {
 
   get badgeClass(): string {
     if (this.status === ProjectDurumu.Tamamlandi || (this.isRender && this.status === RenderDurumu.Tamamlandi)) {
-      return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
+      return 'bg-[#2E5233]/55 text-[#9ED4A5] border border-[#3D6E44]';
     }
-    if (this.status === ProjectDurumu.AnalizEdiliyor || this.status === ProjectDurumu.RenderEdiliyor || this.status === ProjectDurumu.VideolarBirlestiriliyor) {
-      return 'bg-blue-500/10 text-blue-400 border border-blue-500/20';
+    if (this.isActiveProcessing) {
+      return 'bg-[#1E3557]/80 text-[#8AB8F5] border border-[#2E4F80]';
     }
     if (this.status === ProjectDurumu.AnalizTamamlandi) {
-      return 'bg-purple-500/10 text-purple-400 border border-purple-500/20';
+      return 'bg-[#342A4A]/70 text-[#C5B3E6] border border-[#4E3F70]';
     }
     if (this.status === ProjectDurumu.SenaryoOnayiBekliyor) {
-      return 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
+      return 'bg-[#3D311A]/80 text-[#E8C170] border border-[#5E4B28]';
     }
     if (this.status === ProjectDurumu.Hata || (this.isRender && this.status === RenderDurumu.Hata)) {
-      return 'bg-rose-500/10 text-rose-400 border border-rose-500/20';
+      return 'bg-[#3A2226]/80 text-[#E6A1A8] border border-[#5C343A]';
     }
-    return 'bg-slate-500/10 text-slate-400 border border-slate-500/20';
+    return 'bg-[#262626] text-[#9E9E9E] border border-[#333333]';
   }
 
   get dotClass(): string {
     if (this.status === ProjectDurumu.Tamamlandi || (this.isRender && this.status === RenderDurumu.Tamamlandi)) {
-      return 'bg-emerald-400';
+      return 'bg-[#6CC478]';
     }
-    if (this.status === ProjectDurumu.AnalizEdiliyor || this.status === ProjectDurumu.RenderEdiliyor || this.status === ProjectDurumu.VideolarBirlestiriliyor) {
-      return 'bg-blue-400';
+    if (this.isActiveProcessing) {
+      return 'bg-[#4A88E5]';
     }
     if (this.status === ProjectDurumu.AnalizTamamlandi) {
-      return 'bg-purple-400';
+      return 'bg-[#A68DE0]';
+    }
+    if (this.status === ProjectDurumu.SenaryoOnayiBekliyor) {
+      return 'bg-[#D49B38]';
     }
     if (this.status === ProjectDurumu.Hata || (this.isRender && this.status === RenderDurumu.Hata)) {
-      return 'bg-rose-400';
+      return 'bg-[#D96B75]';
     }
-    return 'bg-slate-400';
+    return 'bg-[#7A7A7A]';
   }
 }

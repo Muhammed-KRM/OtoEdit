@@ -45,11 +45,19 @@ public class EdlController : ControllerBase
     /// </summary>
     [HttpPost("undo")]
     [ProducesResponseType(typeof(EdlDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UndoEdl(Guid projectId, CancellationToken cancellationToken)
     {
-        var result = await _edlService.UndoAsync(projectId, cancellationToken);
-        return Ok(result);
+        try
+        {
+            var result = await _edlService.UndoAsync(projectId, cancellationToken);
+            return Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>
@@ -57,11 +65,19 @@ public class EdlController : ControllerBase
     /// </summary>
     [HttpPost("redo")]
     [ProducesResponseType(typeof(EdlDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RedoEdl(Guid projectId, CancellationToken cancellationToken)
     {
-        var result = await _edlService.RedoAsync(projectId, cancellationToken);
-        return Ok(result);
+        try
+        {
+            var result = await _edlService.RedoAsync(projectId, cancellationToken);
+            return Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>

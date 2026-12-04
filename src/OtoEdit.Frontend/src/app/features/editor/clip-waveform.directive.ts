@@ -269,7 +269,7 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
 
       // Tam sessizlik durumu (< 0.018): Sadece 1.5px taban izi çiz
       if (level < 0.018) {
-        ctx.fillStyle = this.isCut ? 'rgba(244, 63, 94, 0.20)' : 'rgba(148, 163, 184, 0.22)';
+        ctx.fillStyle = this.isCut ? 'rgba(175, 92, 102, 0.22)' : 'rgba(155, 200, 232, 0.22)';
         ctx.fillRect(x, bottomY - 1.5, barWidth, 1.5);
         continue;
       }
@@ -278,51 +278,35 @@ export class ClipWaveformDirective implements OnInit, OnChanges, OnDestroy {
       const barH = Math.max(3, Math.min(maxBarHeight, Math.round(level * maxBarHeight)));
       const topY = bottomY - barH;
 
-      // CapCut & Premiere Pro Desibel Seviye Renklendirmesi
+      // FilmCraft / Premiere Pro Desibel Seviye Renklendirmesi (Mat & Göz Yormayan)
       let bodyColor: string;
       let capColor: string;
 
       if (this.isCut) {
-        // Kesilen (Silinen/Retake/Sessizlik) Klipler için Koyu/Açık Mercan Tonları
-        if (level >= 0.75) {
-          bodyColor = 'rgba(244, 63, 94, 0.85)';
-          capColor = '#fda4af';
-        } else if (level >= 0.35) {
-          bodyColor = 'rgba(251, 113, 133, 0.65)';
-          capColor = '#fb7185';
-        } else {
-          bodyColor = 'rgba(253, 164, 175, 0.45)';
-          capColor = '#fecdd3';
-        }
+        bodyColor = 'rgba(175, 92, 102, 0.55)';
+        capColor = '#C9848D';
+      } else if (level >= 0.94) {
+        // Yalnızca gerçek dijital clipping sınırında (> %94) uyarı piki
+        bodyColor = '#D47272';
+        capColor = '#F2B3B3';
+      } else if (level >= 0.45) {
+        // Normal & güçlü konuşma: Net buz-mavisi
+        bodyColor = 'rgba(158, 202, 232, 0.78)';
+        capColor = '#CFE8FA';
       } else {
-        // Aktif Konuşma Klipleri için Seviye (dBFS) Renk Paleti:
-        // 1) Peak / Çok Yüksek (>= 0.82): Kırmızı / Mercan
-        // 2) Yüksek Vurgu (0.60 - 0.82): Kehribar / Altın Sarısı
-        // 3) Normal Konuşma (0.25 - 0.60): Zümrüt Yeşili
-        // 4) Fısıltı / Nefes / Kısık Ses (0.018 - 0.25): Canlı Turkuaz / Mavi
-        if (level >= 0.82) {
-          bodyColor = '#ef4444'; // Peak Red
-          capColor = '#fecdd3';  // Bright Rose Cap
-        } else if (level >= 0.60) {
-          bodyColor = '#f59e0b'; // Amber / Gold
-          capColor = '#fde047';  // Bright Yellow Cap
-        } else if (level >= 0.25) {
-          bodyColor = '#10b981'; // CapCut Emerald Green
-          capColor = '#6ee7b7';  // Mint Cap
-        } else {
-          bodyColor = '#06b6d4'; // Whisper Cyan / Turquoise
-          capColor = '#7dd3fc';  // Sky Blue Cap
-        }
+        // Kısık / nefes / sakin konuşma: Yumuşak çelik-mavi
+        bodyColor = 'rgba(130, 178, 212, 0.62)';
+        capColor = '#B3D6EE';
       }
 
       // Ana çubuk gövdesi
       ctx.fillStyle = bodyColor;
       ctx.fillRect(x, topY, barWidth, barH);
 
-      // Eğer çubuk yüksekse (>= 6px), alt/orta RMS gövdesini ve en üst 2px Peak ucunu vurgula
+      // Eğer çubuk yüksekse (>= 6px), en üst 1.5px Peak ucunu vurgula
       if (barH >= 6) {
         ctx.fillStyle = capColor;
-        ctx.fillRect(x, topY, barWidth, 2);
+        ctx.fillRect(x, topY, barWidth, 1.5);
       }
     }
   }

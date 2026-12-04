@@ -221,9 +221,10 @@ class VideoRenderer:
             return []
 
         filters: List[str] = []
-        raw_b = float(color_grading.get("brightness") or 0.0)
-        raw_c = color_grading.get("contrast")
-        raw_s = color_grading.get("saturation")
+        scale_hint = str(color_grading.get("scale") or "").lower().strip()
+        raw_b_orig = color_grading.get("brightness")
+        raw_c_orig = color_grading.get("contrast")
+        raw_s_orig = color_grading.get("saturation")
         raw_temp = float(
             color_grading.get("temperature")
             if color_grading.get("temperature") is not None
@@ -231,35 +232,51 @@ class VideoRenderer:
         )
         raw_hue = float(color_grading.get("hue") or 0.0)
 
-        # Parlaklık (-100..100 veya -1.0..1.0 -> -1.0..1.0)
-        b_val = (raw_b / 100.0) if abs(raw_b) > 1.0 else raw_b
-        b_val = max(-1.0, min(1.0, b_val))
+        is_percent = (scale_hint == "percent") or (
+            scale_hint != "delta"
+            and raw_b_orig is not None
+            and raw_c_orig is not None
+            and 30.0 <= float(raw_b_orig) <= 200.0
+            and 30.0 <= float(raw_c_orig) <= 200.0
+        )
 
-        # Kontrast (-100..100 -> 0.0..2.0 veya doğrudan çarpan)
-        if raw_c is None or float(raw_c) == 0.0:
-            c_val = 1.0
+        if is_percent:
+            b_pct = float(raw_b_orig if raw_b_orig is not None else 100.0)
+            c_pct = float(raw_c_orig if raw_c_orig is not None else 100.0)
+            s_pct = float(raw_s_orig if raw_s_orig is not None else 100.0)
+            b_val = max(-1.0, min(1.0, (b_pct - 100.0) / 100.0))
+            c_val = max(0.0, min(3.0, c_pct / 100.0))
+            s_val = max(0.0, min(3.0, s_pct / 100.0))
+            hue_shift = raw_hue if abs(raw_hue) > 0.1 else raw_temp
         else:
-            fc = float(raw_c)
-            if abs(fc) > 3.0 or fc < 0.0:
-                c_val = max(0.0, 1.0 + (fc / 100.0))
-            else:
-                c_val = fc
+            raw_b = float(raw_b_orig or 0.0)
+            b_val = (raw_b / 100.0) if abs(raw_b) > 1.0 else raw_b
+            b_val = max(-1.0, min(1.0, b_val))
 
-        # Doygunluk (-100..100 -> 0.0..3.0 veya doğrudan çarpan)
-        if raw_s is None or float(raw_s) == 0.0:
-            s_val = 1.0
-        else:
-            fs = float(raw_s)
-            if abs(fs) > 3.0 or fs < 0.0:
-                s_val = max(0.0, 1.0 + (fs / 100.0))
+            if raw_c_orig is None or (float(raw_c_orig) == 0.0 and scale_hint != "multiplier"):
+                c_val = 1.0
             else:
-                s_val = fs
+                fc = float(raw_c_orig)
+                if abs(fc) > 3.0 or fc < 0.0:
+                    c_val = max(0.0, 1.0 + (fc / 100.0))
+                else:
+                    c_val = fc
+
+            if raw_s_orig is None or (float(raw_s_orig) == 0.0 and scale_hint != "multiplier"):
+                s_val = 1.0
+            else:
+                fs = float(raw_s_orig)
+                if abs(fs) > 3.0 or fs < 0.0:
+                    s_val = max(0.0, 1.0 + (fs / 100.0))
+                else:
+                    s_val = fs
+
+            hue_shift = raw_hue if abs(raw_hue) > 0.1 else (raw_temp * 0.35)
 
         if abs(b_val) > 0.001 or abs(c_val - 1.0) > 0.001 or abs(s_val - 1.0) > 0.001:
             filters.append(f"eq=brightness={b_val:.3f}:contrast={c_val:.3f}:saturation={s_val:.3f}")
 
-        if abs(raw_temp) > 0.1 or abs(raw_hue) > 0.1:
-            hue_shift = raw_hue if abs(raw_hue) > 0.1 else (raw_temp * 0.35)
+        if abs(hue_shift) > 0.1:
             filters.append(f"hue=h={hue_shift:.2f}")
 
         return filters
